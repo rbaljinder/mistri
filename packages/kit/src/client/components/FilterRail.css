@@ -194,3 +194,19 @@ legend.facet-label ~ * { clear: left; }
 /* "Saved views" or "My views", after the App's tabs: a quiet word naming the list, not a tab. */
 .tab-group-label { align-self: center; padding: 0 var(--space-2) 0 var(--space-1); font: var(--text-xs) var(--sans); color: var(--ink-subtle); white-space: nowrap; }
 }
+
+/* The storefront shell's rail (features.css has the rest of that shell). Here with the rail, so a page with no list,
+   the sign-in first, does not fetch it. */
+@layer components {
+  [data-shell-layout='storefront'] {
+    .filter-rail { top: 72px; padding: var(--space-1) var(--space-6) var(--space-7) 0; border-right: 1px solid var(--line); background: none; }
+    .filter-rail-head { padding: 0 0 var(--space-3); }
+    :is(.filter-rail-title, .filter-rail .facet-label) { font: 600 var(--label-size)/1.3 var(--sans); text-transform: var(--label-case); letter-spacing: var(--label-track); color: var(--ink); }
+    .filter-rail .facet { padding: var(--space-4) 0; }
+    .filter-rail .facet-label { margin: 0 0 var(--space-2h); }
+    .filter-rail .facet-option { min-height: 28px; font-size: var(--text-sm); border-radius: var(--radius); }
+    .filter-rail .facet-count { min-width: auto; padding: 0; background: none; color: var(--ink-subtle); font: 400 var(--text-xs)/1.2 var(--sans); }
+    .filter-rail .facet-option:has(input:checked) .facet-count { background: none; color: var(--ink); font-weight: 600; }
+    .filter-rail .facet-more-conditions:not(:has(input:checked)) { display: none; }
+  }
+}

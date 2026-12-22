@@ -16,6 +16,7 @@
  * a public form's `done` words. The title and the next step are the platform's.
  */
 import { fieldLabel as humanized } from '../../shared/commandRuntime.js';
+import { COMMAND_REFUSAL_MESSAGES } from '../../shared/commandRefusals.js';
 import { say } from '../copy/forms/components/outcomeModel.js';
 import { resultLinks } from './commandResult.js';
 
@@ -80,6 +81,15 @@ export function refusalNext(code: string | undefined, field?: string | FieldWord
       return say('nextDefault');
   }
 }
+
+/**
+ * What a command that asks nothing says when it is refused, on the notice its one press leaves. The platform's fixed
+ * sentence for a duplicate speaks of "this value", and here the person gave none; an App's own reason stands as written.
+ */
+export const refusedAtOnce = (operation: { code?: string; message: string }): string =>
+  operation.code === 'duplicate_record' && operation.message === COMMAND_REFUSAL_MESSAGES.duplicate_record
+    ? say('atOnceDuplicate')
+    : operation.message;
 
 /** What to do after a lost answer: check, which reads the receipt — or, with no receipt kept, look at the record. */
 export const unknownNext = (untracked = false): string => (untracked ? say('untrackedNext') : say('unknownNext'));

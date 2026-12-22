@@ -672,3 +672,16 @@ test("a shell without the App's commands (the Workbench) offers no bulk command,
   expect(screen.queryByRole('row', { name: /Printer jammed/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
 });
+
+test('a row that can be picked shows a box, and a press on it adds the row or takes it out', async () => {
+  draw({});
+  const box = (name: string) => option(name).querySelector<HTMLElement>('[data-selects]')!;
+  await userEvent.click(box('Printer jammed'));
+  await userEvent.click(box('VPN drops'));
+  expect(toolbar()).toHaveTextContent('2 selected');
+  await userEvent.click(box('Printer jammed'));
+  expect(option('Printer jammed')).toHaveAttribute('aria-selected', 'false');
+  expect(option('VPN drops')).toHaveAttribute('aria-selected', 'true');
+  // For the eye and the pointer: the row itself is what a screen reader and the keyboard select.
+  expect(within(option('VPN drops')).queryByRole('checkbox')).toBeNull();
+});

@@ -84,7 +84,7 @@
   .ws-hero-titles {
     display: flex;
     flex-direction: column;
-    gap: var(--space-0h);
+    gap: var(--space-1);
     min-width: 0;
   }
 
@@ -95,6 +95,10 @@
     gap: var(--space-2h);
   }
 
+  .ws-hero-name-row .tone {
+    font-size: var(--text-sm);
+  }
+
   .ws-hero-title {
     margin: 0;
     font-size: var(--text-lg);
@@ -102,41 +106,6 @@
     letter-spacing: -0.02em;
     color: var(--ink);
     line-height: 1.2;
-  }
-
-  .ws-hero-status {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1h);
-    padding: var(--space-0h) var(--space-2h);
-    border-radius: var(--pill-radius, 999px);
-    background: var(--raised);
-    font-size: var(--text-2xs);
-    font-weight: 600;
-    text-transform: capitalize;
-    color: var(--ink-muted);
-  }
-
-  .ws-hero-status[data-tone="positive"] {
-    background: color-mix(in srgb, var(--status-good) 10%, var(--surface));
-    color: var(--status-good);
-  }
-
-  .ws-hero-status[data-tone="negative"] {
-    background: color-mix(in srgb, var(--status-critical) 10%, var(--surface));
-    color: var(--status-critical);
-  }
-
-  .ws-hero-status[data-tone="warn"] {
-    background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
-    color: var(--status-warning);
-  }
-
-  .ws-status-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: currentColor;
   }
 
   .ws-hero-sub {
@@ -173,7 +142,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
-    padding: var(--space-1) var(--space-2);
+    padding: var(--space-1) var(--space-2h);
     border-radius: var(--pill-radius, 999px);
     font-size: var(--text-xs);
     font-weight: 600;
@@ -270,6 +239,11 @@
     cursor: crosshair;
   }
 
+  /* A reading with no date has only a place in line, which is not worth an axis. */
+  .ws-chart-card:not([data-dated]) .nx-chart-axis-text:not([data-axis]) {
+    display: none;
+  }
+
   .ws-chart-crosshair {
     stroke: var(--line-strong);
     stroke-width: 1;
@@ -280,7 +254,7 @@
   .ws-chart-scrub-pill {
     display: inline-flex;
     align-items: center;
-    padding: var(--space-0h) var(--space-2);
+    padding: var(--space-1) var(--space-2);
     border: 1px solid var(--line);
     border-radius: 999px;
     background: var(--surface);
@@ -310,7 +284,7 @@
     color: var(--ink);
   }
 
-  /* 4-up compact executive KPI stat strip directly under the trend chart */
+  /* Up to four of the record's other figures, under the trend. */
   .ws-kpi-strip {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
@@ -337,14 +311,6 @@
     text-overflow: ellipsis;
   }
 
-  .ws-kpi-value-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-1h);
-    min-width: 0;
-  }
-
   .ws-kpi-value {
     font-size: var(--text-base);
     font-weight: 600;
@@ -354,34 +320,6 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .ws-kpi-value[data-tone="positive"] {
-    color: var(--status-good);
-  }
-
-  .ws-kpi-value[data-tone="negative"] {
-    color: var(--status-critical);
-  }
-
-  .ws-kpi-value[data-tone="warn"] {
-    color: var(--status-warning);
-  }
-
-  .ws-kpi-sub {
-    font-size: var(--text-2xs);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    color: var(--ink-muted);
-    white-space: nowrap;
-  }
-
-  .ws-kpi-sub[data-tone="positive"] {
-    color: var(--status-good);
-  }
-
-  .ws-kpi-sub[data-tone="negative"] {
-    color: var(--status-critical);
   }
 
   /* Open editorial AI synthesis cards */
@@ -527,9 +465,15 @@
     .ws-host .pane-sidebar tbody tr[aria-current="true"] td {
       outline: 2px solid Highlight;
     }
-    .ws-ai-card,
-    .ws-hero-status {
+    .ws-ai-card {
       border: 1px solid CanvasText;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .ws-host .pane-body .page-field-grid {
+      --page-field-columns: minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 }

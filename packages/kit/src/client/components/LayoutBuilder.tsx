@@ -247,7 +247,7 @@ function SectionCard({
             aria-label={say('renameSection')}
             onClick={() => void rename()}
           >
-            ✎
+            <span className="edit-mark" aria-hidden="true" />
           </button>
         </div>
       </div>

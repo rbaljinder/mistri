@@ -463,7 +463,7 @@ export function generate({ today, photos = true } = {}) {
         unit.listed = true;
         unit.available_on = addDays(today, Math.floor(rand() * 10));
         const plan = unit.bedrooms === 0 ? 'Studio' : `${unit.bedrooms}-bedroom`;
-        unit.headline = `${plan} on the ${['first', 'second', 'third', 'fourth'][unit.floor - 1] ?? 'ground'} floor, ${unit.sqft} sq ft`;
+        unit.headline = `${plan} on the ${['first', 'second', 'third', 'fourth'][unit.floor - 1] ?? 'ground'} floor, ${unit.sqft.toLocaleString('en-US')} sq ft`;
         unit.description =
           'Freshly painted, with new blinds and a deep-cleaned kitchen. Water, trash and recycling are in the rent; electricity and internet are yours. Cats and small dogs welcome.';
       }

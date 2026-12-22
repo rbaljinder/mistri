@@ -53,7 +53,7 @@ import { PLATFORM_TENANT_ID } from './tenantPlatform.js';
 import type { TenantOwnershipSnapshot } from './tenantOwnership.js';
 import type { TenantReadSource } from './tenantReadSource.js';
 import { tenantIdentifier } from '@mistriwork/engine/server/evidence.js';
-import { contactEmailWording, noticeWords } from '../app/noticeWords.js';
+import { contactEmailWording, noticeDates, noticeWords, saysDate } from '../app/noticeWords.js';
 import { findTable } from '@mistriwork/engine/shared/schema.js';
 
 /** The App's notify rules, by the physical table the writer is asked it by, each tenant-owned table's with its owner.
@@ -117,6 +117,7 @@ export function tenantNoticeBinding(
         column: hop.column,
       })),
       ...(logical.account ? { account: true as const } : {}),
+      ...(logical.date ? { date: true as const } : {}),
     });
     const columns = new Set(findTable(ownership.schema, resource)?.columns.map((column) => column.name) ?? []);
     binding.set(
@@ -129,6 +130,9 @@ export function tenantNoticeBinding(
           to: rule.to.map(path),
           title: rule.title.map((part) => (typeof part === 'string' || 'message' in part || 'word' in part ? part : path(part))),
           ...(rule.title.some(saysWord) ? { seal: noticeWordsSeal(app.id) } : {}),
+          ...(rule.title.some(saysDate)
+            ? { dates: noticeDates(app, { ...(tenantLocale ? { tenantLocale } : {}), ...(tenantZone ? { tenantZone } : {}) }) }
+            : {}),
           ...(rule.say
             ? (() => {
                 const said = noticeWords(

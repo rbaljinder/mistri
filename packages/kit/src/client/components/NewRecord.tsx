@@ -518,9 +518,9 @@ function NewRecordFormBody({
                   {problems.map((problem) => (
                     <li key={problem.name}>
                       <button type="button" onClick={() => controls.current.get(problem.name)?.focus()}>
-                        {problem.label}
+                        {/* A message that names its field says it once: "Your name is required.", not "Your name: Your name …". */}
+                        {problem.message.includes(problem.label) ? problem.message : `${problem.label}: ${problem.message}`}
                       </button>
-                      {`: ${problem.message}`}
                     </li>
                   ))}
                 </ul>

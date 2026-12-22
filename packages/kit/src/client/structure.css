@@ -370,13 +370,6 @@
     padding: 0 var(--room-inset);
   }
 
-  /* The chip row is reserved under a heading so the first filter does not shove the
-   rows; with the heading up in the bar that reserve is the gap the move closed.
-   Filtering reloads the rows anyway, so here the row appears with its first chip. */
-  .applist-head.in-crumbs .applist-chips:empty {
-    display: none;
-  }
-
   /* On a phone the crumb bar keeps New and Export on the title's row: Export is
    said by its menu's mark, its name kept for assistive technology. As words
    beside a filled New they wrapped onto a row of their own. */
@@ -1101,12 +1094,13 @@
      button is 30×40 inside its field and a New sheet's Close 23×25: the same grade found them on every form. A record's
      value link (a phone number, an address) is 18px, and the 32px pencil beside a link or a reference that edits it,
      which the same grade found on every lead, and a value's 24px copy button: their hit areas are cut at their
-     field's row, below, so a tall one never reaches into the next field's. */
+     field's row, below, so a tall one never reaches into the next field's. A queue's way to its record
+     is left out: a look may draw its chevron on ::before, so its hit area is the ::after, below. */
     :where(
       .brand,
       .icon-button,
       .tab,[data-slot='button']:not(.signin-reveal),
-      button.ghost,
+      button.ghost:not(.queue-open),
       .checklist-title,
       .inline-edit-value,
       .crumbs > button,[data-slot='select-trigger'],
@@ -1141,7 +1135,7 @@
       .brand,
       .icon-button,
       .tab,[data-slot='button'],
-      button.ghost,
+      button.ghost:not(.queue-open),
       .checklist-title,
       .inline-edit-value,
       .crumbs > button,[data-slot='select-trigger'],
@@ -1177,6 +1171,20 @@
     }
     :is(.page-field, .page-card-fact):has(a.value-link, .inline-edit-button, .value-copy) {
       clip-path: inset(0 -100vmax);
+    }
+    /* A look that stretches a queue's way in over its row (lumenLook.css) takes it out of the frame with
+       --queue-open-position: static, and the same box is then the row's. */
+    .queue-open {
+      position: var(--queue-open-position, relative);
+    }
+    .queue-open::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
     }
     /* A folding section's heading draws its chevron on ::before, so its hit area is the ::after. */
     .page-fold > summary {
@@ -1325,6 +1333,18 @@
     .dash-strip .home-card-value {
       font-size: var(--stat-figure-phone, calc(24px * var(--type-k)));
     }
+    /* Figures set side by side in a page's own grid stay two to a row, as a dashboard's strip does: a row each, a
+       seam apart, three of them put the page's work under the first screen. */
+    .page-body:not(.dash-body):has(> .dash-strip:not(.width-full) .home-card:only-child) {
+      column-gap: var(--space-3);
+    }
+    .page-body:not(.dash-body) > .dash-strip:not(.width-full):has(.home-card:only-child) {
+      flex: 1 1 calc(50% - var(--space-3));
+      min-width: 0;
+      & + & + & {
+        margin-top: calc(-1 * var(--page-row-gap));
+      }
+    }
   }
   /* A strip's mark stands at its card's right, level with its label, in every look. Over the label it set the label
    and figure of a card with a mark a row lower than those of a card without, across one strip; before the label it
@@ -1355,9 +1375,10 @@
    peek, a split's detail): two to a row, an odd run's first taking the row as its lead. Every look stacks a record's fields one to a
    row there (visualThemes.css), right for a form's fields and wrong for four short figures — Amount, Probability,
    Weighted, Closes stood a column a screen tall over the record. Cells ruled off one another (`--summary-gap`) meet
-   here too: a rule drawn across a gap is a broken one. */
+   here too: a rule drawn across a gap is a broken one. A workspace's panes lay their own fields out: a label beside
+   its value leaves half a phone no room for either. */
   @media (max-width: 760px) {
-    body.app-mode .page-field-grid.page-field-summary {
+    body.app-mode .page-field-grid.page-field-summary:not(:where(.pane-shell *)) {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--summary-gap, var(--space-4) var(--field-gap));
     }
@@ -1432,6 +1453,12 @@
      one on another: 62px under the head against a list's 27. */
   .dash-head:has(+ .free-page-body:not(.is-own)) {
     margin-bottom: 0;
+  }
+  /* A phone's head has no foot of its own (roomOverlays.css is the sidebar shell's), so its last line stood on the control. */
+  @media (max-width: 760px) {
+    .dash-head:has(+ .free-page-body:not(.is-own)) {
+      margin-bottom: var(--space-3);
+    }
   }
   .free-page-body:not(.is-own, .is-bare),
   body.app-sidebar-shell #content > .applist-head:first-child + .free-page-body:not(.is-own, .is-bare) {

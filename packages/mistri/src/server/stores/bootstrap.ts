@@ -226,7 +226,11 @@ async function signInPhase(
   wait: boolean,
   before: boolean | undefined,
 ): Promise<PlanPhase> {
-  if (!loaded.app.auth) return { phase: 'sign-in store', status: '—', detail: 'the App has no sign-in', items: [] };
+  if (!loaded.app.auth)
+    return loaded.refused?.length
+      ? // Never `waiting`: that holds the check back, and the check is what says why the App did not load.
+        { phase: 'sign-in store', status: '—', detail: 'the App did not load, so whether it has a sign-in is not known', items: [] }
+      : { phase: 'sign-in store', status: '—', detail: 'the App has no sign-in', items: [] };
   const [{ localAuthStore }, { isPostgresAuthStore }, { authStoreFrom }] = await Promise.all([
     import('../auth/auth.js'),
     import('../auth/authStore.js'),

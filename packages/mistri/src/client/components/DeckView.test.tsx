@@ -8,7 +8,8 @@ import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
 
 const api = vi.hoisted(() => vi.fn());
 const paint = vi.hoisted(() => vi.fn());
-vi.mock('@mistriwork/kit/client/core.js', async (original) => ({ ...(await original<object>()), api, render: paint }));
+const openRecord = vi.hoisted(() => vi.fn());
+vi.mock('@mistriwork/kit/client/core.js', async (original) => ({ ...(await original<object>()), api, openRecord, render: paint }));
 const { queryClient } = await import('@mistriwork/kit/client/components/mount.js');
 const { DeckView } = await import('./DeckView.js');
 
@@ -24,8 +25,7 @@ const spec = { kind: 'deck', title: 'heading', order: 'position' } as never;
 const slide = (id: number, heading: string, position: number) => ({ id, heading, position });
 const three = [slide(1, 'One', 1), slide(2, 'Two', 2), slide(3, 'Three', 3)];
 const deck = (rows: Array<Record<string, unknown>>) => <DeckView table={table} rows={rows} spec={spec} />;
-/* Two buttons say “Edit slide”: the first edits it here, the second opens its record. */
-const edit = () => fireEvent.click(screen.getAllByRole('button', { name: 'Edit slide' })[0]!);
+const edit = () => fireEvent.click(screen.getByRole('button', { name: 'Edit slide' }));
 const title = () => document.querySelector<HTMLInputElement>('.deck-edit-title')!;
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save slide' }));
 const shown = () => document.querySelector('.deck-stage-wrap .deck-slide-heading')?.textContent;
@@ -33,6 +33,7 @@ const shown = () => document.querySelector('.deck-stage-wrap .deck-slide-heading
 beforeEach(() => {
   api.mockReset().mockResolvedValue({});
   paint.mockReset();
+  openRecord.mockReset();
 });
 afterEach(cleanup);
 
@@ -99,4 +100,14 @@ test('a save sends what was changed of the slide as it stood, and leaves what so
   await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
   expect(api.mock.calls[0]![1]).toMatchObject({ values: { heading: 'One, revised' }, expected: { heading: 'One' } });
   expect((api.mock.calls[0]![1] as { values: object }).values).not.toHaveProperty('notes');
+});
+
+test('editing a slide here and opening its record are two buttons with two names', () => {
+  render(deck(three));
+  fireEvent.click(screen.getByRole('button', { name: 'Open record' }));
+  expect(openRecord).toHaveBeenCalledTimes(1);
+  expect(openRecord.mock.calls[0]!.slice(0, 2)).toEqual(['slide', { id: 1 }]);
+  expect(title()).toBeNull();
+  edit();
+  expect(title()).toHaveValue('One');
 });

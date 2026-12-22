@@ -23,7 +23,7 @@ import { surfaceShell } from './surfaceShell.js';
 export { showSignIn };
 
 /** @param {{ id: string; theme?: import('../shared/app.js').AppTheme; customThemes?: import('@mistriwork/engine/shared/theme.js').ThemeDefinition[] }} look */
-const wear = (look) => applyAppTheme(true, { id: look.id, ui: { theme: look.theme, customThemes: look.customThemes } });
+const wear = (look) => applyAppTheme(true, { id: look.id, chartless: true, ui: { theme: look.theme, customThemes: look.customThemes } });
 
 /**
  * A public form's address, or the landing's for anyone, asked before who-am-I.

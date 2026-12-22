@@ -3409,8 +3409,8 @@ export interface AppPage<Base extends string = string> {
       stands as written. Nothing remaining, or a `fields([])` that already says the whole record, draws none. */
   aside?: false;
   /** Its archetype, the arrangement of its regions. Absent is the one its sections make, chosen when the App is read
-      and never from a row (`mistri check --defaults` says which and why): a gallery first is a showcase, a timeline
-      that ends the main column with no list there a conversation, the record's long text with no more than 12 facts
+      and never from a row (`mistri check --defaults` says which and why): a gallery first is a showcase where its
+      aside is one section or holds a `headline()`, a timeline that ends the main column with no list there a conversation, the record's long text with no more than 12 facts
       and nothing else an article, anything else the record's own. `'record'` is the record's own written out (a main
       column, an aside a third of it beside), for a page that would be chosen as another. A written layout refuses a
       section it cannot place, where a chosen one falls back to the record. `'conversation'`: one timeline, last in the main column so its composer ends the thread, the record's

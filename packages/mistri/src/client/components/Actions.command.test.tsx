@@ -10,6 +10,7 @@ import { createElement } from 'react';
 import type { AppAction } from '../../shared/app.js';
 import { humanName } from '../../../../engine/src/shared/model.js';
 import type { TableMeta } from '../../../../engine/src/shared/schema.js';
+import { COMMAND_REFUSAL_MESSAGES } from '../../shared/commandRefusals.js';
 
 const mocks = vi.hoisted(() => ({
   calls: [] as Array<{ path: string; body: Record<string, unknown> }>,
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   said: undefined as string | undefined,
   version: 3,
   stale: 0,
+  duplicate: '',
   identity: { epoch: 1, mode: 'authenticated', appId: 'desk', accountId: 'agent', tenantRequired: false },
 }));
 
@@ -35,6 +37,7 @@ vi.mock('../../../../kit/src/client/core.js', () => ({
   api: async (path: string, body: Record<string, unknown>) => {
     mocks.calls.push({ path, body });
     if (path === '/api/commands/prepare') return { expectedVersion: mocks.version };
+    if (mocks.duplicate) throw Object.assign(new Error(mocks.duplicate), { code: 'duplicate_record', outcome: 'not_applied' });
     if (mocks.stale > 0 && body.expectedVersion !== mocks.version) {
       mocks.stale--;
       throw Object.assign(new Error('The record has changed. Reload it before trying again.'), {
@@ -95,6 +98,7 @@ beforeEach(() => {
   mocks.said = undefined;
   mocks.version = 3;
   mocks.stale = 0;
+  mocks.duplicate = '';
 });
 afterEach(() => cleanup());
 
@@ -132,6 +136,16 @@ test("its notice says the command's own words when it said any, as its form woul
   await userEvent.click(await screen.findByRole('button', { name: 'Watch' }));
   await vi.waitFor(() => expect(onDone).toHaveBeenCalledOnce());
   expect(mocks.toasts).toEqual([['INC0007 is watched; you hear of each update.', 'ok']]);
+});
+
+test('a duplicate is refused in words for a person who gave no value, and an App says its own reason', async () => {
+  mocks.duplicate = COMMAND_REFUSAL_MESSAGES.duplicate_record;
+  draw([watch]);
+  await userEvent.click(await screen.findByRole('button', { name: 'Watch' }));
+  await vi.waitFor(() => expect(mocks.toasts).toEqual([['This is already on record. Nothing was changed.', 'error']]));
+  mocks.duplicate = 'You already watch INC0007.';
+  await userEvent.click(screen.getByRole('button', { name: 'Watch' }));
+  await vi.waitFor(() => expect(mocks.toasts.at(-1)).toEqual(['You already watch INC0007.', 'error']));
 });
 
 test('one that confirms asks first, in its dialog, and sends nothing until asked', async () => {

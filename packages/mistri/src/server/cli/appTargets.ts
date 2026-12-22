@@ -67,7 +67,7 @@ async function loadTargetApp(
         error instanceof AppProblems && error.problems.length ? error.problems.join('; ') : refusalHeadline(error).split('\n')[0];
       throw new Error(`the App in ${shown(appDir)} did not load: ${detail}`, { cause: error });
     }
-    return { path: appDir, dir: appDir, app: error.partial as AppDef, pages: [], sources: {} };
+    return { path: appDir, dir: appDir, app: error.partial as AppDef, pages: [], sources: {}, refused: error.problems };
   }
 }
 

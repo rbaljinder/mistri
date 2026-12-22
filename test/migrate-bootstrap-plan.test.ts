@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { bootstrapApp, mistri } from './support/bootstrapApp.js';
@@ -121,4 +121,16 @@ test('a type error in the App is said as one, with its first line, not as a sche
   assert.notEqual(run.code, 0, run.said);
   assert.match(run.said, /the App's typecheck failed \(first error: \S+:\d+:\d+\s+TS\d+/);
   assert.doesNotMatch(run.said, /no longer fits the schema/);
+});
+
+test('an App that does not load is said with its own reason, never as having no commands or no sign-in', (t) => {
+  const { dir, app } = bootstrapApp(t);
+  const file = join(app, 'app.json');
+  const definition = JSON.parse(readFileSync(file, 'utf8'));
+  Object.assign(Object.values(definition.views)[0] as object, { wrong: true });
+  writeFileSync(file, JSON.stringify(definition));
+  const run = mistri(['migrate', 'up', '--app', '.', '--jobs', 'jobs.mjs'], app, quiet(dir));
+  assert.notEqual(run.code, 0, run.said);
+  assert.match(run.stdout, /the App did not load: .*wrong/);
+  assert.doesNotMatch(run.said, /this App has none|the App has no sign-in/);
 });

@@ -313,6 +313,33 @@ export function PaneLayout({
   const showResize = resizable && !mobile;
 
   const resolvedTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
+  const context = hasContext && resolvedTab && (
+    <aside className="pane-context" aria-label={contextLabel}>
+      <div className="pane-context-head">
+        <div className="pane-context-tabs" role="tablist" aria-label={labels.contextTabs}>
+          {tabs.map((tab) => {
+            const active = tab.id === resolvedTab.id;
+            return (
+              <Button
+                key={tab.id}
+                role="tab"
+                size="sm"
+                variant="ghost"
+                aria-selected={active}
+                className="pane-context-tab"
+                onClick={() => setActiveTabId(tab.id)}
+              >
+                {tab.label}
+              </Button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="pane-context-body" role="tabpanel">
+        {renderContextTab?.(resolvedTab)}
+      </div>
+    </aside>
+  );
 
   const shellStyle = {
     '--pane-sidebar-w': `${sidebarWidth}px`,
@@ -368,6 +395,8 @@ export function PaneLayout({
       </div>
       {ribbon && <div className="pane-ribbon">{ribbon}</div>}
       <div className="pane-body">{main}</div>
+      {/* A phone has no room beside the record, so what stood there follows it. */}
+      {mobile && context}
     </>
   );
 
@@ -441,36 +470,17 @@ export function PaneLayout({
           />
         )}
 
-        {showContext && resolvedTab && (
-          <aside className="pane-context" aria-label={contextLabel}>
-            <div className="pane-context-head">
-              <div className="pane-context-tabs" role="tablist" aria-label={labels.contextTabs}>
-                {tabs.map((tab) => {
-                  const active = tab.id === resolvedTab.id;
-                  return (
-                    <Button
-                      key={tab.id}
-                      role="tab"
-                      size="sm"
-                      variant="ghost"
-                      aria-selected={active}
-                      className="pane-context-tab"
-                      onClick={() => setActiveTabId(tab.id)}
-                    >
-                      {tab.label}
-                    </Button>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="pane-context-body" role="tabpanel">
-              {renderContextTab?.(resolvedTab)}
-            </div>
-          </aside>
-        )}
+        {showContext && context}
 
         {mobile && selected && (
-          <Modal className="split-list-detail-modal" fullscreen="mobile" ariaLabel={mainLabel} onClose={onClose ?? (() => {})}>
+          <Modal
+            /* The sheet is drawn outside the panes, so it says what it is part of: without the host's class a layout's
+               own dress stopped at its edge, and without the shell's a look dressed its fields as a page's. */
+            className={`split-list-detail-modal pane-shell${className ? ` ${className}` : ''}`}
+            fullscreen="mobile"
+            ariaLabel={mainLabel}
+            onClose={onClose ?? (() => {})}
+          >
             {mainContent}
           </Modal>
         )}

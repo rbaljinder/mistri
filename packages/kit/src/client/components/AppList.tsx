@@ -995,7 +995,7 @@ export function AppList({ entry, spec, navigate, embedded = false, newButton, in
      saved, then Save and Rename. The saved ones are tabs too, after the list's own; the verbs stood at the end of
      the filter bar, where they came and went with the question and moved the controls beside them. */
   const viewsMenu =
-    ownList && savable ? (
+    ownList && savable && !refusedAs ? (
       <DropMenu
         className="applist-views"
         triggerClassName="export-summary"
@@ -1033,6 +1033,8 @@ export function AppList({ entry, spec, navigate, embedded = false, newButton, in
           onClick={() => void save()}
         >
           {say('saveView')}
+          {/* Nothing refined yet: the menu's one gray line says what would make it work. */}
+          {!offerSave && yourLit < 0 && <span className="page-actions-note">{say('filterFirst')}</span>}
         </DropItem>
         {yourLit >= 0 && (
           <DropItem className="page-actions-item" onClick={() => void rename(yours[yourLit])}>

@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,6 +40,32 @@ describe('Wave 5 CLI, ACP, MCP, and DX upgrades', () => {
     );
     assert.equal(badCode, 2);
     assert.match(badErr, /expected one of bash, zsh, fish/);
+  });
+
+  it('mistri test --filter that matches no test fails, and one that matches passes', async () => {
+    // Node counts a file whose every test the pattern left out as one passing test: the run ended "pass 1", exit 0.
+    const dir = mkdtempSync(join(tmpdir(), 'mistri-test-filter-'));
+    try {
+      mkdirSync(join(dir, 'tests'));
+      writeFileSync(join(dir, 'tests', 'lending.test.ts'), "import { test } from 'node:test';\ntest('one loan', () => {});\n");
+      const run = (filter: string) =>
+        spawnSync(
+          process.execPath,
+          ['--import', 'tsx', 'packages/mistri/src/server/index.ts', 'test', 'run', '--app', dir, '--filter', filter],
+          {
+            encoding: 'utf8',
+            /* Run from inside this suite, a child runner would report to it rather than run on its own. */
+            env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+          },
+        );
+      const none = run('lending');
+      assert.equal(none.status, 1, none.stdout + none.stderr);
+      assert.match(none.stderr, /no test's name matches --filter "lending", so nothing ran/);
+      const some = run('one');
+      assert.equal(some.status, 0, some.stdout + some.stderr);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('mistri test discovers app tests, wires env vars, forwards --filter and passthrough args', async () => {

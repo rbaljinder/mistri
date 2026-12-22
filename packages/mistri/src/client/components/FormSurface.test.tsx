@@ -124,6 +124,8 @@ test('a refusal of a field on an earlier step opens that step, beside the field;
   // A public door (`visitor`) checks each step first; the check has nothing to say.
   fetchMock.mockImplementation(async (url: unknown) => (String(url).includes('/check/') ? answer(200, {}) : sends.shift()));
   render(<FormSurface form={form} appName="Ignition" submit={publicSubmit} visitor={{ app: 'ignition' }} />);
+  // A visitor is told whose form it is; the App's own chrome says so to someone signed in.
+  expect(screen.getByText('Ignition')).toHaveClass('eyebrow');
   fireEvent.change(screen.getByLabelText('Full name (required)'), { target: { value: 'M' } });
   fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
   await waitFor(() => expect(screen.getByLabelText('Amount (required)')).toBeInTheDocument());

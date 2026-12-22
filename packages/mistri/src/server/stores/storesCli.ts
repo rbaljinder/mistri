@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import { relative } from 'node:path';
 import { redact, type Registry } from '@mistriwork/engine/server/connections.js';
 import { resolveConnection } from '@mistriwork/engine/server/auth/credentials.js';
+import { unnamedConnection } from '../app/appEntrypoint.js';
 import type { LoadedApp } from '../app/apps.js';
 import type { StartupConfig } from '@mistriwork/engine/server/cli/config.js';
 import { STORES, storeStatuses, upgradeStores, type StoreStatus } from '../storeLayouts.js';
@@ -426,6 +427,7 @@ class Unkept extends Error {}
  * stores the database lacks (appStoresPlan), so both follow the one list.
  */
 async function appStoreSteps(
+  registry: Registry,
   loaded: LoadedApp,
   jobsFile: string | undefined,
   policyFile: string | undefined,
@@ -436,8 +438,11 @@ async function appStoreSteps(
     return { steps: [], skipped: "a tenant App's stores are bound to its policy: add --policy <file> to provision them." };
   const registryOf = loaded.commands?.registry;
   const commands = registryOf ? Object.values(registryOf) : [];
+  /* An App that names no connection still has its stores made, where it is served from. Left unnamed, every step was
+     dropped: `up` said there was nothing to do, and the start that had asked for it refused again. */
+  const unnamed = unnamedConnection(registry);
   const connectionOf = (source: string | undefined) =>
-    (source === undefined ? undefined : app.sources?.[source]?.connection) ?? app.connection;
+    (source === undefined ? undefined : app.sources?.[source]?.connection) ?? app.connection ?? unnamed;
   /* A logical resource is `source.table` outside the default source, bare inside it (appModel.ts logicalResource). */
   const sourceOfResource = (resource: string) => {
     const dot = resource.indexOf('.');
@@ -451,7 +456,12 @@ async function appStoreSteps(
     import('../../adapters/commands/postgresCommandJournal.js'),
   ]);
   if (jobsFile !== undefined && !registryOf)
-    return { steps: [], refused: "jobs: a jobs module runs the App's commands, and this App has none" };
+    return {
+      steps: [],
+      refused: loaded.refused?.length
+        ? `the App did not load: ${loaded.refused.join('; ')}`
+        : "jobs: a jobs module runs the App's commands, and this App has none",
+    };
   const jobLoader = jobsFile !== undefined ? await import('../jobs/jobLoader.js') : undefined;
   /* A tenant App's module is wrapped with its machine timers by the provisioning itself, as its start wraps it. */
   const jobs =
@@ -662,7 +672,7 @@ async function provisionAppStores(
   policyFile: string | undefined,
   write: (line: string) => void,
 ): Promise<number> {
-  const { steps, skipped, refused } = await appStoreSteps(loaded, jobsFile, policyFile);
+  const { steps, skipped, refused } = await appStoreSteps(registry, loaded, jobsFile, policyFile);
   if (skipped) {
     write(`  ${skipped}`);
     return EXIT.ok;
@@ -748,7 +758,7 @@ export interface StoresPlan {
 export async function appStoresPlan(input: { registry: Registry; loaded: LoadedApp; jobs?: string; policy?: string }): Promise<StoresPlan> {
   let found: Awaited<ReturnType<typeof appStoreSteps>>;
   try {
-    found = await appStoreSteps(input.loaded, input.jobs, input.policy);
+    found = await appStoreSteps(input.registry, input.loaded, input.jobs, input.policy);
   } catch (error) {
     return { stores: [], problems: [(error as Error).message] };
   }

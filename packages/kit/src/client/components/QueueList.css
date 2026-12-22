@@ -28,8 +28,9 @@
 @media (hover: hover) and (prefers-reduced-motion: reduce) {
   .queue-row:is(:hover, :focus-within) .queue-open { transition: none; }
 }
-/* The toolbar stays in reach while the selection scrolls under it. */
-.queue-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3h) 0; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); }
+/* The toolbar stays in reach while the selection scrolls under it. It is a bar with an edge of its own: a look whose page
+   is not its surface showed it as a pale block with the count hard against its side. */
+.queue-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-block-end: var(--space-3); padding: var(--space-3) var(--space-4h); border: 1px solid var(--line); border-radius: var(--radius); position: sticky; top: 0; z-index: 1; background: var(--surface); }
 .queue-count, .queue-progress { color: var(--ink-muted); font-size: var(--text-base); }
 .queue-result { padding: var(--space-4) 0; color: var(--ink-muted); font-size: var(--text-base); }
 .queue-result[role="alert"] { color: var(--status-critical); }
@@ -61,6 +62,10 @@
 .queue { container: queue / inline-size; }
 .queue .collection-selection-item { padding: var(--space-3h) var(--space-4h); }
 .queue-row { align-items: center; gap: var(--space-5); }
+/* The box a row is picked by: 15px as a table's is, in a target the height of the row's own words. */
+.queue-check { flex: none; display: grid; place-items: center; align-self: stretch; width: 28px; min-height: 28px; margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-3)) calc(-1 * var(--space-2)) calc(-1 * var(--space-3)); cursor: pointer; }
+.queue-check input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); pointer-events: none; }
+@media (pointer: coarse) { .queue-check { width: 44px; min-height: 44px; margin-inline: calc(-1 * var(--space-4h)) calc(-1 * var(--space-5)); } }
 .queue-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3h); min-width: 0; }
 /* One type scale wherever a queue is drawn: the name at 14px, everything
    under and beside it at 13px. It inherited the room's size, so a queue read

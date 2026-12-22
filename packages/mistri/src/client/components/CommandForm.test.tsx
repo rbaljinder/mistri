@@ -160,8 +160,26 @@ test('a granted command is available with generic writes disabled and never ente
   });
   expect(screen.queryByRole('button', { name: /undo/i })).toBeNull();
   expect(done).not.toHaveBeenCalled();
-  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+  // The Enter that sent it puts it away: Done has the focus the send button left.
+  expect(within(dialog).getByRole('button', { name: 'Done' })).toHaveFocus();
+  await user.keyboard('{Enter}');
   expect(done).toHaveBeenCalledOnce();
+});
+
+test('the focus the dialog placed goes to a control that arrives before it, and never once the person has pressed anything', async () => {
+  draw();
+  const { user, dialog } = await open();
+  const reason = within(dialog).getByLabelText('Reason (required)');
+  reason.focus();
+  // A picker is a part fetched late: it lands above the answer that has the focus.
+  const late = document.createElement('input');
+  reason.closest('fieldset')!.prepend(late);
+  await vi.waitFor(() => expect(late).toHaveFocus());
+  await user.click(reason);
+  const later = document.createElement('input');
+  reason.closest('fieldset')!.prepend(later);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(reason).toHaveFocus();
 });
 
 test('union visibility uses command grants and readable resources independently of fixed edits', () => {

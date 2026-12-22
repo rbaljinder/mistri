@@ -55,12 +55,15 @@ function badge() {
   link.title = say('theDevObserver');
   const style = link.style;
   style.position = 'fixed';
-  style.insetInlineEnd = '10px';
-  style.insetBlockEnd = '10px';
+  /* On the page's edge, half way down, as thin as a phone's gutter: in the corner it lay over what an App keeps there, a
+     phone's one button, a list's last link, a notice. */
+  style.right = '0';
+  style.top = '50%';
+  style.writingMode = 'vertical-rl';
   style.zIndex = '2147483000';
   style.font = '500 11.5px/1 var(--code, ui-monospace, monospace)';
-  style.padding = '5px 8px';
-  style.borderRadius = 'var(--radius-item, 5px)';
+  style.padding = '8px 2px';
+  style.borderRadius = 'var(--radius-item, 5px) 0 0 var(--radius-item, 5px)';
   style.border = '1px solid var(--line-strong, #cbc5b9)';
   style.background = 'var(--surface, #fff)';
   style.color = 'var(--ink-muted, #6d675d)';

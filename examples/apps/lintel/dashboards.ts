@@ -1,4 +1,4 @@
-import { breakdown, chart, dashboard, embed, metric, rows } from '@mistriwork/mistri/app';
+import { banner, breakdown, chart, dashboard, embed, metric, rows } from '@mistriwork/mistri/app';
 
 /* The two front doors. Today is the office's morning: how full the buildings
    are, what rent has brought in against what is due, who is
@@ -121,11 +121,14 @@ export const portal = dashboard(
       icon: 'wrench',
     }),
     embed('my-charges', { title: 'Your charges', limit: 6, icon: 'receipt' }),
+    banner('Something broken?', 'Tell us what is wrong and when we may come. The office books the visit.', {
+      action: { label: 'Report a problem', to: 'report' },
+    }),
   ],
   {
     icon: 'house',
     roles: ['resident'],
     heading: 'Welcome home',
-    description: 'What you owe and how your repairs stand. Something broken? Report it and the office books a visit.',
+    description: 'What you owe and how your repairs stand.',
   },
 );

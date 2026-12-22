@@ -45,7 +45,7 @@ rows are a grid.
 | Spelling | Draws |
 | --- | --- |
 | `checklist(primary, checked, { lines? })` | A card per row with a checkbox. |
-| `queue(primary, { lines?, facts?, badge?, openLabel? })` | A keyboard-first selection list; bulk actions apply to the selection. |
+| `queue(primary, { lines?, properties?, badge?, openLabel? })` | A keyboard-first selection list: each row has a box where the list has bulk actions, and they apply to the rows ticked. |
 | `board: { by, lanes?, order?, swimlanes?, limits?, primary, lines?, sum?, folded? }` | Lanes by one column; cards move by drag, Alt+arrows or ⋯. `limits` are shown, never enforced. A lane's head adds up `sum` (else the card's money) — "Discovery · 3 · $92.8K" — and `folded: ['won', 'lost']` draws closed stages as strips a reader opens. A reference as `primary`, a line or a footer fact says the record it names: `primary: 'sales_order_id'`. A card's title wraps rather than cutting; on a phone one lane fills the screen and snaps into view, the next lane's edge showing that more follow. |
 | `split: { detail?, limit? }` | The list beside the picked record, addressed `/inbox/2`. |
 | `calendar(date, primary, { end?, lines?, badge? })` | A month grid; with `end`, a bar across the days. |
@@ -216,7 +216,7 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `views.*[kind=dashboard].sections[][kind=banner].action` | object | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=dashboard].sections[][kind=banner].action` | object | Stable |  Used in `examples/apps/lintel/dashboards.ts`. |
 | `views.*[kind=dashboard].sections[][kind=banner].action.label` | string | Stable |  |
 | `views.*[kind=dashboard].sections[][kind=banner].action.to` | string \| object | Stable | One of this App's views by key, or { view, tab }: a list opened on one of its tabs, the tab named by its address word (?tab=). One of `&lt;appTarget>`. Used in `examples/apps/lintel/dashboards.ts`. |
 | `views.*[kind=dashboard].sections[][kind=banner].action.to.tab` | string | Stable |  |
@@ -417,7 +417,7 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `views.*[kind=dashboard].sections[][kind=note].action` | object | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=dashboard].sections[][kind=note].action` | object | Stable |  Used in `examples/apps/lintel/dashboards.ts`. |
 | `views.*[kind=dashboard].sections[][kind=note].action.label` | string | Stable |  |
 | `views.*[kind=dashboard].sections[][kind=note].action.to` | string \| object | Stable | One of this App's views by key, or { view, tab }: a list opened on one of its tabs, the tab named by its address word (?tab=). One of `&lt;appTarget>`. Used in `examples/apps/lintel/dashboards.ts`. |
 | `views.*[kind=dashboard].sections[][kind=note].action.to.tab` | string | Stable |  |
@@ -430,7 +430,7 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `views.*[kind=dashboard].sections[][kind=rows].empty.action` | object | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=dashboard].sections[][kind=rows].empty.action` | object | Stable |  Used in `examples/apps/lintel/dashboards.ts`. |
 | `views.*[kind=dashboard].sections[][kind=rows].empty.action.label` | string \| object | Stable |  One of `&lt;presentationCopy>`. |
 | `views.*[kind=dashboard].sections[][kind=rows].empty.action.to` | string \| object | Stable | One of this App's views by key, or { view, tab }: a list opened on one of its tabs, the tab named by its address word (?tab=). Used in `examples/apps/lintel/dashboards.ts`. |
 | `views.*[kind=dashboard].sections[][kind=rows].empty.action.to.tab` | string | Stable |  |
@@ -460,7 +460,7 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `views.*[kind=dashboard].sections[][kind=view].empty.action` | object | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=dashboard].sections[][kind=view].empty.action` | object | Stable |  Used in `examples/apps/lintel/dashboards.ts`. |
 | `views.*[kind=dashboard].sections[][kind=view].empty.action.label` | string \| object | Stable |  One of `&lt;presentationCopy>`. |
 | `views.*[kind=dashboard].sections[][kind=view].empty.action.to` | string \| object | Stable | One of this App's views by key, or { view, tab }: a list opened on one of its tabs, the tab named by its address word (?tab=). Used in `examples/apps/lintel/dashboards.ts`. |
 | `views.*[kind=dashboard].sections[][kind=view].empty.action.to.tab` | string | Stable |  |
@@ -910,7 +910,7 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
 | `views.*[kind=list].empty` | object | Stable | Copy for an empty list, with an optional link to another App list, dashboard or signed-in form. The first tab says it too unless the tab has its own; a search or filter past the tab keeps the ordinary no-matches message. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
-| `views.*[kind=list].empty.action` | object | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=list].empty.action` | object | Stable |  Used in `examples/apps/lintel/dashboards.ts`. |
 | `views.*[kind=list].empty.action.label` | string \| object | Stable |  One of `&lt;presentationCopy>`. |
 | `views.*[kind=list].empty.action.to` | string \| object | Stable | One of this App's views by key, or { view, tab }: a list opened on one of its tabs, the tab named by its address word (?tab=). Used in `examples/apps/lintel/dashboards.ts`. |
 | `views.*[kind=list].empty.action.to.tab` | string | Stable |  |
@@ -1083,16 +1083,16 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | `views.*[kind=list].presentation[kind=cards].badge` | string | Stable |  Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
 | `views.*[kind=list].presentation[kind=cards].description` | string | Stable | A text column said under the title at the card's full width, without a caption, clamped to three lines. Used in `examples/apps/lintel/app.ts`. |
 | `views.*[kind=list].presentation[kind=cards].facts` | array | Stable | Up to six values said in one line under the figure, a dot between ("2019 · 85,780 mi · Hybrid"): local columns or one-hop label paths. Used in `examples/apps/lintel/pages/lease.ts`. |
-| `views.*[kind=list].presentation[kind=cards].facts[].after` | string \| object | Stable |  |
-| `views.*[kind=list].presentation[kind=cards].facts[].after.many` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
-| `views.*[kind=list].presentation[kind=cards].facts[].after.one` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
-| `views.*[kind=list].presentation[kind=cards].facts[].before` | string | Stable |  |
+| `views.*[kind=list].presentation[kind=cards].facts[].after` | string \| object | Stable | A word said after the value: { column: 'owners', after: 'owner' } reads "1 owner", "3 owners"; { one, many } gives both words. |
+| `views.*[kind=list].presentation[kind=cards].facts[].after.many` | string | Stable | The word after any other count: "people". Used in `examples/apps/lintel/resources.ts`. |
+| `views.*[kind=list].presentation[kind=cards].facts[].after.one` | string | Stable | The word after a count of one: "person". Used in `examples/apps/lintel/resources.ts`. |
+| `views.*[kind=list].presentation[kind=cards].facts[].before` | string | Stable | A word said before the value: { column: 'born_on', before: 'Born' } reads "Born Apr 24, 2017". |
 | `views.*[kind=list].presentation[kind=cards].facts[].column` | string | Stable |  Used in `examples/apps/lintel/app.ts`. |
 | `views.*[kind=list].presentation[kind=cards].footer` | array | Stable | Up to four values along the card's foot under a hairline, written as facts are: a catalog item's price and how long it takes. Used in `examples/apps/lintel/app.ts`. |
-| `views.*[kind=list].presentation[kind=cards].footer[].after` | string \| object | Stable |  |
-| `views.*[kind=list].presentation[kind=cards].footer[].after.many` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
-| `views.*[kind=list].presentation[kind=cards].footer[].after.one` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
-| `views.*[kind=list].presentation[kind=cards].footer[].before` | string | Stable |  |
+| `views.*[kind=list].presentation[kind=cards].footer[].after` | string \| object | Stable | A word said after the value: { column: 'owners', after: 'owner' } reads "1 owner", "3 owners"; { one, many } gives both words. |
+| `views.*[kind=list].presentation[kind=cards].footer[].after.many` | string | Stable | The word after any other count: "people". Used in `examples/apps/lintel/resources.ts`. |
+| `views.*[kind=list].presentation[kind=cards].footer[].after.one` | string | Stable | The word after a count of one: "person". Used in `examples/apps/lintel/resources.ts`. |
+| `views.*[kind=list].presentation[kind=cards].footer[].before` | string | Stable | A word said before the value: { column: 'born_on', before: 'Born' } reads "Born Apr 24, 2017". |
 | `views.*[kind=list].presentation[kind=cards].footer[].column` | string | Stable |  Used in `examples/apps/lintel/app.ts`. |
 | `views.*[kind=list].presentation[kind=cards].icon` | string | Stable | A column whose display rule maps its values to icons: the card wears its value's icon before the title. Used in `examples/apps/lintel/app.ts`. |
 | `views.*[kind=list].presentation[kind=cards].image` | string \| object | Stable | A text column holding an https:// or /-rooted image address (the row's own, or one a reference names), or the first file of a related file resource (with of, the referenced record's). Used in `examples/apps/lintel/landing.ts`. |
@@ -1334,7 +1334,7 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
 | `views.*[kind=list].tabs[].empty` | object | Stable | What the tab says while it holds no row and nothing narrows it further; default: on the first tab the list's own empty, else No {tab}. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
-| `views.*[kind=list].tabs[].empty.action` | object | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=list].tabs[].empty.action` | object | Stable |  Used in `examples/apps/lintel/dashboards.ts`. |
 | `views.*[kind=list].tabs[].empty.action.label` | string \| object | Stable |  One of `&lt;presentationCopy>`. |
 | `views.*[kind=list].tabs[].empty.action.to` | string \| object | Stable | One of this App's views by key, or { view, tab }: a list opened on one of its tabs, the tab named by its address word (?tab=). Used in `examples/apps/lintel/dashboards.ts`. |
 | `views.*[kind=list].tabs[].empty.action.to.tab` | string | Stable |  |

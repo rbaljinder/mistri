@@ -7,10 +7,11 @@
  * here, on the server or in the branding form, never at first paint.
  */
 import { mergeType } from '@mistriwork/engine/shared/themeType.js';
-import { brandRoles } from './themeBrand.js';
+import { brandRoles, settled } from './themeBrand.js';
 import type { ThemeColorsOver, ThemeDefinition, ThemeDensity, ThemePalette, ThemeSpec } from '@mistriwork/engine/schema/theme.js';
 import { DEFAULT_RECIPES } from '@mistriwork/engine/shared/themeRecipes.js';
 import { familyRecipes, recipeParts } from '@mistriwork/engine/shared/themeRecipeFamilies.js';
+import { patternStrength } from '@mistriwork/engine/shared/themePartsCheck.js';
 import { ROUND } from '@mistriwork/engine/shared/themeTokens.js';
 
 /* ---------- colors: names by purpose, and the roles they fill ---------- */
@@ -181,6 +182,21 @@ function rolesOf(colors: ThemeColorsOver | undefined): Partial<ThemePalette> {
   return out as unknown as Partial<ThemePalette>;
 }
 
+/** A look's palettes with every series said. One that names its first four stands on the look's others, and a brand puts
+    those in an order of its own (themeBrand.ts), which was chosen beside the brand and not beside the palette. */
+function wholeSeries(base: ThemeDefinition): ThemeDefinition['palettes'] {
+  const series = ([1, 2, 3, 4, 5, 6, 7, 8] as const).map((n) => `chart${n}` as const);
+  const whole = (roles: Partial<ThemePalette>, of: ThemePalette): Partial<ThemePalette> => ({
+    ...Object.fromEntries(series.filter((key) => of[key] !== undefined).map((key) => [key, of[key]])),
+    ...roles,
+  });
+  return base.palettes?.map((palette) => ({
+    ...palette,
+    light: whole(palette.light, base.light),
+    dark: whole(palette.dark, base.dark),
+  }));
+}
+
 /** A spec that is known to be good — a built-in, or one `compileTheme` has checked — as the definition it compiles
     to. `base` is the built-in it extends, resolved by the caller. */
 export function buildTheme(spec: ThemeSpec, base?: ThemeDefinition): ThemeDefinition {
@@ -193,11 +209,15 @@ export function buildTheme(spec: ThemeSpec, base?: ThemeDefinition): ThemeDefini
   };
   /* A dark-only theme has one set of colors, worn in both slots: nothing downstream has a light mode to be missing. */
   const darkOnly = spec.scheme === 'dark-only';
+  const pattern = spec.surface?.ground ?? base?.surface?.ground;
   const mode = (name: 'light' | 'dark'): ThemePalette => {
     /* A brand is said once and worn in every role it reaches (themeBrand.ts); a colour the theme names wins. */
     const brand = spec.brand ? brandRoles(spec.brand, name, base) : {};
-    const given = { ...brand, ...rolesOf(colors[name]), ...widths };
-    return base ? overlay(base[name], given) : derive(given, name);
+    const named = rolesOf(colors[name]);
+    const given = { ...brand, ...named, ...widths };
+    if (!base) return derive(given, name);
+    const worn = overlay(base[name], given);
+    return spec.brand ? settled(worn, named, pattern ? patternStrength(pattern) : 0) : worn;
   };
   /* `round` is a pill's corner: a length past any box's (themeTokens.ts ROUND). */
   const radius = Object.fromEntries(
@@ -268,7 +288,11 @@ export function buildTheme(spec: ThemeSpec, base?: ThemeDefinition): ThemeDefini
     light,
     dark,
     ...((spec.scheme ?? base?.scheme) ? { scheme: (spec.scheme ?? base?.scheme)! } : {}),
-    ...(palettes === undefined ? (base?.palettes && spec.colors === undefined ? { palettes: base.palettes } : {}) : { palettes }),
+    ...(palettes === undefined
+      ? base?.palettes && spec.colors === undefined
+        ? { palettes: spec.brand ? wholeSeries(base) : base.palettes }
+        : {}
+      : { palettes }),
     ...(spec.defaultPalette === undefined ? {} : { defaultPalette: spec.defaultPalette }),
     fonts: { ...base?.fonts, ...fonts },
     ...(faces?.length ? { faces } : {}),

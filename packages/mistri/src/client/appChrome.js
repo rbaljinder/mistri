@@ -310,6 +310,7 @@ export async function showAccount(me, kit) {
       key: captureAccountIdentity().epoch,
       owner: captureAccountIdentity(),
       who: me.who,
+      name: typeof me.name === 'string' ? me.name : undefined,
       // A session pinned to a tenant's own host reaches no other App and no other tenant from it.
       appSwitcher:
         me.pinned !== true && (!sessionIdentity().tenantRequired || tenantNavigationReady) && activeApp()?.id === me.appId

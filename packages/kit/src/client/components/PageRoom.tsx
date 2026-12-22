@@ -33,7 +33,7 @@ import {
 import { AppListRoom } from './Rooms.js';
 import { FilterSection, TableRoom } from './TableRoom.js';
 import { say } from '../copy/record/components/PageRoom.js';
-import { RecordGone } from './RecordGone.js';
+import { RecordGone, recordNotFound } from './RecordGone.js';
 import { Delayed } from './Skeleton.js';
 import { onDemand } from './onDemand.js';
 import { workMark, workSince } from '../pendingWork.js';
@@ -263,6 +263,8 @@ function WithRoot({
   if (gone) {
     return (
       <div className="page-body">
+        {/* No head is drawn here, so the page is named for whoever reads by heading, as the open page's head names it. */}
+        <h1 className="visually-hidden">{recordNotFound(spoken(base.name))}</h1>
         <RecordGone base={base} spoken={spoken(base.name)} />
       </div>
     );

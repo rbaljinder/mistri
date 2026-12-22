@@ -111,6 +111,48 @@ export function noticeWords(
   });
 }
 
+/** Whether a compiled title says a date column's value, so its rule needs `noticeDates`. */
+export const saysDate = (part: NoticeRule['title'][number]): boolean => typeof part === 'object' && 'date' in part && part.date === true;
+
+const DAY = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?)?$/i;
+
+/**
+ * A date a written title says (`'Collect it by {due_on}'`), as a person reads one: "26 Dec 2026" in an `en-GB` App,
+ * not the stored `2026-12-26`. In the tenant's locale, then the App's; a moment on the tenant's clock, then the App's,
+ * then UTC. A day is that day on every clock, and a time stored with no zone is said as it reads. One title is kept for
+ * everyone told; a title each reads in their own language is a message (`noticeWords`).
+ */
+export function noticeDates(
+  app: AppDef,
+  options: Pick<NoticeWordsOptions, 'tenantLocale' | 'tenantZone'> = {},
+): NonNullable<NoticeRule['dates']> {
+  return async (value, tenant) => {
+    const moment = value instanceof Date;
+    const text = moment ? (Number.isNaN(value.getTime()) ? '' : value.toISOString()) : value;
+    const read = typeof text === 'string' ? DAY.exec(text.trim()) : null;
+    if (!read) return undefined;
+    const [, year, month, day, hour, minute, offset] = read;
+    const locale =
+      (tenant && options.tenantLocale ? canonicalLocale(await options.tenantLocale(tenant).catch(() => undefined)) : undefined) ??
+      canonicalLocale(app.ui.locale) ??
+      'en';
+    const at = offset
+      ? new Date(value as string | Date)
+      : new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour ?? 0), Number(minute ?? 0)));
+    if (Number.isNaN(at.getTime())) return undefined;
+    const zone = offset
+      ? ((tenant && options.tenantZone ? readerZone(await options.tenantZone(tenant).catch(() => undefined)) : undefined) ??
+        appZone(app.ui) ??
+        'UTC')
+      : 'UTC';
+    return new Intl.DateTimeFormat(locale, {
+      dateStyle: 'medium',
+      ...(hour === undefined ? {} : { timeStyle: 'short' as const }),
+      timeZone: zone,
+    }).format(at);
+  };
+}
+
 /**
  * What a rule that emails an address a record holds (`notify.via` email) adds
  * to its channel: the sentence that says why the recipient gets it, and the

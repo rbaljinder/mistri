@@ -821,7 +821,7 @@ command's id; never a support visit's id or a row's key.
 | `resources.*.notify[].mentions.by` | string | Stable |  Used in `examples/apps/lintel/pages/resident.ts`. |
 | `resources.*.notify[].mentions.in` | string | Stable |  |
 | `resources.*.notify[].on` | object | Stable | What happens: a new record, any change, a change to one of these columns (an assignment), the action that ran, by its id, or a flow's notify step telling this audience. One of `insert`, `update`. Used in `examples/apps/lintel/resources.ts`. |
-| `resources.*.notify[].on.action` | string | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `resources.*.notify[].on.action` | string | Stable |  Used in `examples/apps/lintel/dashboards.ts`. |
 | `resources.*.notify[].on.changes` | string \| array | Stable |  Used in `examples/apps/lintel/pages/resident_request.ts`. |
 | `resources.*.notify[].on.flow` | string | Stable |  |
 | `resources.*.notify[].opens` | string | Stable | The reference whose record the notice opens; absent, the record itself. |

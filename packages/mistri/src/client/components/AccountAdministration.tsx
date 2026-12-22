@@ -131,9 +131,9 @@ export function AccountAdministration({ onClose }: { onClose: () => void }) {
             {say('allAccounts')}
           </Button>
         )}
-        <Button variant="ghost" onClick={onClose} ariaLabel={say('closeAccounts')}>
+        <button type="button" className="peekpanel-close" onClick={onClose} aria-label={say('closeAccounts')}>
           ×
-        </Button>
+        </button>
       </header>
       {said && (
         <p className={`account-admin-said ${said.tone}`} role={said.tone}>

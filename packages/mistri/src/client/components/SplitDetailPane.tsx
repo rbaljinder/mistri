@@ -44,12 +44,15 @@ export function SplitDetailPane({
   onClose,
   onRecord,
   recordColumns,
+  only,
 }: {
   entry: SplitRow;
   show?: readonly string[];
   onClose: () => void;
   onRecord?: (row: Record<string, unknown>) => void;
   recordColumns?: readonly string[];
+  /** Only the page's own sections of this kind: a workstation's activity tab is the record's history. */
+  only?: 'history';
 }) {
   const owner = useMemo(() => captureRecordSurfaceOwner(() => currentEntry() === entry), [entry]);
   const [pageId, setPageId] = useState<string>();
@@ -57,8 +60,9 @@ export function SplitDetailPane({
   const stage = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const pictures = useRef<HTMLDivElement>(null);
-  /* The split, not the record: its still passes from one pane to the next. */
-  const split = `${entry.table}\u0000${entry.view ?? ''}`;
+  /* The split and what the pane shows of it, not the record: its still passes from one record's pane to the next,
+     and never to the pane beside it. */
+  const split = `${entry.table}\u0000${entry.view ?? ''}\u0000${only ?? show?.join(',') ?? ''}`;
   useEffect(() => {
     let live = true;
     void (pageFor(entry.table) as Promise<string | null>)
@@ -123,6 +127,7 @@ export function SplitDetailPane({
             onRecord={onRecord}
             recordColumns={recordColumns}
             sections={sections}
+            only={only}
           />
         ) : (
           <p className="note">{say('common.reading')}</p>

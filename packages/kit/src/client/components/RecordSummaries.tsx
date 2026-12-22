@@ -234,6 +234,7 @@ export function RecordSummaries({
     referenceLabels,
   );
   const metadata = presentationColumns(state.schema, table, facts);
+  const columnOf = new Map(facts.map((name) => [name, items.map(({ row }) => row[name])]));
   const records = items.flatMap(({ key, label }) => (key ? [{ key, label }] : []));
   const trail = opens ? {} : { records, list };
   return (
@@ -315,7 +316,13 @@ export function RecordSummaries({
                             </>
                           )
                         ) : (
-                          <Value tableId={table.id} col={label == null ? col : { ...col, type: 'TEXT' }} value={value} compact />
+                          <Value
+                            tableId={table.id}
+                            col={label == null ? col : { ...col, type: 'TEXT' }}
+                            value={value}
+                            compact
+                            among={label == null ? columnOf.get(name) : undefined}
+                          />
                         ))}
                     </dd>
                   </div>

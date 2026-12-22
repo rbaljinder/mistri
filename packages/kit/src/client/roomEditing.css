@@ -469,6 +469,8 @@ div.form-problems button {
   min-height: 0; height: auto; padding: 0; border: 0; border-radius: var(--radius-sm, 2px); background: none;
   color: var(--status-critical); font: inherit; font-weight: 600;
   text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+  /* A line of words, however long: a question that wrapped was centred, its mark hanging by its last line. */
+  text-align: start; white-space: normal; vertical-align: top;
 }
 .insert-choices { min-height: 36px; align-items: center; }
 
@@ -478,7 +480,13 @@ div.form-problems button {
 .inline-field-value .ref-jump { max-width: 100%; }
 .inline-edit-value { display: flex; align-items: start; justify-content: flex-start; gap: var(--space-3); width: 100%; min-height: 32px; padding: var(--space-2) 0; border: 1px solid transparent; border-radius: var(--field-radius, 2px); background: transparent; color: inherit; font: inherit; text-align: left; white-space: normal; overflow-wrap: anywhere; letter-spacing: 0; }
 .inline-edit-value > :first-child { min-width: 0; }
-.inline-edit-value::after { content: '✎'; flex: 0 0 24px; color: var(--ink-subtle); text-align: center; }
+/* The pencil is drawn, never the character: a phone's font has it as a fat blot of its own beside the record's name. */
+.edit-mark, .inline-edit-value::after {
+  content: ''; display: inline-block; width: 15px; height: 15px; vertical-align: -2px; background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M227.31,73.37,182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68,147.31,64l24-24L216,84.68Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* As tall as a line and drawn in its middle, whatever size the value is set at. */
+.inline-edit-value::after { flex: none; height: 1lh; margin: 0 var(--space-2); color: var(--ink-subtle); }
 @media (hover: hover) {
   .inline-edit-value::after, .inline-field .inline-edit-button { opacity: 0; }
   .inline-edit-value:hover::after, .inline-edit-value:focus-visible::after,

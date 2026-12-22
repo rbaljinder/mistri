@@ -253,6 +253,26 @@ export function CommandForm({
       'input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled),[tabindex]:not([tabindex="-1"])';
     (invalid.matches(focusable) ? invalid : (invalid.querySelector<HTMLElement>(focusable) ?? invalid)).focus();
   }, [focusInvalidTick]);
+  /* A picker is a part fetched when a form first draws one, and may wait for prepare to say what it offers, so the dialog
+     opened with the focus on the first answer after it: a check-out began on its filled-in date, under the empty "Who
+     is taking it?". The focus the dialog placed goes to a control that arrives before it, until the person presses
+     anything; then it is theirs. */
+  const steered = useRef(false);
+  useEffect(() => {
+    const formEl = formRef.current;
+    if (!formEl) return;
+    const watch = new MutationObserver(() => {
+      if (steered.current) return watch.disconnect();
+      const first = formEl.querySelector<HTMLElement>(
+        'fieldset :is(input:not([type="hidden"]), select, textarea, [contenteditable="true"]):not(:disabled)',
+      );
+      const at = (formEl.getRootNode() as Document | ShadowRoot).activeElement;
+      if (first && at && formEl.contains(at) && first.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_FOLLOWING)
+        first.focus({ preventScroll: true });
+    });
+    watch.observe(formEl, { childList: true, subtree: true, attributeFilter: ['disabled'] });
+    return () => watch.disconnect();
+  }, []);
   /* Whose form this is, asked without whether it is there: a page kept hidden (`<Activity>`) takes this form's effects
      down and draws it again all the same, and a drawing that asked `mounted` was of nothing, and stayed so once the
      page was shown. */
@@ -403,10 +423,15 @@ export function CommandForm({
     for (const name of touched.current) if (Object.hasOwn(values, name)) filled[name] = values[name];
     setValues(filled);
   }
+  const success = operation?.phase === 'success';
+  /* Done takes the focus the send button left, so the Enter that sent it is the Enter that puts it away: a counter working
+     through thirty of these had to reach for the pointer after each. */
+  useEffect(() => {
+    if (success) formRef.current?.querySelector<HTMLElement>('.confirm-actions button:not(:disabled)')?.focus({ preventScroll: true });
+  }, [success]);
   if (currentIdentity !== identity || !owned()) return null;
   const pending = operation?.phase === 'pending';
   const unknown = operation?.phase === 'unknown';
-  const success = operation?.phase === 'success';
   /* An action that keeps no receipt has nothing to check a lost answer by:
      the record is what says whether it ran, so the form lets go of it. */
   const untracked = action.untracked === true;
@@ -596,6 +621,12 @@ export function CommandForm({
     <form
       ref={formRef}
       noValidate
+      onKeyDownCapture={() => {
+        steered.current = true;
+      }}
+      onPointerDownCapture={() => {
+        steered.current = true;
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         if (!current() || operation || !ready || prepared.isFetching) return;

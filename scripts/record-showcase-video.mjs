@@ -50,6 +50,26 @@ async function waitForReady(url, timeoutMs = 30_000) {
   throw new Error(`Timed out waiting for ${url}`);
 }
 
+/* The Activity tab and the Docs comments each read a table of their own, and a start refuses without it. */
+function makeStores(appDir, configPath, xdgDir) {
+  execFileSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      resolve('packages/mistri/src/server/index.ts'),
+      'migrate',
+      'stores',
+      'up',
+      '--config',
+      configPath,
+      '--app',
+      resolve(appDir),
+    ],
+    { env: { ...process.env, DATABASE_URL: '', XDG_CONFIG_HOME: xdgDir }, stdio: 'pipe' },
+  );
+}
+
 function launchApp(appDir, configPath, port, xdgDir) {
   return spawn(
     process.execPath,
@@ -260,6 +280,8 @@ const wsPort = await freePort();
 const suitePort = await freePort();
 const wsOrigin = `http://127.0.0.1:${wsPort}`;
 const suiteOrigin = `http://127.0.0.1:${suitePort}`;
+makeStores('examples/workstation', wsCfg, join(workDir, 'xdg-ws'));
+makeStores('examples/suite', suiteCfg, join(workDir, 'xdg-suite'));
 const wsServer = launchApp('examples/workstation', wsCfg, wsPort, join(workDir, 'xdg-ws'));
 const suiteServer = launchApp('examples/suite', suiteCfg, suitePort, join(workDir, 'xdg-suite'));
 

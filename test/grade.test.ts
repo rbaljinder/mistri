@@ -624,6 +624,10 @@ describe('grade --as all: what each role reads', () => {
     assert.deepEqual(shotsFor(app, 'mechanic', shots), [{ view: 'orders' }, { page: 'today' }]);
     assert.deepEqual(shotsFor(app, 'manager', shots), shots);
     assert.deepEqual(shotsFor(app, 'signed-out', shots), [{ view: 'orders' }]);
+    // The inbox is listed first and is nobody's who is signed out: a visitor lands on the home.
+    const listed = [{ path: '/notifications' }, { view: 'invoices' }, { view: 'orders' }];
+    assert.deepEqual(shotsFor({ ...app, home: [{ view: 'orders' }] }, 'signed-out', listed), [{ view: 'orders' }]);
+    assert.deepEqual(shotsFor(app, 'signed-out', listed), [{ view: 'invoices' }]);
   });
   test('--store is refused beside it: each role signs in a fresh account, so the store would be read by nothing', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'grade-as-all-'));

@@ -144,6 +144,11 @@ test("a rule says a stored value in the author's word, and keeps its tone and ic
   // A value no key names is said as it is, or made words where the rule says humanize.
   expect(dressFor({ values: { PUB: 'Published' } }, 'ARC')).toBeNull();
   expect(wordFor({ humanize: true }, 'IN_REVIEW')).toBe('In review');
+  // A figure is no word: a column that words its zero still says the rest with their unit.
+  const beds = { unit: 'bd', values: { 0: 'Studio' }, humanize: true };
+  expect(wordFor(beds, '0')).toBe('Studio');
+  expect(wordFor(beds, '2')).toBeUndefined();
+  expect(dressFor(beds, 2)).toMatchObject({ kind: 'number', text: '2 bd' });
   expect(wordFor({ humanize: true, values: { IN_REVIEW: 'Being read' } }, 'IN_REVIEW')).toBe('Being read');
   expect(wordFor({ values: { PUB: 'Published' } }, 'toString')).toBeUndefined();
   expect(groupLabel({ values: { PUB: 'Published' } }, 'PUB')).toBe('Published');

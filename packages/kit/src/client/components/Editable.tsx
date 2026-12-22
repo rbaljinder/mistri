@@ -394,7 +394,7 @@ export function Editable({ table, row, column, recordKey, onSaved, app = false, 
             disabled={applying}
             onClick={() => setOpened(true)}
           >
-            ✎
+            <span className="edit-mark" aria-hidden="true" />
           </button>
         </div>
       ) : (

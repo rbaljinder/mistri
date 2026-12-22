@@ -245,7 +245,7 @@
     & .expander { color: var(--ink-subtle); }
     & td.expander-cell, & th.expander-cell { border-right-color: var(--line); }
     & tbody tr.clickable:hover { background: var(--row-hover); } /* motion-ok: colour only */
-    & .pinned { background: var(--surface); }
+    & .pinned { background: linear-gradient(var(--row-tint, transparent) 0 0), var(--surface); }
     & tbody tr:hover .pinned { background: var(--row-hover); } /* motion-ok: colour only */
     & .pager { font: var(--text-sm) var(--face-ui); color: var(--ink-muted); }
     & .pager .page-input { font: var(--text-sm) var(--figures); }

@@ -72,12 +72,15 @@ export default defineConfig(
           with: ['shell', 'tenant'],
         },
       },
+      /* The `site` chunk is on an App's page for what the two share (addresses, the free-form page). The public site's
+         own boot and header are not: an App's every first visit downloaded them and ran neither. */
+      alone: { siteBoot: 'site' },
       /* An App's page preloads the shell with the App's chrome, a public form/landing its own surface and guest,
          and a signed-out custom `definePage({ public: true })` preloads only the lean `site` surface. */
       pages: {
         [SURFACE_PAGES.shell]: ['shell', 'site', 'sdk'],
         [SURFACE_PAGES.public]: ['public', 'guest'],
-        [SURFACE_PAGES.site]: ['site'],
+        [SURFACE_PAGES.site]: ['site', 'siteBoot'],
       },
     },
   }),

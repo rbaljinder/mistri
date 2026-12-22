@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appThemeWarnings, themeWarnings } from '../packages/engine/src/shared/theme.js';
+import { appThemeWarnings, themeWarnings, type ThemePalette } from '../packages/engine/src/shared/theme.js';
 import { effectiveThemeDefinition, effectiveThemePalette, THEME_PRESETS } from '../packages/engine/src/shared/themePresets.js';
+import { chartsApart, nearness, seriesUnder, withSeriesUnder } from '../packages/engine/src/shared/chartSeparation.js';
+
+const CHART_ROLES = ['chart1', 'chart2', 'chart3', 'chart4', 'chart5', 'chart6', 'chart7', 'chart8'] as const;
 
 test('effective palette preserves legacy CSS expressions and override precedence without mutation', () => {
   const base = THEME_PRESETS.find((theme) => theme.id === 'mono')!;
@@ -10,7 +13,7 @@ test('effective palette preserves legacy CSS expressions and override precedence
   const palette = effectiveThemeDefinition(themed).light;
   assert.equal(effectiveThemePalette(palette, false).accent, '#123456');
   assert.equal(effectiveThemePalette(palette, false, { accent: 'var(--brand)' }).link, 'var(--brand)');
-  // An authored accent is the charts' first series too, and nothing else of the palette's.
+  // An authored accent is the charts' first series too.
   assert.equal(effectiveThemePalette(palette, false, { accent: '#2258cf' }).chart1, '#2258cf');
   assert.equal(effectiveThemePalette(palette, false).chart1, palette.chart1);
   assert.equal(effectiveThemePalette(palette, true, { accent: '#ffffff' }).accent, 'color-mix(in srgb, #ffffff 62%, white)');
@@ -21,6 +24,40 @@ test('effective palette preserves legacy CSS expressions and override precedence
   assert.equal(effectiveThemePalette(palette, true, pair).accent, '#abcdef');
   assert.equal(effectiveThemePalette(palette, true, pair).accentSoft, 'color-mix(in srgb, #abcdef 14%, transparent)');
   assert.equal(JSON.stringify(base), before);
+});
+
+const under = (look: ThemePalette, dark: boolean, own: Parameters<typeof effectiveThemePalette>[2]) =>
+  withSeriesUnder(look, effectiveThemePalette(look, dark, own));
+
+test("an App's accent leads the charts of every look, and none of the next four is its hue", () => {
+  for (const theme of THEME_PRESETS)
+    for (const accent of ['#2258cf', '#b42318', '#0f766e', '#7c3aed', '#d97706', '#be185d'])
+      for (const dark of [false, true]) {
+        const base = dark ? theme.dark : theme.light;
+        const worn = under(base, dark, { accent: { light: accent, dark: accent } });
+        const series = CHART_ROLES.map((role) => worn[role]!).filter(Boolean);
+        assert.equal(series.length, CHART_ROLES.filter((role) => base[role]).length);
+        const where = `${theme.id} ${dark ? 'dark' : 'light'} under ${accent}: ${series.join(' ')}`;
+        assert.equal(new Set(series).size, series.length, where);
+        assert.ok(chartsApart(series[0]!, series[1]!), where);
+        for (const later of series.slice(1, 5)) assert.ok(100 * nearness(series[0]!, later) >= 7, `${where}: ${later}`);
+      }
+  // One color for both grounds is an expression on the dark one, and is measured as the color it comes to.
+  const parlor = THEME_PRESETS.find((theme) => theme.id === 'parlor')!.dark;
+  const mixed = under(parlor, true, { accent: '#2258cf' });
+  const said = under(parlor, true, { accent: { light: '#2258cf', dark: '#7698e1' } });
+  assert.match(mixed.chart1!, /^color-mix/);
+  assert.deepEqual(
+    CHART_ROLES.slice(1).map((role) => mixed[role]),
+    CHART_ROLES.slice(1).map((role) => said[role]),
+  );
+  // The order an App wrote is its own.
+  const light = THEME_PRESETS.find((theme) => theme.id === 'parlor')!.light;
+  assert.equal(effectiveThemePalette(light, false, { accent: '#2258cf' }).chart2, light.chart2);
+  assert.notEqual(under(light, false, { accent: '#2258cf' }).chart2, light.chart2);
+  // One the look has no hue near only takes the first place.
+  const mono = THEME_PRESETS.find((theme) => theme.id === 'mono')!.light;
+  assert.deepEqual(seriesUnder('var(--brand)', ['#111111', mono.chart2!]), ['var(--brand)', mono.chart2]);
 });
 
 test('effective contrast diagnoses navigation, page text and hovered-row text in each palette', () => {

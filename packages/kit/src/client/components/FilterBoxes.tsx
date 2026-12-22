@@ -388,6 +388,7 @@ export function RefBox({
           type: 'text',
           className: 'applist-quick applist-quick-text',
           ariaLabel: say('common.filter2', { label: box.label }),
+          placeholder: say('searchMore'),
           title:
             chosenId && (!edit || edit.id != null) && !appReader
               ? `${box.column} = ${chosenId}`

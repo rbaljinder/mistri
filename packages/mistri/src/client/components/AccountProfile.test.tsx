@@ -32,6 +32,14 @@ async function draw() {
 }
 const change = (name: string) => fireEvent.change(screen.getByLabelText('Name'), { target: { value: name } });
 
+test("the avatar wears the initials of the account's name, and an address's first letter only where it has none", () => {
+  const { unmount } = render(<AccountControl who="review@example.test" name="Morgan Reyes" />);
+  expect(screen.getByRole('button', { name: 'Account: MR review@example.test' })).toBeVisible();
+  unmount();
+  render(<AccountControl who="review@example.test" />);
+  expect(screen.getByRole('button', { name: 'Account: R review@example.test' })).toBeVisible();
+});
+
 test('old bootstrap and unsupported runtimes expose no profile entry', async () => {
   render(<AccountControl who="Ada" />);
   await userEvent.click(screen.getByRole('button', { name: 'Account: A Ada' }));

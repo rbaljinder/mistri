@@ -34,7 +34,8 @@
     min-height: 56px;
     padding: max(var(--space-3), env(safe-area-inset-top)) var(--space-3) var(--space-3) var(--space-5);
     border-bottom: 1px solid var(--line);
-    background: var(--raised);
+    /* No ground of its own, nor the account's or the foot's below: the drawer is one surface, the look's menu ground,
+       and the three stood on it as gray bands. */
   }
   .mobile-nav-head > strong {
     min-width: 0;
@@ -90,17 +91,6 @@
     font-weight: 600;
     box-shadow: var(--shadow-control);
   }
-  .mobile-nav-list button[aria-current='true']::before,
-  .mobile-nav-list button.active::before {
-    content: '';
-    position: absolute;
-    inset-inline-start: 0;
-    top: var(--space-2);
-    bottom: var(--space-2);
-    width: 3px;
-    border-radius: 999px;
-    background: var(--accent);
-  }
   .mobile-nav-list button[aria-current='true'] .nav-icon,
   .mobile-nav-list button.active .nav-icon {
     color: var(--accent-ink, var(--accent));
@@ -128,7 +118,6 @@
   .mobile-nav-account {
     padding: var(--space-3) var(--space-4) max(var(--space-3), env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
-    background: var(--raised);
   }
   .mobile-nav-account:has(+ .mobile-nav-footer:not(:empty)) {
     padding-bottom: var(--space-3);
@@ -136,7 +125,6 @@
   .mobile-nav-footer {
     padding: var(--space-4) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
-    background: var(--raised);
   }
 
   @media (prefers-reduced-motion: no-preference) {

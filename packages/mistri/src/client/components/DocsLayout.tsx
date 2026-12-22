@@ -8,9 +8,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { AppDocsOptions } from '@mistriwork/engine/shared/listPresentations.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Icon } from '@mistriwork/ui/Icon.js';
-import type { Message } from '@mistriwork/ui/workspace.js';
 import { assistantDoorOpen, openAssistantDoor, subscribeAssistantDoor } from './assistantDoor.js';
 import { PaneLayout, type PaneContextTab } from './PaneLayout.js';
+import { Said, columnWord, isBlank, tableOf } from './workspaceValue.js';
 import { say } from '../copy/lists/components/DocsLayout.js';
 import './DocsLayout.css';
 
@@ -20,14 +20,12 @@ interface DocsLayoutProps {
   detailActions?: ReactNode;
   recordRef?: { readonly table: string; readonly id: string | number; readonly label?: string | null };
   docs: AppDocsOptions;
+  /** The document's own row, for its status, owner and last change under the title. */
+  record?: Record<string, unknown>;
   /** Optional raw HTML/Markdown body string for live Outline extraction. */
   bodySource?: string;
-  /** Optional custom content rendered inside the Comments drawer tab. */
+  /** The record's comments. Without them there is no Comments tab, whatever `drawer` names. */
   commentsContent?: ReactNode;
-  /** Optional comment thread messages rendered inside the Comments drawer tab. */
-  comments?: readonly Message[];
-  /** Called when a user posts a comment from the Comments drawer tab. */
-  onAddComment?: (text: string) => void | Promise<void>;
   selected?: boolean;
   detailTitle?: string;
   onCloseDetail?: () => void;
@@ -61,10 +59,9 @@ export function DocsLayout({
   detailActions,
   recordRef,
   docs,
+  record,
   bodySource,
   commentsContent,
-  comments,
-  onAddComment,
   selected = false,
   detailTitle = say('details'),
   onCloseDetail,
@@ -73,19 +70,16 @@ export function DocsLayout({
   detailLabel = say('details'),
 }: DocsLayoutProps) {
   const assistantAvailable = useSyncExternalStore(subscribeAssistantDoor, assistantDoorOpen, () => false);
-  const drawerKinds = docs.drawer ?? (['outline', 'comments', 'assistant'] as const);
+  const drawerKinds = (docs.drawer ?? (['outline', 'comments', 'assistant'] as const)).filter(
+    (kind) => kind !== 'comments' || commentsContent,
+  );
   const detailRef = useRef<HTMLDivElement>(null);
   const [domOutline, setDomOutline] = useState<Array<{ level: number; text: string }>>([]);
   const [activeHeadingIdx, setActiveHeadingIdx] = useState(0);
-  const [commentDraft, setCommentDraft] = useState('');
-  const [commentBusy, setCommentBusy] = useState(false);
-  const [commentError, setCommentError] = useState<string | null>(null);
   const parsedOutline = useMemo(() => extractDocOutline(bodySource), [bodySource]);
 
   useEffect(() => {
     setActiveHeadingIdx(0);
-    setCommentDraft('');
-    setCommentError(null);
   }, [recordRef?.id]);
 
   useEffect(() => {
@@ -109,6 +103,10 @@ export function DocsLayout({
     return () => observer.disconnect();
   }, [bodySource, selected, recordRef?.id]);
 
+  const table = tableOf(recordRef?.table);
+  const facts = record
+    ? [docs.status, docs.owner, docs.updatedAt].filter((name): name is string => Boolean(name) && !isBlank(record[name!]))
+    : [];
   const outline = parsedOutline.length > 0 ? parsedOutline : domOutline;
 
   // Scroll-spy active heading using IntersectionObserver when available.
@@ -139,21 +137,6 @@ export function DocsLayout({
     openAssistantDoor({ about: { table: recordRef.table, id: recordRef.id }, mode: 'sidebar' });
   }, [recordRef]);
 
-  const handlePostComment = useCallback(async () => {
-    const trimmed = commentDraft.trim();
-    if (!trimmed || !onAddComment || commentBusy) return;
-    setCommentBusy(true);
-    setCommentError(null);
-    try {
-      await onAddComment(trimmed);
-      setCommentDraft('');
-    } catch (error) {
-      setCommentError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setCommentBusy(false);
-    }
-  }, [commentDraft, onAddComment, commentBusy]);
-
   const contextTabs: readonly PaneContextTab[] = drawerKinds.map((kind) => ({
     id: kind,
     label: kind === 'outline' ? say('outlineTab') : kind === 'comments' ? say('commentsTab') : say('assistantTab'),
@@ -167,7 +150,19 @@ export function DocsLayout({
       sidebar={list}
       main={
         <div className="docs-canvas">
-          {detailTitle && <h1 className="docs-page-title">{detailTitle}</h1>}
+          <header className="docs-page-head">
+            {detailTitle && <h1 className="docs-page-title">{detailTitle}</h1>}
+            {record && facts.length > 0 && (
+              <p className="docs-meta">
+                {facts.map((name) => (
+                  <span key={name} className="docs-meta-item">
+                    {name !== docs.status && <span className="docs-meta-label">{columnWord(table, name)}</span>}
+                    <Said table={table} name={name} value={record[name]} row={record} />
+                  </span>
+                ))}
+              </p>
+            )}
+          </header>
           <div ref={detailRef} className="docs-body">
             {detail}
           </div>
@@ -215,7 +210,7 @@ export function DocsLayout({
         if (tab.id === 'assistant') {
           return (
             <div>
-              <p className="docs-note">{say('openAssistantHint')}</p>
+              <p className="docs-note">{say(assistantAvailable ? 'openAssistantHint' : 'noAssistant')}</p>
               {assistantAvailable && recordRef && (
                 <Button size="sm" variant="secondary" className="docs-ask-ai" onClick={handleAskAi}>
                   <Icon name="sparkle" size={13} />
@@ -225,52 +220,7 @@ export function DocsLayout({
             </div>
           );
         }
-        if (commentsContent) return commentsContent;
-        if (comments?.length || onAddComment) {
-          return (
-            <div className="docs-comments">
-              {comments?.length ? (
-                <ul className="docs-comment-list">
-                  {comments.map((c) => (
-                    <li key={c.id} className="docs-comment-item" data-resolved={c.resolved ? 'true' : undefined}>
-                      <div className="docs-comment-meta">
-                        <strong>{c.author}</strong> <time>{c.time}</time>
-                      </div>
-                      <p className="docs-comment-text">{c.text}</p>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="docs-note">{say('commentsEmpty')}</p>
-              )}
-              {onAddComment && (
-                <form
-                  className="docs-comment-form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void handlePostComment();
-                  }}
-                >
-                  <textarea
-                    rows={2}
-                    value={commentDraft}
-                    disabled={commentBusy}
-                    aria-label={say('commentsTab')}
-                    onChange={(e) => {
-                      setCommentDraft(e.target.value);
-                      if (commentError) setCommentError(null);
-                    }}
-                  />
-                  {commentError && <p role="alert">{commentError}</p>}
-                  <Button type="submit" size="sm" variant="primary" disabled={commentBusy || !commentDraft.trim()}>
-                    {say('commentsTab')}
-                  </Button>
-                </form>
-              )}
-            </div>
-          );
-        }
-        return <p className="docs-note">{say('commentsEmpty')}</p>;
+        return commentsContent;
       }}
       sidebarLabel={listLabel}
       mainLabel={detailLabel}

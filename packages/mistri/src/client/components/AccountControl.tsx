@@ -48,6 +48,7 @@ const SuiteAppSwitcher = onDemand(() => import('./SuiteAppSwitcher.js'), 'SuiteA
 /** Identity is a menu trigger, never an implicit sign-out action. */
 export function AccountControl({
   who,
+  name,
   owner: suppliedOwner,
   appSwitcher,
   appSwitcherLocal,
@@ -61,6 +62,8 @@ export function AccountControl({
   onInvitationAccepted,
 }: {
   who: string;
+  /** The account's own name, where it has one: whose initials the avatar wears. */
+  name?: string;
   accountProfile?: boolean;
   /** Captured by the shell before this optional control's code arrives. */
   owner?: SessionIdentitySnapshot;
@@ -224,7 +227,7 @@ export function AccountControl({
      in the bar reads as a form field, not a person. The address still says
      who is signed in, in the trigger's name and at the head of the menu. */
   const address = looksLikeEmail(who.trim());
-  const initials = (address ? [who.trim()] : who.trim().split(/\s+/).slice(0, 2))
+  const initials = (address && !name?.trim() ? [who.trim()] : (name?.trim() || who.trim()).split(/\s+/).slice(0, 2))
     .map((part) => Array.from(part)[0])
     .join('')
     .toUpperCase();

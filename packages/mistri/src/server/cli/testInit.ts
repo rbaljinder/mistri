@@ -35,12 +35,13 @@ import { spawn } from 'node:child_process';
 import { startupReport } from '@mistriwork/engine/shared/refusal.js';
 import { appDirectoryWord, findConfig } from '@mistriwork/engine/server/config/profile.js';
 import { existsSync, readdirSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { loadApp, type LoadedApp } from '../app/apps.js';
 import { checkoutManifest } from '../app/buildResolution.js';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { authorityReport } from '../../shared/appAuthority.js';
 import { grantsByRole, homeSourceOf, isRowPolicyApp, isTenantApp, logicalResource, navViewKeys, viewOrder } from '../../shared/appModel.js';
 import { columnKind, findTable, primaryKey, tableNamed } from '@mistriwork/engine/shared/schema.js';
@@ -899,6 +900,32 @@ interface TestRunnerSeams {
   readonly stderr?: (chunk: string) => void;
 }
 
+/** A second reporter beside the runner's own, counting the tests each file ran: Node counts a file whose every test the
+    name pattern left out as one passing test, so a filter that matches nothing ended "pass 3" and green. */
+async function countingReporter() {
+  const folder = await mkdtemp(join(tmpdir(), 'mistri-test-'));
+  const module = join(folder, 'count.mjs');
+  const file = join(folder, 'count');
+  await writeFile(
+    module,
+    "export default async function* (events) { for await (const { type, data } of events) if (type === 'test:summary' && data.file) yield data.counts.tests + data.counts.skipped + '\\n'; }\n",
+  );
+  return {
+    args: [
+      '--test-reporter=spec',
+      '--test-reporter-destination=stdout',
+      `--test-reporter=${pathToFileURL(module).href}`,
+      `--test-reporter-destination=${file}`,
+    ],
+    /** How many tests ran, or undefined where no file said (a run with no isolation, or one that never began). */
+    async ran(): Promise<number | undefined> {
+      const lines = (await readFile(file, 'utf8').catch(() => '')).split('\n').filter(Boolean);
+      await rm(folder, { recursive: true, force: true });
+      return lines.length ? lines.reduce((sum, line) => sum + Number(line), 0) : undefined;
+    },
+  };
+}
+
 export async function runTestCommand(argv: string[], seams: TestRunnerSeams = {}): Promise<number> {
   const dashDash = argv.indexOf('--');
   const ownArgs = dashDash === -1 ? argv : argv.slice(0, dashDash);
@@ -968,21 +995,33 @@ export async function runTestCommand(argv: string[], seams: TestRunnerSeams = {}
       };
       const checkout = checkoutManifest();
       const tsxLoader = checkout ? join(resolve(fileURLToPath(checkout), '../../..'), 'node_modules/tsx/dist/loader.mjs') : undefined;
+      const counted =
+        filter && !seams.runNodeTest && !passthrough.some((arg) => arg.startsWith('--test-reporter'))
+          ? await countingReporter()
+          : undefined;
       const nodeArgs = [
         ...(tsxLoader && existsSync(tsxLoader) ? ['--import', tsxLoader] : []),
         '--test',
         ...(filter ? [`--test-name-pattern=${filter}`] : []),
+        ...(counted ? counted.args : []),
         ...passthrough,
         ...testFiles,
       ];
       if (seams.runNodeTest) {
         return await seams.runNodeTest({ command: process.execPath, args: nodeArgs, cwd: dir, env });
       }
-      return await new Promise<number>((resolveExit, rejectExit) => {
+      const exit = await new Promise<number>((resolveExit, rejectExit) => {
         const child = spawn(process.execPath, nodeArgs, { cwd: dir, env, stdio: 'inherit' });
         child.once('error', rejectExit);
         child.once('close', (code, signal) => resolveExit(code ?? (signal ? 1 : 0)));
       });
+      if (counted && (await counted.ran()) === 0) {
+        console.error(
+          `mistri test: no test's name matches --filter ${JSON.stringify(filter)}, so nothing ran. It reads test names, not file names: name a file to run it alone (mistri test tests/lending.test.ts).`,
+        );
+        return exit || 1;
+      }
+      return exit;
     } catch (error) {
       const writeErr = seams.stderr ?? ((chunk: string) => process.stderr.write(chunk));
       writeErr(`mistri test: ${startupReport(error)}\n`);

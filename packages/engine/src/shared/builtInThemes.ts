@@ -101,7 +101,7 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
       "ui": "Barlow, \"Barlow Fallback\", \"Helvetica Neue\", Arial, sans-serif",
       "data": "Barlow, \"Barlow Fallback\", \"Helvetica Neue\", Arial, sans-serif",
       "heading": "\"Barlow Semi Condensed\", \"Barlow Semi Condensed Fallback\", Barlow, \"Arial Narrow\", sans-serif",
-      "figures": "'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, Menlo, monospace"
+      "figures": "Barlow, \"Barlow Fallback\", \"Helvetica Neue\", Arial, sans-serif"
     },
     "radius": {
       "control": "2px",

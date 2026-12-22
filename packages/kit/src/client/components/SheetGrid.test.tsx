@@ -8,7 +8,14 @@ import { liveKeyText, resetLiveState, setRecordPresenceViewers } from '../liveSt
 import { SheetGrid } from './SheetGrid.js';
 
 const { api, toast } = vi.hoisted(() => ({ api: vi.fn(), toast: vi.fn() }));
-vi.mock(import('../core.js'), async (original) => ({ ...(await original()), api: api as never, toast: toast as never }));
+/* What an App says of its columns; none of them, for a test that says nothing. */
+let rules: Record<string, object> = {};
+vi.mock(import('../core.js'), async (original) => ({
+  ...(await original()),
+  api: api as never,
+  toast: toast as never,
+  columnDisplay: ((_table: string, column: string) => rules[column] ?? null) as never,
+}));
 
 const client = new QueryClient();
 const render = (ui: ReactElement) =>
@@ -36,9 +43,35 @@ const sampleRows = [
 afterEach(() => {
   cleanup();
   resetLiveState();
+  rules = {};
 });
 
 describe('SheetGrid', () => {
+  test('a cell is dressed as the App says, and never by what its column is called', () => {
+    const sheet = () => (
+      <SheetGrid
+        table={dealsTable}
+        rows={sampleRows}
+        columns={['title', 'stage', 'amount']}
+        editableColumns={new Set()}
+        totals={{ amount: '14250000' }}
+      />
+    );
+    const drawn = (container: HTMLElement) => [...container.querySelectorAll('.sheet-grid-row')[2]!.querySelectorAll('[role=gridcell]')];
+    const plain = render(sheet());
+    // `stage` and `amount` are only names: no dollar and no green for a word that sounds good.
+    expect(drawn(plain.container).map((cell) => cell.textContent)).toEqual(['Airbnb APAC', 'Won', '42,500']);
+    expect(plain.container.querySelector('.sheet-grid-pill')).toBeNull();
+    plain.unmount();
+
+    rules = { stage: { tone: { Won: 'info' } }, amount: { format: 'money', currency: 'EUR', whole: true } };
+    const { container } = render(sheet());
+    expect(drawn(container).map((cell) => cell.textContent)).toEqual(['Airbnb APAC', 'Won', '€42,500']);
+    expect(drawn(container)[1]!.querySelector('.sheet-grid-pill')?.getAttribute('data-tone')).toBe('info');
+    // A total Postgres hands back as text is a figure all the same.
+    expect(container.querySelector('.sheet-grid-summary-row')?.textContent).toContain('€14.3M');
+  });
+
   test('supports TSV paste with read-only skipping, inline validation, undo/redo, and atomic batch commit', async () => {
     const committed: GridBatchPlan[] = [];
     render(

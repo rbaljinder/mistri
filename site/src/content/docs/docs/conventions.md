@@ -26,7 +26,7 @@ mistri check --app examples/apps/lintel --defaults
 | A status a machine moves | tones by where each state stands: final states neutral, the last forward state good |
 | A person's name in a people table (`customer`, `employee`, `mechanic`) | an initials disc, their email under it |
 | A rollup or computed figure made of money | money |
-| A record page that names no `layout` | the one its sections make: a gallery first a showcase, a timeline ending the main column a conversation, the record's long text with its facts alone an article, else the record's own |
+| A record page that names no `layout` | the one its sections make: a gallery first, with one aside section or a `headline`, a showcase, a timeline ending the main column a conversation, the record's long text with its facts alone an article, else the record's own |
 
 Captions drop `_id`, `_at` and `_on`. A state's own stamp (`ready_at`) is written when the record enters that state. A form's vocabulary field starts at the schema's `DEFAULT`.
 

@@ -25,10 +25,11 @@ A page takes its resource and its sections, and optionally `path`, `listTabs`,
 `'showcase'` (a gallery first with a panel of 1 to 3 aside sections beside it,
 then the rest at full width) or `'article'` (one column at a reading measure,
 no aside), or `'record'`, the record's own main column and aside. Left out,
-the page is drawn in the one its sections make: a gallery first is a showcase,
-a timeline ending the main column with no list there a conversation, the
-record's long text with its facts alone an article, anything else the record's
-own (`mistri check --defaults` says which and why).
+the page is drawn in the one its sections make: a gallery first is a showcase
+when its aside is one section or holds a `headline()` (a longer rail would stand
+taller than the photos and leave a hole under them), a timeline ending
+the main column with no list there a conversation, the record's long text with
+its facts alone an article, anything else the record's own (`mistri check --defaults` says which and why).
 A page's `layout` names a shape from that fixed set, where a dashboard's
 `areas` draws its own grid ([dashboard areas](/docs/dsl-views/#viewskinddashboardareas)). It is called by its resource's `noun`, so `page('issue', [...])`
 carries no label of its own. A page may also be a file under `pages/`.
@@ -152,7 +153,7 @@ For public and server-rendered pages, `definePage` also takes `public: true` (se
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `pages.*.layout` | `"record"` · `"conversation"` · `"showcase"` · `"article"` | Stable | The page's archetype, the arrangement of its regions. Absent is the one its sections make, chosen when the App is read (mistri check --defaults says which and why): a gallery first is a showcase, a timeline ending the main column with no list there a conversation, the record's long text with at most 12 facts and nothing else an article, anything else the record's own. record: the record's own written out (a main column, an aside a third of it beside), for a page that would be chosen as another. conversation: one timeline, last in the main column so its composer ends the thread, with the record's cards beside it and any related list in the aside. showcase: the photos (a gallery, first) at two thirds with a panel of 1 to 3 aside sections beside them, then the rest at full width; on a phone the price follows the photos. article: one column at a reading measure, with no aside and no third-width sections. Not on a document or a mistri.json page. A page's layout names a shape from this fixed set, where a dashboard's areas draws its own grid (views.*[kind=dashboard].areas). One of `article`, `conversation`, `record`, `showcase`. Used in `examples/apps/tick/app.ts`. |
+| `pages.*.layout` | `"record"` · `"conversation"` · `"showcase"` · `"article"` | Stable | The page's archetype, the arrangement of its regions. Absent is the one its sections make, chosen when the App is read (mistri check --defaults says which and why): a gallery first is a showcase where its aside is one section or holds a headline, a timeline ending the main column with no list there a conversation, the record's long text with at most 12 facts and nothing else an article, anything else the record's own. record: the record's own written out (a main column, an aside a third of it beside), for a page that would be chosen as another. conversation: one timeline, last in the main column so its composer ends the thread, with the record's cards beside it and any related list in the aside. showcase: the photos (a gallery, first) at two thirds with a panel of 1 to 3 aside sections beside them, then the rest at full width; on a phone the price follows the photos. article: one column at a reading measure, with no aside and no third-width sections. Not on a document or a mistri.json page. A page's layout names a shape from this fixed set, where a dashboard's areas draws its own grid (views.*[kind=dashboard].areas). One of `article`, `conversation`, `record`, `showcase`. Used in `examples/apps/tick/app.ts`. |
 
 ## `pages.*.listTabs`
 
@@ -252,7 +253,7 @@ For public and server-rendered pages, `definePage` also takes `public: true` (se
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
 | `pages.*.sections[][kind=current].empty` | object | Stable | Guidance shown when no row is current, or hide (leave the card out while there is none). One of `hide`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
-| `pages.*.sections[][kind=current].empty.action` | object | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `pages.*.sections[][kind=current].empty.action` | object | Stable |  Used in `examples/apps/lintel/dashboards.ts`. |
 | `pages.*.sections[][kind=current].empty.action.label` | string \| object | Stable |  One of `&lt;presentationCopy>`. |
 | `pages.*.sections[][kind=current].empty.action.to` | string \| object | Stable | One of this App's views by key, or { view, tab }: a list opened on one of its tabs, the tab named by its address word (?tab=). Used in `examples/apps/lintel/dashboards.ts`. |
 | `pages.*.sections[][kind=current].empty.action.to.tab` | string | Stable |  |
@@ -325,10 +326,10 @@ For public and server-rendered pages, `definePage` also takes `public: true` (se
 | `pages.*.sections[][kind=header].actions` | array | Stable | The verbs the head draws, by id and in this order: ['resolve', 'reassign']. The record's other verbs go into More; they stay granted and reachable from the palette and useCommand. Absent, the head draws up to three and folds the rest. Used in `examples/apps/tick/app.ts`. |
 | `pages.*.sections[][kind=header].destructive` | array | Stable | Action ids drawn last and quiet: ['withdraw']. Update actions that confirm, or set a value the display tones call bad, are destructive without being named. Used in `examples/apps/lintel/pages/lease.ts`. |
 | `pages.*.sections[][kind=header].facts` | array | Stable | The facts line, at most 12: the first 6 under the name, the rest in a More under it. Columns or one-hop label paths, each value dressed by its display rule; { column, after } says a word after the value ("3 beds"), agreeing with a count, and { column, before } a word before it ("Born Apr 24, 2017"). Used in `examples/apps/lintel/pages/lease.ts`. |
-| `pages.*.sections[][kind=header].facts[].after` | string \| object | Stable |  |
-| `pages.*.sections[][kind=header].facts[].after.many` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
-| `pages.*.sections[][kind=header].facts[].after.one` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
-| `pages.*.sections[][kind=header].facts[].before` | string | Stable |  |
+| `pages.*.sections[][kind=header].facts[].after` | string \| object | Stable | A word said after the value: { column: 'owners', after: 'owner' } reads "1 owner", "3 owners"; { one, many } gives both words. |
+| `pages.*.sections[][kind=header].facts[].after.many` | string | Stable | The word after any other count: "people". Used in `examples/apps/lintel/resources.ts`. |
+| `pages.*.sections[][kind=header].facts[].after.one` | string | Stable | The word after a count of one: "person". Used in `examples/apps/lintel/resources.ts`. |
+| `pages.*.sections[][kind=header].facts[].before` | string | Stable | A word said before the value: { column: 'born_on', before: 'Born' } reads "Born Apr 24, 2017". |
 | `pages.*.sections[][kind=header].facts[].column` | string | Stable |  Used in `examples/apps/lintel/app.ts`. |
 | `pages.*.sections[][kind=header].kind` |  | Stable |  One of `header`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
 | `pages.*.sections[][kind=header].primary` | string | Stable | The filled action, by its id in the resource's actions ('renew'). Otherwise the first action that is not destructive is filled; a record whose only verbs are destructive gets none. Used in `examples/apps/lintel/views.ts`. |
@@ -373,7 +374,7 @@ For public and server-rendered pages, `definePage` also takes `public: true` (se
 | `pages.*.sections[][kind=list].create.prefill` | object | Stable | Columns filled from the page's record: the new row's column to the record's column ({ patient_id: 'patient_id' }), as a headline action's prefill maps a form's input to the record's field. Used in `examples/apps/lintel/pages/unit.ts`. |
 | `pages.*.sections[][kind=list].create.show` | array | Stable |  |
 | `pages.*.sections[][kind=list].empty` | object | Stable | Guidance for an empty related list, or hide (leave it out while it has no rows) or collapse (say so in one line with the other empty lists). A list that offers an Add collapses rather than hides, and a tab keeps at least one list. One of `collapse`, `hide`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
-| `pages.*.sections[][kind=list].empty.action` | object | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `pages.*.sections[][kind=list].empty.action` | object | Stable |  Used in `examples/apps/lintel/dashboards.ts`. |
 | `pages.*.sections[][kind=list].empty.action.label` | string \| object | Stable |  One of `&lt;presentationCopy>`. |
 | `pages.*.sections[][kind=list].empty.action.to` | string \| object | Stable | One of this App's views by key, or { view, tab }: a list opened on one of its tabs, the tab named by its address word (?tab=). Used in `examples/apps/lintel/dashboards.ts`. |
 | `pages.*.sections[][kind=list].empty.action.to.tab` | string | Stable |  |
@@ -454,7 +455,7 @@ For public and server-rendered pages, `definePage` also takes `public: true` (se
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `pages.*.sections[][kind=note].action` | object | Stable | A local room or checked cross-App destination. An App page only. Used in `examples/apps/lintel/views.ts`. |
+| `pages.*.sections[][kind=note].action` | object | Stable | A local room or checked cross-App destination. An App page only. Used in `examples/apps/lintel/dashboards.ts`. |
 | `pages.*.sections[][kind=note].action.label` | string | Stable |  |
 | `pages.*.sections[][kind=note].action.to` | string \| object | Stable | One of this App's views by key, or { view, tab }: a list opened on one of its tabs, the tab named by its address word (?tab=). One of `&lt;appTarget>`. Used in `examples/apps/lintel/dashboards.ts`. |
 | `pages.*.sections[][kind=note].action.to.tab` | string | Stable |  |

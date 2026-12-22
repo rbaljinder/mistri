@@ -1,13 +1,10 @@
 import type { IncomingMessage } from 'node:http';
 import type { CommandJournalAppScope } from '../../adapters/commands/commandJournalTypes.js';
-import { compileAppTransitions, type AppTransitionRules } from '../app/appTransitions.js';
-import { compileAppStamps, type AppStamps } from '../app/appStamps.js';
 import { lookupPerson } from '../app/appMe.js';
 import { isDeepStrictEqual } from 'node:util';
 import { snapshotScopedData } from '@mistriwork/engine/adapters/scoped/scopedReads.js';
-import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { defaultSourceOf, type AppDef } from '../../shared/app.js';
-import type { AppPolicyContext } from './appPolicyContext.js';
+import { policyWriteRulesOf, type AppPolicyContext } from './appPolicyContext.js';
 import { loadAppPolicyDeployment, type AppPolicyDeployment } from './appPolicyDeployment.js';
 import { acquireAppPolicyResources } from './appPolicyResources.js';
 import type { Identity } from '../auth/auth.js';
@@ -139,17 +136,9 @@ export async function loadHttpAppPolicy(options: {
       .filter(([, resource]) => resource.delete)
       .map(([name]) => name),
   );
-  // Resolved once per catalog: a declared transition is judged on each update and insert.
-  const transitionRules = new WeakMap<DatabaseSchema, AppTransitionRules | undefined>();
-  const transitions = (schema: DatabaseSchema) => {
-    if (!transitionRules.has(schema)) transitionRules.set(schema, compileAppTransitions(schema, app));
-    return transitionRules.get(schema);
-  };
-  const stampRules = new WeakMap<DatabaseSchema, AppStamps | undefined>();
-  const stamps = (schema: DatabaseSchema) => {
-    if (!stampRules.has(schema)) stampRules.set(schema, compileAppStamps(schema, app));
-    return stampRules.get(schema);
-  };
+  // The App's, read off its whole catalog: a declared transition is judged on each update and insert.
+  const transitions = (context: AppPolicyContext) => policyWriteRulesOf(context, app).transitions;
+  const stamps = (context: AppPolicyContext) => policyWriteRulesOf(context, app).stamps;
   const updates = createHttpPolicyUpdates(
     defaultSource,
     writable,

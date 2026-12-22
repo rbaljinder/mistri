@@ -162,8 +162,9 @@ export function renderBuilding(kind, variant = 0) {
   const rand = random(variant * 7919 + kind.length * 104729);
   const canvas = new Canvas(W * S, H * S);
   const dusk = variant % 2 === 0;
-  canvas.fade(0, 0, W, H * 0.7, dusk ? [62, 84, 140] : [126, 176, 222], dusk ? [238, 168, 128] : [214, 230, 240]);
   const ground = H * 0.82;
+  // Down to the ground: a sky that stopped above it left a black band at the foot of every building.
+  canvas.fade(0, 0, W, ground, dusk ? [62, 84, 140] : [126, 176, 222], dusk ? [238, 168, 128] : [214, 230, 240]);
   const wall = WALLS[kind]?.[variant % 3] ?? WALLS.apartments[0];
   if (kind === 'townhomes') {
     // A row of four, each with its own gable and door.

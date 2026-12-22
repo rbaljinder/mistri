@@ -282,6 +282,8 @@ function conventionEntries(
 export function contextLines(
   context: ProjectContext | undefined,
   more: Partial<Record<ProfileEntry, { path: string; from: EntryFrom }>> = {},
+  /** The entries the command reads: one it does not is no line, where it said "not named" of a policy mistri.json names. */
+  reads?: readonly ProfileEntry[],
 ): string[] {
   if (!context) return [];
   more = conventionEntries(context, more);
@@ -305,7 +307,7 @@ export function contextLines(
     const own = context.entries[entry] ?? more[entry];
     if (!own) {
       /* Not named by a flag or the profile: the App may still say it (its commands.ts), where the run reads that. */
-      if (entry !== 'entry') row(entry, undefined, 'not named');
+      if (entry !== 'entry' && (!reads || reads.includes(entry))) row(entry, undefined, 'not named');
       continue;
     }
     row(

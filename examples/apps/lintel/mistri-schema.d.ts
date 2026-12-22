@@ -29,24 +29,35 @@ export type Computed = {
   unit: { rent_per_sqft: number | null };
 };
 
+/** Each rollup column's value, by table: counts and sums are always numbers;
+    averages, extremes and latest values are typed from their target column. */
+export type Rollups = {
+  lease: { balance: number; charged: number; paid: number };
+  maintenance_request: { parts_used: number };
+  part: { used: number; received: number };
+  property: { homes: number; vacant: number; open_repairs: number };
+  resident: { balance: number; open_requests: number };
+  unit: { open_repairs: number; resident: number | null };
+};
+
 /** Each table's row as a command handler reads it, every column with its
     value's type: what `defineSource<Rows>` in @mistriwork/mistri/commands types. */
 export type Rows = {
-  "carrier.shipments": { tracking_number: string; status: string; service: string; origin_city: string | null; origin_state: string | null; eta: string | null; last_scan_location: string | null; last_scan_at: string | null; delivered_at: string | null; signed_by: string | null; exception_reason: string | null };
-  charge: { id: number; lease_id: number; kind: string; period: string; description: string; due_on: string; amount: number; status: string; posted_on: string; paid_on: string | null; waived_reason: string | null; version: number };
-  lease: { id: number; unit_id: number; resident_id: number; start_on: string; end_on: string; rent: number; deposit: number; status: string; signed_on: string | null; notice_on: string | null; ended_on: string | null; version: number };
-  maintenance_request: { id: number; unit_id: number; resident_id: number | null; title: string; description: string | null; category: string; priority: string; status: string; assigned_to: number | null; entry_ok: boolean; reported_on: string; scheduled_on: string | null; completed_on: string | null; resolution: string | null; status_since: string | null; version: number };
-  part: { id: number; sku: string; name: string; category: string; on_hand: number; reorder_at: number; unit_cost: number; bin: string | null; version: number };
+  "carrier.shipments": { tracking_number: string; status: "label_created" | "in_transit" | "out_for_delivery" | "delivered" | "exception"; service: "ground" | "expedited" | "freight"; origin_city: string | null; origin_state: string | null; eta: string | null; last_scan_location: string | null; last_scan_at: string | null; delivered_at: string | null; signed_by: string | null; exception_reason: string | null };
+  charge: { id: number; lease_id: number; kind: "rent" | "late_fee" | "utility" | "repair" | "other"; period: string; description: string; due_on: string; amount: number; status: "open" | "paid" | "waived"; posted_on: string; paid_on: string | null; waived_reason: string | null; version: number };
+  lease: { id: number; unit_id: number; resident_id: number; start_on: string; end_on: string; rent: number; deposit: number; status: "draft" | "active" | "notice" | "ended"; signed_on: string | null; notice_on: string | null; ended_on: string | null; version: number };
+  maintenance_request: { id: number; unit_id: number; resident_id: number | null; title: string; description: string | null; category: "plumbing" | "electrical" | "appliance" | "hvac" | "general"; priority: "low" | "normal" | "urgent"; status: "new" | "triaged" | "scheduled" | "in_progress" | "on_hold" | "completed" | "closed" | "cancelled"; assigned_to: number | null; entry_ok: boolean; reported_on: string; scheduled_on: string | null; completed_on: string | null; resolution: string | null; status_since: string | null; version: number };
+  part: { id: number; sku: string; name: string; category: "plumbing" | "electrical" | "appliance" | "hvac" | "hardware" | "paint"; on_hand: number; reorder_at: number; unit_cost: number; bin: string | null; version: number };
   part_receipt: { id: number; part_id: number; quantity: number; received_on: string; vendor: string; tracking_number: string | null };
-  payment: { id: number; lease_id: number; charge_id: number | null; received_on: string; amount: number; method: string; reference: string };
-  property: { id: number; name: string; address: string; city: string; state: string; zip: string; kind: string; year_built: number; manager_id: number | null; description: string | null };
+  payment: { id: number; lease_id: number; charge_id: number | null; received_on: string; amount: number; method: "ach" | "card" | "check" | "cash"; reference: string };
+  property: { id: number; name: string; address: string; city: string; state: string; zip: string; kind: "apartments" | "lofts" | "townhomes"; year_built: number; manager_id: number | null; description: string | null };
   property_photo: { id: number; property_id: number; position: number; alt: string; file_name: string; content_type: string; byte_size: number; data: unknown; thumbnail: unknown };
-  request_note: { id: number; request_id: number; kind: string; author: string; body: string; sent_at: string };
+  request_note: { id: number; request_id: number; kind: "resident" | "staff" | "internal"; author: string; body: string; sent_at: string };
   request_part: { id: number; request_id: number; part_id: number; quantity: number; used_on: string };
-  resident: { id: number; name: string; email: string; phone: string | null; email_ok: boolean; language: string; since: string };
-  staff: { id: number; name: string; email: string; phone: string | null; role: string; title: string; active: boolean };
-  unit: { id: number; property_id: number; number: string; code: string; floor: number; bedrooms: number; bathrooms: number | string; sqft: number; market_rent: number; status: string; listed: boolean; available_on: string | null; headline: string | null; description: string | null; version: number };
-  viewing: { id: number; unit_id: number | null; reference: string; name: string; email: string; phone: string | null; preferred_on: string; message: string | null; status: string; received_at: string; version: number };
+  resident: { id: number; name: string; email: string; phone: string | null; email_ok: boolean; language: "en" | "es"; since: string };
+  staff: { id: number; name: string; email: string; phone: string | null; role: "manager" | "leasing" | "technician" | "accountant"; title: string; active: boolean };
+  unit: { id: number; property_id: number; number: string; code: string; floor: number; bedrooms: number; bathrooms: number | string; sqft: number; market_rent: number; status: "occupied" | "notice" | "vacant" | "turnover"; listed: boolean; available_on: string | null; headline: string | null; description: string | null; version: number };
+  viewing: { id: number; unit_id: number | null; reference: string; name: string; email: string; phone: string | null; preferred_on: string; message: string | null; status: "requested" | "confirmed" | "completed" | "cancelled"; received_at: string; version: number };
 };
 
 /** Each table's primary-key columns: what names one of its records. A table without one is absent. */
@@ -93,7 +104,7 @@ export type Columns = {
   "carrier.shipments": { tracking_number: 'text'; status: ["label_created", "in_transit", "out_for_delivery", "delivered", "exception"]; service: ["ground", "expedited", "freight"]; origin_city: 'text'; origin_state: 'text'; eta: 'date'; last_scan_location: 'text'; last_scan_at: 'date'; delivered_at: 'date'; signed_by: 'text'; exception_reason: 'text' };
   charge: { id: 'number'; lease_id: 'number'; kind: ["rent", "late_fee", "utility", "repair", "other"]; period: 'text'; description: 'text'; due_on: 'date'; amount: 'number'; status: ["open", "paid", "waived"]; posted_on: 'date'; paid_on: 'date'; waived_reason: 'text'; version: 'number' };
   lease: { id: 'number'; unit_id: 'number'; resident_id: 'number'; start_on: 'date'; end_on: 'date'; rent: 'number'; deposit: 'number'; status: ["draft", "active", "notice", "ended"]; signed_on: 'date'; notice_on: 'date'; ended_on: 'date'; version: 'number'; balance: 'number'; charged: 'number'; paid: 'number' };
-  maintenance_request: { id: 'number'; unit_id: 'number'; resident_id: 'number'; title: 'text'; description: 'text'; category: ["plumbing", "electrical", "appliance", "hvac", "general"]; priority: ["low", "normal", "urgent"]; status: ["new", "triaged", "scheduled", "in_progress", "on_hold", "completed", "closed", "cancelled", "waiting", "onSite", "done"]; assigned_to: 'number'; entry_ok: 'boolean'; reported_on: 'date'; scheduled_on: 'date'; completed_on: 'date'; resolution: 'text'; status_since: 'date'; version: 'number'; parts_used: 'number' };
+  maintenance_request: { id: 'number'; unit_id: 'number'; resident_id: 'number'; title: 'text'; description: 'text'; category: ["plumbing", "electrical", "appliance", "hvac", "general"]; priority: ["low", "normal", "urgent"]; status: ["new", "triaged", "scheduled", "in_progress", "on_hold", "completed", "closed", "cancelled"]; assigned_to: 'number'; entry_ok: 'boolean'; reported_on: 'date'; scheduled_on: 'date'; completed_on: 'date'; resolution: 'text'; status_since: 'date'; version: 'number'; parts_used: 'number' };
   part: { id: 'number'; sku: 'text'; name: 'text'; category: ["plumbing", "electrical", "appliance", "hvac", "hardware", "paint"]; on_hand: 'number'; reorder_at: 'number'; unit_cost: 'number'; bin: 'text'; version: 'number'; used: 'number'; received: 'number' };
   part_receipt: { id: 'number'; part_id: 'number'; quantity: 'number'; received_on: 'date'; vendor: 'text'; tracking_number: 'text' };
   payment: { id: 'number'; lease_id: 'number'; charge_id: 'number'; received_on: 'date'; amount: 'number'; method: ["ach", "card", "check", "cash"]; reference: 'text' };
@@ -116,6 +127,16 @@ export type Segments = {
   part: "low" | "out";
   unit: "occupied" | "on_notice" | "vacant" | "turnover" | "available" | "advertised";
   viewing: "upcoming" | "past";
+};
+
+/** Each table's state-machine group names, by column: accepted by `is <group>` and implicit tabs without appearing as column values. */
+export type Groups = {
+  maintenance_request: { status: "waiting" | "onSite" | "done" };
+};
+
+/** Each table's state-machine group memberships as typed readonly state tuples, by column and group name. */
+export type GroupStates = {
+  maintenance_request: { status: { done: readonly ["completed", "closed"]; onSite: readonly ["scheduled", "in_progress", "on_hold"]; waiting: readonly ["new", "triaged"] } };
 };
 
 /** Each list view's record tabs by their address word (a related list, a section tab, its history, a page tab): what `useHref().record(view, key, { tab })` takes. */
@@ -162,5 +183,5 @@ export type Flags<Manifest> = AppFlagValues<Manifest>;
 export type FlagName<Manifest> = keyof Flags<Manifest>;
 
 declare module '@mistriwork/mistri/app' {
-  interface Register { schema(): { columns: Columns; references: References; rows: Rows; keys: Keys; segments: Segments }; tabs: RecordTabs }
+  interface Register { schema(): { columns: Columns; references: References; rows: Rows; computed: Computed; rollups: Rollups; keys: Keys; segments: Segments; groups: Groups }; tabs: RecordTabs }
 }

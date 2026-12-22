@@ -10,14 +10,14 @@ import type { AppDeckList } from '@mistriwork/engine/shared/listPresentations.js
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { api, keyOf, openRecord, toast } from '@mistriwork/kit/client/core.js';
 import { recordKey as wireKey } from '@mistriwork/kit/client/resourceRequests.js';
-import { addHostListener, shellRoot } from '@mistriwork/kit/client/shellHost.js';
+import { addHostListener } from '@mistriwork/kit/client/shellHost.js';
 import type { TrailList } from '@mistriwork/kit/client/recordTrail.js';
 import { queryClient } from '@mistriwork/kit/client/components/mount.js';
-import { listColumn, namedCell } from '@mistriwork/kit/client/components/listColumn.js';
-import { Value } from '@mistriwork/kit/client/components/Value.js';
+import { namedCell } from '@mistriwork/kit/client/components/listColumn.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Icon } from '@mistriwork/ui/Icon.js';
 import { refreshAfterWrites } from '../commandRefresh.js';
+import { Said, columnWord } from './workspaceValue.js';
 import { say } from '../copy/lists/components/DeckView.js';
 import './DeckView.css';
 
@@ -30,18 +30,6 @@ interface DeckViewProps {
   list?: TrailList;
   /** Optional update seam for tests or custom hosts (defaults to Mistri's `/api/update`). */
   onUpdateSlide?: (key: Record<string, unknown>, patch: Record<string, string | number | boolean | null>) => Promise<void> | void;
-}
-
-const UPPER_ACRONYMS = new Set(['arr', 'mrr', 'nrr', 'roi', 'sla', 'kpi', 'nps', 'cac', 'ltv', 'ebitda', 'eps', 'pe', 'yoy', 'qoq']);
-
-function humanizeColumn(name: string): string {
-  return name
-    .split('.')
-    .pop()!
-    .split('_')
-    .filter(Boolean)
-    .map((part) => (UPPER_ACRONYMS.has(part.toLowerCase()) ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1)))
-    .join(' ');
 }
 
 function formatElapsed(seconds: number): string {
@@ -276,33 +264,13 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
         {spec.metrics && spec.metrics.length > 0 && (
           <div className="deck-kpis">
             {spec.metrics.map((colName) => {
-              const col = listColumn(table, colName);
               const val = namedCell(table, colName, row, referenceLabels).value;
               if (val == null || val === '') return null;
-              const display = (col as { display?: { format?: string; currency?: string | { column?: string } } } | undefined)?.display;
-              const locale = shellRoot()?.getAttribute('lang') || (typeof navigator !== 'undefined' && navigator.language) || undefined;
-              const rawCurrency =
-                typeof display?.currency === 'string'
-                  ? display.currency
-                  : display?.currency?.column && typeof row[display.currency.column] === 'string'
-                    ? String(row[display.currency.column])
-                    : 'USD';
-              const isMoney =
-                display?.format === 'money' || (!display?.format && /arr|mrr|rev|price|cost|budget|cap|amount|value|sales/i.test(colName));
-              const compactMoney =
-                typeof val === 'number' && Number.isFinite(val) && Math.abs(val) >= 1_000_000
-                  ? new Intl.NumberFormat(locale, {
-                      style: isMoney ? 'currency' : 'decimal',
-                      ...(isMoney ? { currency: /^[A-Z]{3}$/i.test(rawCurrency) ? rawCurrency.toUpperCase() : 'USD' } : {}),
-                      notation: 'compact',
-                      maximumFractionDigits: 1,
-                    }).format(val)
-                  : null;
               return (
-                <div key={colName} className="deck-kpi-card" title={compactMoney ? String(val) : undefined}>
-                  <span className="deck-kpi-label">{humanizeColumn(colName)}</span>
+                <div key={colName} className="deck-kpi-card">
+                  <span className="deck-kpi-label">{columnWord(table, colName)}</span>
                   <span className="deck-kpi-value">
-                    {compactMoney ?? (col ? <Value tableId={table.id} col={col} value={val} compact /> : String(val))}
+                    <Said table={table} name={colName} value={val} row={row} />
                   </span>
                 </div>
               );
@@ -340,10 +308,6 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
       <div className="deck-toolbar">
         <div className="deck-toolbar-left">
           <h2 className="deck-title">{label ?? table.name}</h2>
-          <span className="deck-live-pill">
-            <span className="deck-live-dot" aria-hidden="true" />
-            <span>{say('liveSynced')}</span>
-          </span>
           {presenterMode && (
             <span className="deck-counter" role="timer" aria-live="off">
               {formatElapsed(elapsed)}
@@ -405,7 +369,7 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
               disabled={saving}
               onClick={() => (editing ? void saveEdit() : startEditing())}
             >
-              {editing ? (saving ? say('saving') : say('saveSlide')) : say('openSlide')}
+              {editing ? (saving ? say('saving') : say('saveSlide')) : say('editSlide')}
             </Button>
           )}
           {editing && (
@@ -419,7 +383,7 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
               variant="secondary"
               onClick={() => void openRecord(table.id, slideKey, slideTitle, 'push', { records, list })}
             >
-              {say('openSlide')}
+              {say('openRecord')}
             </Button>
           )}
           {spec.present !== false && (

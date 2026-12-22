@@ -380,7 +380,17 @@ export async function runNewApp(args: readonly string[]): Promise<number> {
   const usage = 'Usage: mistri new [<name>] [<dir>]';
   if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
     console.log(
-      `${usage}. An App that is only an API is mistri new --api <name>; starter templates: mistri new --template <intake|approvals|suite|storefront|workstation|agent|embed>; one from a database you have, mistri --scaffold-app; one from an approved brief, mistri new --brief <BRIEF.md> [--exact].`,
+      [
+        usage,
+        '',
+        '  mistri new [<name>] [<dir>]             a starter App: a task list, its database and its tests',
+        '  mistri new --template <template> [<name>] [<dir>]',
+        '                                          intake, approvals, suite, storefront, workstation, agent or embed',
+        '  mistri new --brief <BRIEF.md> [--exact] [<dir>]',
+        '                                          an App drafted from an approved brief',
+        '  mistri new --api <name> [<dir>]         an App that is only an API',
+        '  mistri --scaffold-app                   an App over a database you have',
+      ].join('\n'),
     );
     return 0;
   }

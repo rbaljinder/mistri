@@ -8,6 +8,7 @@ import {
   tagsThatFit,
   isGroupedNumber,
   GRID_EXPANDER_WIDTH,
+  stackWidth,
 } from './gridSizing.js';
 
 const catalog = [
@@ -50,6 +51,20 @@ describe('fit table allocation', () => {
     // Counted, with no canvas: the bar still counts.
     const counted = { label: 'Probability', kind: 'number', values: ['100%'] };
     expect(columnSizeHint({ ...counted, beside: 60 }).minimum).toBeGreaterThan(columnSizeHint(counted).minimum);
+  });
+
+  test('people drawn as discs hold the width of the widest stack, in a tight list too', () => {
+    const measure = (text: string) => text.length * 7;
+    const team = { label: 'Team', kind: 'text', pad: 24, values: ['Nia Andersen, Callum Fontaine, Arjun Mbeki, Yuki Bennett'] };
+    const hint = columnSizeHint({ ...team, stack: stackWidth(4) }, undefined, measure);
+    // Compass's team column gave way to 104px as a text and cut "+1" to "+1…".
+    expect(hint.least).toBe(24 + 3 * 21 + 24);
+    expect(hint.wanted).toBe(hint.least);
+    expect(stackWidth(1)).toBe(24);
+    // No row has anyone: the column is sized as any empty one.
+    expect(columnSizeHint({ ...team, values: [], stack: stackWidth(0) }, undefined, measure)).toEqual(
+      columnSizeHint({ ...team, values: [] }, undefined, measure),
+    );
   });
 
   test('the totals row sizes its column: a sum is wider than any row it adds up and is never cut', () => {

@@ -233,6 +233,10 @@
     border-radius: 0;
     background: none;
   }
+  /* With no ground of its own, a banner that opens the page keeps off the controls over it. */
+  :root[data-look-banner='plain'] .dash-controls + .dash-body > .page-section.dash-banner:first-child {
+    margin-block-start: var(--space-5);
+  }
   :root[data-look-banner='plain'] .dashboard-note-picture {
     overflow: hidden;
     border-radius: var(--radius-lg);
@@ -787,14 +791,6 @@
     width: 11px;
     height: 11px;
   }
-  /* Weighed past the family rule above, whose :is() counts as its heaviest member. */
-  :root[data-look-buttons='raised'] .chart-multi-head select.chart-series-pick {
-    appearance: none;
-    padding-right: var(--space-6);
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.5l3 3 3-3' fill='none' stroke='%23a29d96' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 9px center;
-  }
 
   /* ---------- Steps as a strip ---------- */
   /* A breakdown's steps are one strip, not a row of cards: each step its figure over its name over its note, the
@@ -872,7 +868,12 @@
     position: relative;
     flex-wrap: nowrap;
   }
-  :root:is([data-look-table='quiet'], [data-look-table='card']) .queue-list .queue-open {
+  /* A quiet table's first column starts on the title's edge, and so does a queue in a list's place. */
+  :root[data-look-table='quiet'] .app-mode .applist-room .queue-list > .queue-row {
+    padding-inline: 0;
+  }
+  :root:is([data-look-table='quiet'], [data-look-table='card']) .queue-list > .queue-row button.queue-open {
+    --queue-open-position: static;
     position: static;
     align-self: center;
     width: 16px;
@@ -1040,6 +1041,7 @@
     }
   }
   :root[data-look-buttons='raised'] .applist-sheet-open {
+    padding-inline: var(--space-3h);
     border: 1px solid var(--line);
     background: var(--surface);
     box-shadow: var(--shadow-control);
@@ -1095,7 +1097,8 @@
      family. */
   :root[data-look-buttons='raised'] .filter-rail {
     top: 12px;
-    padding-left: 0;
+    /* Under the page's title, on its edge. */
+    padding-left: var(--room-inset);
     border-right: 0;
   }
   :root[data-look-buttons='raised'] .filter-rail-title {
@@ -1433,7 +1436,7 @@
   }
   /* On a page of its own the card stands off the pane's top and foot, as a card stands off everything: flush with
      the top its corner read as cut by the window. A drawer's body is the drawer's, edge to edge. */
-  :root[data-look-fields='card'] .newrecord-page-host > .form-page {
+  :root[data-look-fields='card'] :is(.newrecord-page-host > .form-page, .form-page[data-presentation='page']) {
     margin-block: var(--space-5) var(--space-7);
   }
   /* A visitor's form is a page of its own too (FormSurface.tsx, under the bar alone): its card met the bar edge to
@@ -1506,7 +1509,7 @@
   }
   /* A popup is edged by the hairline and lifted by its shadow, as the references' are, not outlined in the strong rule. */
   :root[data-look-elevation='raised']
-    :is(.export-menu, .page-actions-popup, .peek, .picker-list, .more-list, .th-menu,:is([data-slot='select-content'], [data-slot='menu-content']), .ac,[data-slot='popover-content'][data-kind='calendar']) {
+    :is(.export-menu, .page-actions-popup, .peek, .picker-list, .more-list, .filter-pop, .th-menu,:is([data-slot='select-content'], [data-slot='menu-content'], [data-slot='autocomplete-content']), .ac,[data-slot='popover-content'][data-kind='calendar']) {
     border-color: var(--line);
   }
   :root[data-look-elevation='raised'] .palette-item.active {
@@ -1764,9 +1767,6 @@
     font-size: var(--text-sm);
   }
   /* Where a figure and its trend stand is said for every look but `icon` (themeFamilies.css). */
-  :root[data-look-stat='divided'] .dash-strip .home-card > .dash-delta:empty {
-    display: none;
-  }
   :root[data-look-stat='divided'] .dash-strip .spark-stroke {
     stroke-width: 1.5px;
   }
@@ -1989,6 +1989,9 @@
   }
   /* Hairlines alone keep the eye on a row. */
   @media (hover: hover) {
+    :root[data-look-table='quiet'] .app-mode .applist-room .table-wrap tbody tr[data-row]:nth-child(even):not(:hover, :focus-within, :has(.row-select:checked), [style]) {
+      --row-tint: transparent;
+    }
     :root:root[data-look-table='quiet'] .app-mode .applist-room .table-wrap tbody tr[data-row]:nth-child(even):not(:hover, :focus-within, :has(.row-select:checked), [style]) > td:not(.pinned, [style]) {
       background-color: var(--surface);
     }

@@ -5,6 +5,24 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
 
+/* Forty weekly closes up to the last one, eased between the seven readings a company's row gives: dated, so the
+   trend can be narrowed to its last month or quarter. */
+const WEEKS = 40;
+const LAST_CLOSE = Date.UTC(2026, 6, 24);
+function weeklyCloses(readings) {
+  const anchors = readings.split(',').map(Number);
+  return JSON.stringify(
+    Array.from({ length: WEEKS }, (_, week) => {
+      const along = (week / (WEEKS - 1)) * (anchors.length - 1);
+      const from = Math.min(Math.floor(along), anchors.length - 2);
+      const eased = anchors[from] + (anchors[from + 1] - anchors[from]) * (along - from);
+      const ripple = week === WEEKS - 1 ? 0 : Math.sin(week * 1.9) * eased * 0.008;
+      const date = new Date(LAST_CLOSE - (WEEKS - 1 - week) * 7 * 86_400_000).toISOString().slice(0, 10);
+      return { date, value: Number((eased + ripple).toFixed(2)) };
+    }),
+  );
+}
+
 export function seedWorkstation(dbPath) {
   mkdirSync(dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
@@ -126,7 +144,8 @@ export function seedWorkstation(dbPath) {
         'Maintaining cautious stance until carrier volumes inflect.',
       ],
     ];
-    for (const row of rows) insert.run(...row);
+    const TREND = 9;
+    for (const row of rows) insert.run(...row.with(TREND, weeklyCloses(row[TREND])));
   } finally {
     db.close();
   }

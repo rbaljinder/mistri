@@ -380,7 +380,21 @@ export function scaffoldApp(physicalSchema: DatabaseSchema, opts: ScaffoldOption
     const machine = described.find((info) => info.table.name === command.table)?.machine;
     const to = machine ? command.set[machine.column] : undefined;
     const drawn = to === undefined ? undefined : machine!.verbs.find((candidate) => candidate.to === to);
-    if (!drawn) continue;
+    if (!drawn) {
+      /* Back to where the work begins (a check-in: `on_loan` to `available`): no step leads into the first state, so the
+         command had none, and its button was drawn and refused every time. It is a step of its own, from the states its
+         condition names. */
+      if (to === undefined || !machine!.states.includes(to)) continue;
+      const back = statesNamed(command.when, machine!.column, machine!.states)?.filter((state) => state !== to);
+      if (back?.length) {
+        machine!.verbs.push({ verb: command.id, from: back, to, stamps: [] });
+        verbs.add(command.id);
+      } else
+        notDrafted.push(
+          `\`${command.id}\` moves ${machine!.column} to \`${to}\`, and the brief does not say from where: name the states it leaves in \`machine()\` (resources), or its button is refused.`,
+        );
+      continue;
+    }
     /* A second command into the same state (`triage` and `assignSpecialist`, both to `triaged`) is a second verb beside
        the first, from the same states: renaming the one verb again left the first command with no step and no button. */
     let verb = drawn;

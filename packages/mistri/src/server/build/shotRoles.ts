@@ -32,18 +32,27 @@ export function asRoleRefusal(
 /**
  * The addresses a role reads, of those a run opens (grade --as all): a view it may open over a resource it reads, a
  * record of a resource it reads, and every page (a page says its own roles in its sections). Signed out, the address
- * a visitor lands on: an App with sign-in shows its card there, and everywhere else the same card again.
+ * a visitor lands on: an App with sign-in shows its card there, and everywhere else the same card again. That
+ * is its home, never whichever address the run lists first: the inbox, a signed-in person's room, was, and the 401 it
+ * rightly answers a visitor failed the grade of an App with nothing wrong.
  */
 export function shotsFor<S extends { view?: string; page?: string; table?: string }>(
   app: {
     resources?: Readonly<Record<string, { physical?: string }>>;
     views: Readonly<Record<string, { table?: string; roles?: readonly string[] }>>;
+    home?: readonly { view: string; roles?: readonly string[]; signedOut?: boolean }[];
     auth?: { roles?: Readonly<Record<string, { read?: unknown }>> };
   },
   role: string,
   shots: readonly S[],
 ): S[] {
-  if (role === 'signed-out') return shots.slice(0, 1);
+  if (role === 'signed-out') {
+    const homes = app.home ?? [];
+    const home = (homes.find((rule) => rule.signedOut) ?? homes.find((rule) => !rule.roles?.length))?.view;
+    const lands =
+      shots.find((shot) => home !== undefined && shot.view === home && !shot.table) ?? shots.find((shot) => shot.view) ?? shots[0];
+    return lands ? [lands] : [];
+  }
   const read = app.auth?.roles?.[role]?.read;
   const resourceOf = (table: string) =>
     Object.entries(app.resources ?? {}).find(([name, def]) => (def.physical ?? name) === table)?.[0] ?? table;

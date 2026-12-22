@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { findAll, literalsIn, problems, spaceLiteral, split } from './check-client-space.mjs';
+import { absentSteps, findAll, literalsIn, problems, spaceLiteral, split } from './check-client-space.mjs';
 
 const keys = (css: string) => literalsIn(css).map(({ key }: { key: string }) => key);
 
@@ -83,4 +83,9 @@ test('the surface sheets hold no counted literal: every space in them is a step 
   assert.deepEqual(Object.keys(findAll()).filter(surface), []);
   const allowed = JSON.parse(readFileSync(fileURLToPath(new URL('./client-space.allow.json', import.meta.url)), 'utf8'));
   assert.deepEqual(Object.keys(allowed).filter(surface), []);
+});
+
+test('a step the scale does not have is a problem, unless it says what to fall back to', () => {
+  const sheet = '.a {\n  gap: var(--space-0h);\n  padding: var(--space-1) var(--space-9, 4px);\n  /* var(--space-0) */\n}';
+  assert.deepEqual(absentSteps(sheet, new Set(['--space-1'])), [{ key: '--space-0h', line: 2 }]);
 });

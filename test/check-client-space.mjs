@@ -22,6 +22,9 @@
  * (`--text-…`, `--type-…`) or relative (`em`, `%`, `rem`, a keyword); a size
  * written as a number over `--type-k` is a literal like any other.
  *
+ * A step the scale does not have fails too: `var(--space-0h)` stood in nineteen paddings and gaps, and a browser drops
+ * a declaration whose token is not there, so each of them was none at all.
+ *
  * What is off the scale on purpose says why beside it, `/* off-scale: … *\/`
  * on its line or the line above. What was off the scale when the scales
  * arrived is counted, per file and value, in `client-space.allow.json`: a
@@ -69,6 +72,13 @@ export function spaceLiteral(term) {
   if (/^-?[\d.]+(?:px|rem)$/.test(term)) return term;
   if (/^[a-z-]+\(/.test(term) && /\d(?:\.\d+)?(?:px|rem)/.test(term) && !/var\(--|env\(/.test(term)) return term;
   return undefined;
+}
+
+/** A space token named without a fallback that no sheet defines: the whole declaration is dropped where it is used. */
+export function absentSteps(source, defined) {
+  return [...source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).matchAll(/var\((--space-[\w-]+)\s*\)/g)]
+    .filter((m) => !defined.has(m[1]))
+    .map((m) => ({ key: m[1], line: source.slice(0, m.index).split('\n').length }));
 }
 
 /** A text size written as a number over --type-k rather than a token: a step's is its token, and one off the scale
@@ -147,6 +157,10 @@ function main(argv) {
 
   const allowed = JSON.parse(readFileSync(ALLOW, 'utf8'));
   const failures = problems(found, allowed);
+  const sources = files.map((file) => [relative(ROOT, file), readFileSync(file, 'utf8')]);
+  const defined = new Set(sources.flatMap(([, source]) => [...source.matchAll(/(--space-[\w-]+)\s*:/g)].map((m) => m[1])));
+  for (const [rel, source] of sources)
+    for (const { key, line } of absentSteps(source, defined)) failures.push(`${rel}:${line}: ${key} is no step of the scale`);
 
   if (failures.length) {
     console.error('✗ a space or a text size off the scales:\n');

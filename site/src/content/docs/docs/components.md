@@ -38,7 +38,7 @@ A list view is a grid unless its `presentation` says otherwise; rows, filters an
 
 ![A queue of tasks: each row a title, its status badge, a line of facts and an Open button.](../../../assets/components/list-queue.webp)
 
-<figcaption><strong>Queue</strong>: compact rows made to work through. <code>queue('title', { badge, lines, facts })</code> · <a href="/components/?path=/story/lists-queue--readonly-task-queue">Open in the library</a></figcaption>
+<figcaption><strong>Queue</strong>: compact rows made to work through. <code>queue('title', { badge, lines, properties })</code> · <a href="/components/?path=/story/lists-queue--readonly-task-queue">Open in the library</a></figcaption>
 </figure>
 <figure>
 

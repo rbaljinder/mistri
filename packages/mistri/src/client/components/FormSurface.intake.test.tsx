@@ -99,6 +99,8 @@ test('the last page sums up every step, opens a step in place with Change, shows
   // Every step again as a labelled section, its answers summed up.
   for (const label of ['Name', 'Nickname', 'Identity']) expect(screen.getByRole('heading', { level: 2, name: label })).toBeInTheDocument();
   expect(screen.getByText('Mara')).toBeInTheDocument();
+  // A section left empty says so.
+  expect(screen.getAllByText('Nothing filled in.')).toHaveLength(1);
   expect(screen.queryByLabelText('First name (required)')).toBeNull();
   expect(screen.getByText('•••-••-6789')).toBeInTheDocument();
   expect(screen.queryByText(/123-45/)).toBeNull();

@@ -173,12 +173,18 @@ export function Loaded<T>({
 }) {
   const failed = query.data === undefined && query.isError;
   const note = useRef<HTMLDivElement>(null);
+  /* Whether this has answered before: only then may what it replaced have held focus. A first read that fails as the
+     page opens took none, and grabbing it put a focus ring on the first Try again of a page nobody had touched. */
+  const answered = useRef(false);
+  const settled = failed || query.data !== undefined;
   useEffect(() => {
+    const before = answered.current;
+    if (settled) answered.current = true;
     // The placeholder holds no focus; a drawing that did and went (a refresh that failed once its rows were dropped) left it on the body.
-    if (!failed) return;
+    if (!failed || !before) return;
     const at = document.activeElement;
     if (at === null || at === document.body) note.current?.querySelector<HTMLElement>('.problem-retry')?.focus({ preventScroll: true });
-  }, [failed]);
+  }, [failed, settled]);
   if (failed)
     return (
       <div ref={note} className={className ? `kit-loaded ${className}` : 'kit-loaded'}>

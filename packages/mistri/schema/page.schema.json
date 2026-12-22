@@ -488,6 +488,7 @@
                     "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
                   },
                   "before": {
+                    "description": "A word said before the value: { column: 'born_on', before: 'Born' } reads \"Born Apr 24, 2017\".",
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 40
@@ -507,6 +508,7 @@
                     "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
                   },
                   "after": {
+                    "description": "A word said after the value: { column: 'owners', after: 'owner' } reads \"1 owner\", \"3 owners\"; { one, many } gives both words.",
                     "oneOf": [
                       {
                         "type": "string",
@@ -522,11 +524,13 @@
                         ],
                         "properties": {
                           "one": {
+                            "description": "The word after a count of one: \"person\".",
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 40
                           },
                           "many": {
+                            "description": "The word after any other count: \"people\".",
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 40
@@ -1995,7 +1999,7 @@
             "showcase",
             "article"
           ],
-          "description": "The page's archetype, the arrangement of its regions. Absent is the one its sections make, chosen when the App is read (mistri check --defaults says which and why): a gallery first is a showcase, a timeline ending the main column with no list there a conversation, the record's long text with at most 12 facts and nothing else an article, anything else the record's own. record: the record's own written out (a main column, an aside a third of it beside), for a page that would be chosen as another. conversation: one timeline, last in the main column so its composer ends the thread, with the record's cards beside it and any related list in the aside. showcase: the photos (a gallery, first) at two thirds with a panel of 1 to 3 aside sections beside them, then the rest at full width; on a phone the price follows the photos. article: one column at a reading measure, with no aside and no third-width sections. Not on a document or a mistri.json page. A page's layout names a shape from this fixed set, where a dashboard's areas draws its own grid (views.*[kind=dashboard].areas)."
+          "description": "The page's archetype, the arrangement of its regions. Absent is the one its sections make, chosen when the App is read (mistri check --defaults says which and why): a gallery first is a showcase where its aside is one section or holds a headline, a timeline ending the main column with no list there a conversation, the record's long text with at most 12 facts and nothing else an article, anything else the record's own. record: the record's own written out (a main column, an aside a third of it beside), for a page that would be chosen as another. conversation: one timeline, last in the main column so its composer ends the thread, with the record's cards beside it and any related list in the aside. showcase: the photos (a gallery, first) at two thirds with a panel of 1 to 3 aside sections beside them, then the rest at full width; on a phone the price follows the photos. article: one column at a reading measure, with no aside and no third-width sections. Not on a document or a mistri.json page. A page's layout names a shape from this fixed set, where a dashboard's areas draws its own grid (views.*[kind=dashboard].areas)."
         },
         "listTabs": {
           "type": "boolean",

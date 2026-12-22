@@ -75,7 +75,8 @@
 
 .export-item:disabled, .page-actions-item:disabled { color: var(--ink-muted); cursor: progress; }
 /* A verb that does not apply now (Views' Save, with nothing to keep) stays in its place, quiet. */
-.page-actions-item[aria-disabled="true"] { color: var(--ink-subtle); cursor: default; }
+.page-actions-item[aria-disabled="true"] { color: var(--ink-subtle); cursor: default; opacity: 1; }
+.page-actions-note { display: block; font-size: var(--text-xs); color: var(--ink-muted); }
 /* Delete: last in More, in the danger colour, ruled off from the record's
    own verbs so it is never the item a hurried tap lands on. */
 .page-actions-item.is-danger { color: var(--status-critical); position: relative; }
@@ -254,6 +255,8 @@ button.ghost.fav-star[aria-pressed="true"] { color: var(--status-warning); borde
   font: var(--heading-weight, 600) var(--type-list-title) / 1.2 var(--heading-font, var(--sans)); letter-spacing: var(--track-title);
   white-space: normal; overflow-wrap: anywhere;
 }
+/* The record a command runs on is the title's second line. */
+body.app-mode .confirm.command-form > h2 + .insert-lede { margin-top: calc(var(--space-1) - var(--space-5)); }
 body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2 {
   font: var(--heading-weight, 600) var(--type-list-title) / 1.2 var(--heading-font, var(--sans)); letter-spacing: var(--track-title);
 }
@@ -476,6 +479,10 @@ body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2
      in it starts where it would under a bar. An App's own gutter and a bare page keep theirs (features.css). */
   body.app-sidebar-shell:not(.app-custom-gutter, .page-bare) .layout > .content {
     padding-inline: var(--space-5);
+  }
+  /* A workspace of panes, or a deck, is the room: its tinted panes reach the frame, or they float in a white gutter. */
+  body.app-sidebar-shell[data-shell-layout]:not(.app-custom-gutter, .page-bare) .layout > .content:has(.pane-host, .deck-host) {
+    padding-inline: 0;
   }
   /* A bare page owns the window (features.css): no bar over it, and no pane round it. */
   body.app-sidebar-shell.page-bare .layout > .pane-bar {
@@ -710,7 +717,9 @@ body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2
     padding-top: var(--page-head-gap);
   }
   /* Over a list's controls the head row draws no rule: the tabs stand on one, a line under, and two rules a row
-     apart boxed the title in. */
+     apart boxed the title in. Nor over a free-form page, whose first control stood 8px under the rule: its head is a
+     dashboard's, which draws none. */
+  body.app-sidebar-shell #content > .applist-head:first-child:has(+ .free-page-body),
   body.app-sidebar-shell #content > .applist-host:first-child > .applist-head:has(~ .applist-controls) {
     border-bottom-color: transparent;
   }

@@ -73,6 +73,8 @@ export interface NoticePath {
   readonly hops: readonly { readonly table: string; readonly key: string; readonly column: string }[];
   /** The value is a native account's id (a tenant App's people, `auth.me`), told at its email by the rule's `members`. */
   readonly account?: true;
+  /** In a title: a date column's value, said by the rule's `dates`. */
+  readonly date?: true;
 }
 
 /**
@@ -109,6 +111,9 @@ export interface NoticeRule {
   /** The words, literal parts and values read off the record; on a `flow` rule, `{ message }` is the step's own words;
       `{ word }` one the write gave (`{ words }` on an insert or update), masked in the inbox and sealed until sent. */
   readonly title: readonly (string | NoticePath | NoticeMessage | NoticeWord)[];
+  /** A date column's value as the notice's reader reads one (server/app/noticeWords.ts), or undefined where the value is
+      no date; without it, or then, the value is said as it is stored. */
+  readonly dates?: (value: unknown, tenant: string | undefined) => Promise<string | undefined>;
   /** Seals a title that says the write's words, bound to `place` (server/app/noticeWordsSeal.ts): where the title
       has a `{ word }`, the queued mail and channel message keep the said title only this way. */
   readonly seal?: (text: string, place: readonly string[]) => string;
@@ -620,18 +625,16 @@ export function captureNotices(adapter: object, sink: NoticeSink, context: Notic
         }
         return out.replace(/\s+/g, ' ').trim();
       };
+      const saidOf = async (part: NoticePath) => {
+        const value = await resolve(part, row);
+        const date = part.date && rule.dates ? await rule.dates(value, typeof owner === 'string' ? owner : undefined) : undefined;
+        return date ?? textOf(value) ?? '';
+      };
       /* `title` is what the inbox keeps, each word masked; `spoken`, what the mail and the channel say once unsealed. */
       let title = '';
       const spokenParts: Array<{ text: string; word: boolean }> = [];
       for (const part of rule.title) {
-        const text =
-          typeof part === 'string'
-            ? part
-            : isMessage(part)
-              ? (message ?? '')
-              : isWord(part)
-                ? undefined
-                : (textOf(await resolve(part, row)) ?? '');
+        const text = typeof part === 'string' ? part : isMessage(part) ? (message ?? '') : isWord(part) ? undefined : await saidOf(part);
         title += text ?? MASKED_WORD;
         spokenParts.push(text === undefined && isWord(part) ? { text: words![part.word], word: true } : { text: text ?? '', word: false });
       }

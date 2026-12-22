@@ -280,7 +280,7 @@ function pageFindings(catalog: Catalog, page: PageDef): DesignFinding[] {
       say(
         'aside-columns',
         `${over.map(({ section, columns, kept }) => `${titled(section, 'a related list')} (${columns.length} columns, ${kept.length} drawn)`).join(', ')} ${over.length === 1 ? 'stands' : 'stand'} ${article ? "in the article's reading column" : `beside the aside${menu}`}, ` +
-          `where a desk has room for about ${over[0].room}px of columns: the rest are left out, keeping the first, the name and the status ` +
+          `where a 1280px window has room for about ${over[0].room}px of columns: the rest are left out, keeping the first, the name and the status ` +
           `→ show the ones that matter most: ${over.map(({ section, kept }) => `${over.length > 1 ? `${titled(section, 'the list')} ` : ''}show: ${list(kept)}`).join('; ')}; ${article ? "or leave out layout: 'article', and the list has the page's width" : `or move the aside's sections into the main column${toTop}`}.`,
       );
     }
@@ -919,7 +919,7 @@ function railFindings(catalog: Catalog): DesignFinding[] {
       at: `view "${key}"`,
       text:
         `its ${view.show.length} columns stand beside the filter rail${shell === 'side' ? ' and the side menu' : ''}, ` +
-        `where a desk has room for about ${room}px of columns: ${kept.length} are drawn and ${list(dropped)} ${dropped.length === 1 ? 'is' : 'are'} left out, ` +
+        `where a 1280px window has room for about ${room}px of columns: ${kept.length} are drawn and ${list(dropped)} ${dropped.length === 1 ? 'is' : 'are'} left out, ` +
         `keeping the first, the name and the status → show the ones that matter most, first: show: ${list(kept)}; ` +
         `or put the filters above the rows: drop filterBar: 'rail'.`,
     });

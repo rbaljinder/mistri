@@ -3,22 +3,24 @@
  *
  * Composes the shared `PaneLayout` multi-pane engine with a 2026 executive center
  * canvas: monogram hero header with tinted status pill, large tabular metric +
- * delta badge, smooth Catmull-Rom cubic Bezier area chart with right Y-axis ticks
+ * delta badge, smooth Catmull-Rom cubic Bezier line chart with value-axis ticks
  * and timeframe pills, clean sentence-case 2-column vertical details, and AI
  * synthesis cards. Lazy-loaded from `SplitRecordRoom.tsx` so ordinary Apps pay
  * zero first-paint bytes.
  */
 import { useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { AppWorkstationContextTab, AppWorkstationOptions } from '@mistriwork/engine/shared/listPresentations.js';
-import { shellRoot } from '@mistriwork/kit/client/shellHost.js';
 import { AiBadge } from '@mistriwork/ui/AiBadge.js';
 import { Button } from '@mistriwork/ui/Button.js';
 /* What dresses this chart and the watchlist's sparkline. Without it the axis is black on a dark page. */
 import './sdk/sheetCharts.js';
-import { AreaChart } from '@mistriwork/ui/charts.js';
+import { formatDate, formatPercent } from '@mistriwork/kit/client/locale.js';
+import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
+import { LineChart } from '@mistriwork/ui/charts.js';
 import { Icon } from '@mistriwork/ui/Icon.js';
 import { assistantDoorOpen, openAssistantDoor, subscribeAssistantDoor } from './assistantDoor.js';
 import { PaneLayout, type PaneRecordTab } from './PaneLayout.js';
+import { Said, changeText, columnWord, isBlank, isFigure, tableOf, valueText } from './workspaceValue.js';
 import { say } from '../copy/lists/components/WorkstationLayout.js';
 import './WorkstationLayout.css';
 
@@ -60,29 +62,45 @@ interface WorkstationLayoutProps {
   detailLabel?: string;
 }
 
-/** Parse a numeric series from a JSON array, numeric array, or comma-separated string for watchlist sparklines. */
-export function parseSparklineSeries(raw: unknown): number[] {
-  if (Array.isArray(raw)) {
-    return raw.map((value) => Number(value)).filter((n) => Number.isFinite(n));
-  }
+/** One reading of a trend: its figure, and the day it was taken where the series says one. */
+interface TrendPoint {
+  value: number;
+  at?: string;
+}
+
+const figureOf = (raw: unknown): number =>
+  raw === null || raw === undefined || (typeof raw === 'string' && !raw.trim()) ? Number.NaN : Number(raw);
+
+/**
+ * A stored series: comma-separated figures, a JSON array of them, or a JSON array of `{ date, value }`. A series is
+ * dated only when every reading is: half a calendar cannot be ranged over.
+ */
+export function parseTrend(raw: unknown): TrendPoint[] {
+  let list: unknown = raw;
   if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (!trimmed) return [];
-    if (trimmed.startsWith('[')) {
+    const text = raw.trim();
+    if (text.startsWith('[')) {
       try {
-        const parsed = JSON.parse(trimmed);
-        if (Array.isArray(parsed)) return parsed.map((v) => Number(v)).filter((n) => Number.isFinite(n));
+        list = JSON.parse(text);
       } catch {
         return [];
       }
-    }
-    return trimmed
-      .split(',')
-      .map((part) => Number(part.trim()))
-      .filter((n) => Number.isFinite(n));
+    } else list = text.split(',');
   }
-  return [];
+  if (!Array.isArray(list)) return [];
+  const points = list
+    .map((entry: unknown): TrendPoint => {
+      if (entry === null || typeof entry !== 'object') return { value: figureOf(entry) };
+      const { date, value } = entry as { date?: unknown; value?: unknown };
+      return { value: figureOf(value), ...(typeof date === 'string' && Number.isFinite(Date.parse(date)) ? { at: date } : {}) };
+    })
+    .filter((point) => Number.isFinite(point.value));
+  if (!points.every((point) => point.at !== undefined)) return points.map(({ value }) => ({ value }));
+  return points.sort((a, b) => Date.parse(a.at!) - Date.parse(b.at!));
 }
+
+/** A stored series' figures alone, for a watchlist row's sparkline. */
+export const parseSparklineSeries = (raw: unknown): number[] => parseTrend(raw).map((point) => point.value);
 
 /** Format a numeric delta for watchlist pills (`positive`, `negative`, or `neutral`). */
 export function classifyWorkstationDelta(raw: unknown): 'positive' | 'negative' | 'neutral' {
@@ -91,14 +109,11 @@ export function classifyWorkstationDelta(raw: unknown): 'positive' | 'negative' 
   return n > 0 ? 'positive' : 'negative';
 }
 
-function humanizeAiField(field: string): string {
-  return field
-    .replace(/^ai_/i, '')
-    .split('_')
-    .filter(Boolean)
-    .map((word) => (word.toLowerCase() === 'ai' ? 'AI' : word.charAt(0).toUpperCase() + word.slice(1)))
-    .join(' ');
-}
+/* Beside an AI mark, "AI thesis" says it twice. */
+const besideAiMark = (word: string): string => {
+  const rest = word.replace(/^ai\s+/i, '');
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+};
 
 function monogramOf(title: string, fallback?: string): string {
   const source = (fallback && fallback.trim()) || title.trim();
@@ -108,127 +123,122 @@ function monogramOf(title: string, fallback?: string): string {
   return `${words[0]![0] ?? ''}${words[1]![0] ?? ''}`.toUpperCase();
 }
 
-function formatHeroMetric(raw: unknown, fieldName?: string, compact = false, currency = 'USD'): string {
-  if (raw === null || raw === undefined || raw === '') return '';
-  if (typeof raw === 'number' && Number.isFinite(raw)) {
-    const locale = shellRoot()?.getAttribute('lang') || (typeof navigator !== 'undefined' && navigator.language) || undefined;
-    const looksMoney = fieldName ? /price|amount|value|cost|revenue|arr|cap|balance/i.test(fieldName) : false;
-    const code = /^[A-Z]{3}$/i.test(currency) ? currency.toUpperCase() : 'USD';
-    if (compact && Math.abs(raw) >= 1_000_000) {
-      return new Intl.NumberFormat(locale, {
-        style: looksMoney ? 'currency' : 'decimal',
-        ...(looksMoney ? { currency: code } : {}),
-        notation: 'compact',
-        maximumFractionDigits: 1,
-      }).format(raw);
-    }
-    if (looksMoney) {
-      return new Intl.NumberFormat(locale, {
-        style: 'currency',
-        currency: code,
-        minimumFractionDigits: Math.abs(raw) >= 1000 ? 0 : 2,
-        maximumFractionDigits: 2,
-      }).format(raw);
-    }
-    return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(raw);
-  }
-  return String(raw);
+const DAY = 86_400_000;
+const RANGES = [
+  { key: 'week', days: 7 },
+  { key: 'month', days: 30 },
+  { key: 'quarter', days: 91 },
+  { key: 'year', days: 365 },
+] as const;
+type RangeKey = (typeof RANGES)[number]['key'];
+
+/** The readings of the last `days` days, counted back from the last reading. */
+function within(points: readonly TrendPoint[], days: number): readonly TrendPoint[] {
+  const from = Date.parse(points[points.length - 1]!.at!) - days * DAY;
+  return points.filter((point) => Date.parse(point.at!) >= from);
 }
 
-function formatHeroDelta(raw: unknown, fieldName?: string): string {
-  if (raw === null || raw === undefined || raw === '') return '';
-  if (typeof raw === 'number' && Number.isFinite(raw)) {
-    const sign = raw > 0 ? '+' : '';
-    const suffix = fieldName && /pct|percent|rate|change|growth|margin/i.test(fieldName) ? '%' : '';
-    return `${sign}${raw.toFixed(2)}${suffix}`;
-  }
-  return String(raw);
+/** The spans a series can be narrowed to: dated, and each one shorter than the whole and holding a line. */
+export function rangesOf(points: readonly TrendPoint[]): readonly RangeKey[] {
+  if (points.length < 2 || points[0]!.at === undefined) return [];
+  return RANGES.filter(({ days }) => {
+    const { length } = within(points, days);
+    return length >= 2 && length < points.length;
+  }).map(({ key }) => key);
 }
 
-function statusToneOf(raw: unknown): 'positive' | 'negative' | 'warn' | 'neutral' {
-  const s = String(raw ?? '').toLowerCase();
-  if (/outperform|buy|active|good|approved|published|high|healthy|open|done|paid/.test(s)) return 'positive';
-  if (/underperform|sell|bad|critical|urgent|failed|overdue|blocked/.test(s)) return 'negative';
-  if (/review|warn|hold|pending|waiting|medium/.test(s)) return 'warn';
-  return 'neutral';
-}
-
-type RangeKey = '1w' | '1m' | '3m' | '1y';
-
-function TrendAreaChart({ series, fieldName }: { series: readonly number[]; fieldName?: string }) {
-  const [range, setRange] = useState<RangeKey>('1y');
+function TrendChart({
+  points,
+  table,
+  title,
+  metric,
+  record,
+}: {
+  points: readonly TrendPoint[];
+  table: TableMeta | undefined;
+  title: string;
+  metric: string | undefined;
+  record: Record<string, unknown> | undefined;
+}) {
+  const [picked, setPicked] = useState<RangeKey | null>(null);
   const [selectedValue, setSelectedValue] = useState<number | null>(null);
-  const sliced = useMemo(
-    () =>
-      range === '1w' && series.length >= 4
-        ? series.slice(-3)
-        : range === '1m' && series.length >= 5
-          ? series.slice(-4)
-          : range === '3m' && series.length >= 6
-            ? series.slice(-5)
-            : series,
-    [range, series],
+  const ranges = useMemo(() => rangesOf(points), [points]);
+  const range = picked && ranges.includes(picked) ? picked : null;
+  const shown = useMemo(() => (range ? within(points, RANGES.find(({ key }) => key === range)!.days) : points), [range, points]);
+  const dated = points[0]?.at !== undefined;
+  /* The column over the readings in the chart's table for a screen reader, so a word and not a key. */
+  const along = say(dated ? 'date' : 'reading');
+  const chartData = useMemo(
+    () => shown.map((point, index) => ({ [along]: point.at ?? String(index + 1), value: point.value })),
+    [shown, along],
   );
-  const chartData = useMemo(() => sliced.map((val, idx) => ({ step: String(idx + 1), value: val })), [sliced]);
-  if (series.length < 2) return null;
+  if (points.length < 2) return null;
 
-  const first = sliced[0]!;
-  const last = sliced[sliced.length - 1]!;
-  const netPct = first !== 0 ? ((last - first) / Math.abs(first)) * 100 : 0;
+  const first = shown[0]!.value;
+  const last = shown[shown.length - 1]!.value;
+  const netPct = first !== 0 ? ((last - first) / Math.abs(first)) * 100 : null;
   const tone = last > first ? 'positive' : last < first ? 'negative' : 'neutral';
   const strokeColor = tone === 'positive' ? 'var(--status-good)' : tone === 'negative' ? 'var(--status-critical)' : 'var(--accent)';
 
-  const ranges: readonly { key: RangeKey; label: string }[] = [
-    { key: '1w', label: say('range1w') },
-    { key: '1m', label: say('range1m') },
-    { key: '3m', label: say('range3m') },
-    { key: '1y', label: say('range1y') },
-  ];
-
   return (
-    <section className="ws-chart-card" data-tone={tone}>
+    <section className="ws-chart-card" data-tone={tone} data-dated={dated ? '' : undefined}>
       <div className="ws-chart-head">
         <div className="ws-chart-title-group">
-          <span className="ws-section-kicker">{say('trendHeading')}</span>
-          <span className="ws-delta-pill" data-tone={tone}>
-            {netPct >= 0 ? '↗' : '↘'} {netPct >= 0 ? '+' : ''}
-            {netPct.toFixed(1)}%
-          </span>
+          <span className="ws-section-kicker">{title}</span>
+          {netPct !== null && (
+            <span className="ws-delta-pill" data-tone={tone}>
+              {tone === 'positive' ? '↗ +' : tone === 'negative' ? '↘ ' : ''}
+              {formatPercent(Number(netPct.toFixed(1)))}
+            </span>
+          )}
           {selectedValue !== null && (
             <span className="ws-chart-scrub-pill" aria-live="polite">
-              {formatHeroMetric(selectedValue, fieldName, false)}
+              {valueText(table, metric, selectedValue, record)}
             </span>
           )}
         </div>
-        <div className="ws-chart-ranges" role="group" aria-label={say('rangeGroup')}>
-          {ranges.map((item) => (
-            <Button
-              key={item.key}
-              size="sm"
-              variant="ghost"
-              aria-pressed={range === item.key}
-              className="ws-range-btn"
-              onClick={() => {
-                setRange(item.key);
-                setSelectedValue(null);
-              }}
-            >
-              {item.label}
-            </Button>
-          ))}
-        </div>
+        {ranges.length > 0 && (
+          <div className="ws-chart-ranges" role="group" aria-label={say('rangeGroup')}>
+            {[...ranges, null].map((key) => (
+              <Button
+                key={key ?? 'all'}
+                size="sm"
+                variant="ghost"
+                aria-pressed={range === key}
+                className="ws-range-btn"
+                onClick={() => {
+                  setPicked(key);
+                  setSelectedValue(null);
+                }}
+              >
+                {key === 'week'
+                  ? say('rangeWeek')
+                  : key === 'month'
+                    ? say('rangeMonth')
+                    : key === 'quarter'
+                      ? say('rangeQuarter')
+                      : key === 'year'
+                        ? say('rangeYear')
+                        : say('rangeAll')}
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
-      <AreaChart
+      {/* A line on its own range: a price's movement is the news, and over an axis from zero it was flat. */}
+      <LineChart
         className="ws-chart-svg"
         data={chartData}
-        xKey="step"
-        series={[{ key: 'value', label: say('trendHeading'), color: strokeColor }]}
+        xKey={along}
+        series={[{ key: 'value', label: title, color: strokeColor }]}
         height={156}
         curve="smooth"
+        valueAxis="fit"
         showGrid
         showLegend={false}
-        ariaLabel={say('trendHeading')}
-        formatValue={(v) => formatHeroMetric(v, fieldName, true)}
+        ariaLabel={title}
+        formatValue={(v) => valueText(table, metric, v, record, true)}
+        formatX={(at) => (dated ? formatDate(String(at)) : String(at))}
         onPointClick={(datum) => {
           const val = Number(datum.value);
           if (Number.isFinite(val)) setSelectedValue(val);
@@ -285,42 +295,16 @@ export function WorkstationLayout({
   const metricVal = workstation.metric ? record?.[workstation.metric] : undefined;
   const deltaVal = workstation.delta ? record?.[workstation.delta] : undefined;
   const deltaTone = classifyWorkstationDelta(deltaVal);
-  const sparklineSeries = workstation.sparkline ? parseSparklineSeries(record?.[workstation.sparkline]) : [];
+  const table = tableOf(recordRef?.table);
+  const series = workstation.sparkline ? record?.[workstation.sparkline] : undefined;
+  const trend = useMemo(() => parseTrend(series), [series]);
   const aiSynthesisItems = (workstation.aiFields ?? [])
-    .map((field) => ({ field, label: humanizeAiField(field), text: record?.[field] }))
+    .map((field) => ({ field, label: besideAiMark(columnWord(table, field)), text: record?.[field] }))
     .filter((item) => typeof item.text === 'string' && item.text.trim().length > 0);
 
-  // Build up to 4 executive KPI tiles from non-hero detail fields, prioritizing numeric metrics first.
-  const heroSkip = new Set(
-    [workstation.metric, workstation.delta, workstation.sparkline, badgeCol, subtitleCols[0], ...(workstation.aiFields ?? [])].filter(
-      (c): c is string => Boolean(c),
-    ),
-  );
-  const kpiCandidates = (detailFields ?? [])
-    .filter((col) => !heroSkip.has(col))
-    .map((col) => ({ col, raw: record?.[col] }))
-    .filter((entry) => entry.raw !== null && entry.raw !== undefined && String(entry.raw).trim() !== '');
-  const sortedKpis = [...kpiCandidates].sort((a, b) => {
-    const aNum = typeof a.raw === 'number' ? 0 : 1;
-    const bNum = typeof b.raw === 'number' ? 0 : 1;
-    return aNum - bNum;
-  });
-  const baseMetricNum = typeof metricVal === 'number' && Number.isFinite(metricVal) && metricVal > 0 ? metricVal : undefined;
-  const kpiItems = sortedKpis.slice(0, 4).map(({ col, raw }) => {
-    const label = humanizeAiField(col);
-    const isNum = typeof raw === 'number' && Number.isFinite(raw);
-    const formatted = isNum ? formatHeroMetric(raw, col, true) : String(raw).charAt(0).toUpperCase() + String(raw).slice(1);
-    const fullTitle = isNum ? formatHeroMetric(raw, col, false) : String(raw);
-    const tone = !isNum ? statusToneOf(raw) : 'neutral';
-    let sub: string | undefined;
-    let subTone: 'positive' | 'negative' | 'neutral' = 'neutral';
-    if (isNum && baseMetricNum && /target/i.test(col)) {
-      const gapPct = ((raw - baseMetricNum) / baseMetricNum) * 100;
-      sub = `${gapPct >= 0 ? '+' : ''}${gapPct.toFixed(1)}%`;
-      subTone = gapPct > 0 ? 'positive' : gapPct < 0 ? 'negative' : 'neutral';
-    }
-    return { col, label, formatted, fullTitle, tone, sub, subTone };
-  });
+  /* The record's other figures, up to four: its words are among its details below, and said twice were noise. */
+  const heroSkip = new Set([workstation.metric, workstation.delta, workstation.sparkline, ...(workstation.aiFields ?? [])]);
+  const figures = (detailFields ?? []).filter((col) => !heroSkip.has(col) && isFigure(table, col) && !isBlank(record?.[col])).slice(0, 4);
 
   // Only show the thin header ribbon when no record row has loaded yet (keeps inline [AI] badges inside the canvas once loaded).
   const aiRibbon =
@@ -329,7 +313,7 @@ export function WorkstationLayout({
         {workstation.aiFields.map((field) => (
           <span key={field} className="ws-ai-chip">
             <AiBadge size="xs" pill={false} label={say('aiGenerated')} />
-            <span>{humanizeAiField(field)}</span>
+            <span>{besideAiMark(columnWord(table, field))}</span>
           </span>
         ))}
       </div>
@@ -355,23 +339,19 @@ export function WorkstationLayout({
           <div className="ws-hero-titles">
             <div className="ws-hero-name-row">
               <h2 className="ws-hero-title">{detailTitle}</h2>
-              {badgeVal !== undefined && badgeVal !== null && String(badgeVal).trim() !== '' && (
-                <span className="ws-hero-status" data-tone={statusToneOf(badgeVal)}>
-                  <span className="ws-status-dot" aria-hidden="true" />
-                  {String(badgeVal)}
-                </span>
-              )}
+              {badgeCol && !isBlank(badgeVal) && <Said table={table} name={badgeCol} value={badgeVal} row={record} />}
             </div>
             {subtitleParts.length > 0 && <p className="ws-hero-sub">{subtitleParts.join(' · ')}</p>}
           </div>
         </div>
         <div className="ws-hero-metrics">
-          {metricVal !== undefined && metricVal !== null && String(metricVal).trim() !== '' && (
+          {workstation.metric && !isBlank(metricVal) && (
             <div className="ws-hero-price-row">
-              <span className="ws-hero-metric">{formatHeroMetric(metricVal, workstation.metric)}</span>
-              {deltaVal !== undefined && deltaVal !== null && String(deltaVal).trim() !== '' && (
+              <span className="ws-hero-metric">{valueText(table, workstation.metric, metricVal, record)}</span>
+              {workstation.delta && !isBlank(deltaVal) && (
                 <span className="ws-delta-pill" data-tone={deltaTone}>
-                  {deltaTone === 'positive' ? '↗' : deltaTone === 'negative' ? '↘' : '•'} {formatHeroDelta(deltaVal, workstation.delta)}
+                  {deltaTone === 'positive' ? '↗ ' : deltaTone === 'negative' ? '↘ ' : ''}
+                  {changeText(table, workstation.delta, deltaVal, record)}
                 </span>
               )}
             </div>
@@ -380,22 +360,23 @@ export function WorkstationLayout({
         </div>
       </header>
 
-      <TrendAreaChart series={sparklineSeries} fieldName={workstation.metric} />
+      {workstation.sparkline && (
+        <TrendChart
+          points={trend}
+          table={table}
+          title={columnWord(table, workstation.sparkline)}
+          metric={workstation.metric}
+          record={record}
+        />
+      )}
 
-      {kpiItems.length > 0 && (
-        <section className="ws-kpi-strip" aria-label={say('detailsHeading')}>
-          {kpiItems.map((item) => (
-            <div key={item.col} className="ws-kpi-card" title={item.fullTitle}>
-              <span className="ws-kpi-label">{item.label}</span>
-              <span className="ws-kpi-value-row">
-                <span className="ws-kpi-value" data-tone={item.tone !== 'neutral' ? item.tone : undefined}>
-                  {item.formatted}
-                </span>
-                {item.sub && (
-                  <span className="ws-kpi-sub" data-tone={item.subTone}>
-                    {item.sub}
-                  </span>
-                )}
+      {figures.length > 0 && (
+        <section className="ws-kpi-strip" aria-label={say('figures')}>
+          {figures.map((col) => (
+            <div key={col} className="ws-kpi-card">
+              <span className="ws-kpi-label">{columnWord(table, col)}</span>
+              <span className="ws-kpi-value">
+                <Said table={table} name={col} value={record?.[col]} row={record} />
               </span>
             </div>
           ))}
@@ -458,7 +439,7 @@ export function WorkstationLayout({
         if (tab.kind === 'assistant') {
           return (
             <div>
-              <p className="ws-context-note">{say('openAssistantHint')}</p>
+              <p className="ws-context-note">{say(assistantAvailable ? 'openAssistantHint' : 'noAssistant')}</p>
               {assistantAvailable && recordRef && (
                 <Button size="sm" variant="secondary" className="ws-ask-ai" onClick={handleAskAi}>
                   <Icon name="sparkle" size={13} />
@@ -468,7 +449,7 @@ export function WorkstationLayout({
             </div>
           );
         }
-        return <p className="ws-context-note">{say('noActivity')}</p>;
+        return <p className="ws-context-note">{say('nothingHere')}</p>;
       }}
       sidebarLabel={listLabel}
       mainLabel={detailLabel}

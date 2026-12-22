@@ -2,6 +2,9 @@
  * Chart series apart for color-blind readers: the one measure `mistri check` holds an App's chart to
  * (themeCheck.ts) and the built-in looks order their series by under each palette (lookPalettes.ts).
  */
+import type { ThemePalette } from '../../schema/theme.js';
+import { mix } from './themeInk.js';
+
 /** Machado, Oliveira and Fernandes (2009) at full severity, in linear sRGB: the
     two red-green deficiencies, about one man in twelve between them. Tritanopia
     is rare enough (about 1 in 10,000) that it is not held against a palette. */
@@ -63,4 +66,76 @@ export function chartPairFailure(a: string, b: string): { vision: string; distan
 /** Whether two series stay apart for every reader the chart check holds a palette to. */
 export function chartsApart(a: string, b: string): boolean {
   return !chartPairFailure(a, b);
+}
+
+/** How far apart two colors are to normal vision, in OKLab. */
+export function nearness(a: string, b: string): number {
+  const x = oklab(linear(a)),
+    y = oklab(linear(b));
+  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+}
+
+/**
+ * A look's series led by a palette's hue. The lead takes the first place and the look's series follow in their own
+ * order, less the lead where it is one of them, else less the one nearest it, so a chart never shows two of a hue.
+ * Where a neighbor would sit too close to the one before it for a color-blind reader, the next that reads apart takes
+ * its place: the first order, in the look's own, in which every neighbor does. Where none does without the nearest,
+ * the next nearest is left out instead; a look whose series cannot be set apart at all keeps its own order.
+ */
+export function ledSeries(series: readonly string[], lead: string): string[] {
+  const own = series.findIndex((color) => color.toLowerCase() === lead.toLowerCase());
+  const leaving =
+    own >= 0 ? [own] : series.map((_, index) => index).sort((a, b) => nearness(series[a]!, lead) - nearness(series[b]!, lead));
+  for (const left of leaving) {
+    const rest = series.filter((_, index) => index !== left);
+    const order: string[] = [];
+    const used = new Set<number>();
+    const place = (before: string): boolean => {
+      if (order.length === rest.length) return true;
+      for (let index = 0; index < rest.length; index++) {
+        if (used.has(index) || !chartsApart(before, rest[index]!)) continue;
+        used.add(index);
+        order.push(rest[index]!);
+        if (place(rest[index]!)) return true;
+        order.pop();
+        used.delete(index);
+      }
+      return false;
+    };
+    if (place(lead)) return [lead, ...order];
+  }
+  return [lead, ...series.filter((_, index) => index !== leaving[0])];
+}
+
+/**
+ * A look's series under an App's own accent, which leads them. Most accents only take the first place. One near a later
+ * series, or too close to the second, puts two lines of one hue in a chart (a blue brand over a look whose second series
+ * is blue), and there the series are led anew. That leaves out the nearest; another still near the accent goes last,
+ * where few charts reach. A color that is no hex cannot be measured, and moves nothing.
+ */
+export function seriesUnder(lead: string, series: readonly string[]): string[] {
+  const rest = series.slice(1);
+  if (lead === series[0] || ![lead, ...series].every((color) => /^#[0-9a-f]{6}$/i.test(color))) return [lead, ...rest];
+  const near = (color: string) => 100 * nearness(lead, color) < CHART_SEPARATION.normal;
+  if (!rest.some(near) && (!rest.length || chartsApart(lead, rest[0]!))) return [lead, ...rest];
+  return ledSeries([...series.filter((color) => !near(color)), ...series.filter(near)], lead);
+}
+
+const CHART_ROLES = ['chart1', 'chart2', 'chart3', 'chart4', 'chart5', 'chart6', 'chart7', 'chart8'] as const;
+
+/**
+ * A built-in look's palette as worn under an App's accent (themePresets.ts effectiveThemePalette, which gives the accent
+ * the first place), its other series making room for it. A theme an App wrote keeps the order it wrote, which is the
+ * order `mistri check` names its series by.
+ */
+export function withSeriesUnder<Worn extends ThemePalette>(look: ThemePalette, worn: Worn): Worn {
+  const roles = CHART_ROLES.filter((role) => look[role] !== undefined);
+  if (!worn.chart1 || !roles.length) return worn;
+  /* One accent for both grounds is an expression to the page and a color to the measure. */
+  const mixed = /^color-mix\(in srgb, (#[0-9a-f]{6}) 62%, white\)$/i.exec(worn.chart1);
+  const series = seriesUnder(
+    mixed ? mix(mixed[1]!, '#ffffff', 0.62) : worn.chart1,
+    roles.map((role) => look[role]!),
+  );
+  return { ...worn, ...Object.fromEntries(roles.slice(1).map((role, at) => [role, series[at + 1]])) };
 }
