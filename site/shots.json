@@ -998,8 +998,9 @@
     },
     {
       "file": "recipes/windows.webp",
-      "app": "compass",
-      "route": "/sales-dashboard",
+      "app": "lintel",
+      "route": "/today",
+      "as": "manager",
       "look": "lumen",
       "viewport": "desk",
       "recipes": "windows"
@@ -1126,8 +1127,9 @@
     },
     {
       "file": "recipes/steps.webp",
-      "app": "compass",
-      "route": "/sales-dashboard",
+      "app": "depot",
+      "route": "/operations",
+      "as": "admin",
       "look": "lumen",
       "viewport": "desk",
       "recipes": "steps"

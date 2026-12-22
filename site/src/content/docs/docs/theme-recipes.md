@@ -12,7 +12,7 @@ Every value of every recipe a theme picks from, pictured.
 
 See it in the sample (`examples/apps/lintel/blueprint.ts:58`).
 
-Each row is a CRM App in Lumen (a sample since retired), with one part changed and everything else left as Lumen has it. The value Lumen wears is marked, and each value is said in words under its picture: some differ only on a page that has the thing they draw. Make a sheet like these for your own App and page with `mistri shot --recipes <part> [page]`, which notes the values that draw your page nearly alike, or try values live on the theme bench `mistri dev` serves at `/_theme`.
+Each row is a CRM App in Lumen (a sample since retired) unless its caption names another, with one part changed and everything else left as Lumen has it. The value Lumen wears is marked, and each value is said in words under its picture: some differ only on a page that has the thing they draw. Make a sheet like these for your own App and page with `mistri shot --recipes <part> [page]`, which notes the values that draw your page nearly alike, or try values live on the theme bench `mistri dev` serves at `/_theme`.
 
 ## Families
 
@@ -108,7 +108,7 @@ A record's tabs.
 
 A dashboard's period picker.
 
-![Each value of recipes.windows on a CRM App, one thumbnail apiece under its name.](../../../assets/recipes/windows.webp)
+![Each value of recipes.windows on a property App, one thumbnail apiece under its name.](../../../assets/recipes/windows.webp)
 
 <!-- recipe words: windows -->
 
@@ -318,7 +318,7 @@ A dashboard's banner.
 
 A dashboard's steps from one stage to the next.
 
-![Each value of recipes.steps on a CRM App, one thumbnail apiece under its name.](../../../assets/recipes/steps.webp)
+![Each value of recipes.steps on a warehouse App, one thumbnail apiece under its name.](../../../assets/recipes/steps.webp)
 
 <!-- recipe words: steps -->
 
