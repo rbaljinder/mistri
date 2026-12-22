@@ -120,6 +120,59 @@ describe('RecordPresence', () => {
   });
 });
 
+describe('what this tab says of itself', () => {
+  type Said = { body: { mode: string }; answer: (viewers: LivePresenceViewer[]) => void };
+  const wire = () => {
+    const said: Said[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((done, fail) => {
+            init.signal?.addEventListener('abort', () => fail(new DOMException('Aborted', 'AbortError')));
+            said.push({
+              body: JSON.parse(String(init.body)) as Said['body'],
+              answer: (viewers) =>
+                done(
+                  new Response(JSON.stringify({ viewers }), {
+                    headers: { 'content-type': 'application/json', 'x-mistri-account': 'acc-me' },
+                  }),
+                ),
+            });
+          }),
+      ),
+    );
+    return said;
+  };
+  const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 5))));
+
+  test('is said one at a time, the last thing meant sent last', async () => {
+    establishSessionIdentity({ signedIn: true, accountId: 'acc-me', appId: 'desk' });
+    const said = wire();
+    const view = render(<RecordPresence table="ticket" recordKey={{ id: 1 }} mode="viewing" />);
+    view.rerender(<RecordPresence table="ticket" recordKey={{ id: 1 }} mode="editing" />);
+    view.rerender(<RecordPresence table="ticket" recordKey={{ id: 1 }} mode="viewing" />);
+    view.rerender(<RecordPresence table="ticket" recordKey={{ id: 1 }} mode="editing" />);
+    await settle();
+    expect(said.map((each) => each.body.mode)).toEqual(['viewing']);
+    said[0]!.answer([]);
+    await settle();
+    expect(said.map((each) => each.body.mode)).toEqual(['viewing', 'editing']);
+  });
+
+  test('an answer asked before a live frame came does not draw over it', async () => {
+    establishSessionIdentity({ signedIn: true, accountId: 'acc-me', appId: 'desk' });
+    const said = wire();
+    render(<RecordPresence table="ticket" recordKey={{ id: 1 }} mode="viewing" />);
+    await settle();
+    act(() => announcePresence({ table: 'ticket', key: liveKeyText({ id: 1 }), viewers: [viewer({ mode: 'editing' })] }));
+    expect(screen.getByRole('status')).toHaveTextContent('Alex is editing');
+    said[0]!.answer([viewer({ mode: 'viewing' })]);
+    await settle();
+    expect(screen.getByRole('status')).toHaveTextContent('Alex is editing');
+  });
+});
+
 describe('RecordSoftLockBanner', () => {
   test('renders nothing when teammates are only viewing', () => {
     const { container } = render(

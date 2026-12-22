@@ -252,10 +252,12 @@ export function CommandForm({
       'input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled),[tabindex]:not([tabindex="-1"])';
     (invalid.matches(focusable) ? invalid : (invalid.querySelector<HTMLElement>(focusable) ?? invalid)).focus();
   }, [focusInvalidTick]);
-  const current = () => {
+  /* Whose form this is, asked without whether it is there: a page kept hidden (`<Activity>`) takes this form's effects
+     down and draws it again all the same, and a drawing that asked `mounted` was of nothing, and stayed so once the
+     page was shown. */
+  const owned = () => {
     try {
       return (
-        mounted.current &&
         activeLifetime.current === lifetime &&
         sessionIdentity() === identity &&
         identity.mode === 'authenticated' &&
@@ -266,12 +268,13 @@ export function CommandForm({
       return false;
     }
   };
+  const current = () => mounted.current && owned();
   const prepared = useQuery({
     queryKey: ['command-prepare', identity.epoch, many ? { ...owner, keys: preparedKeys, labels: undefined } : owner],
     retry: false,
     staleTime: 0,
     gcTime: 0,
-    enabled: current() && !operation && !closed.current,
+    enabled: owned() && !operation && !closed.current,
     /* Reading the signal lets a read nobody waits for any more be cancelled back to what it was, rather than settle as
        an error the next form of this record would be handed. */
     queryFn: async ({ signal }): Promise<PreparedRecord | Map<string, PreparedTarget>> => {
@@ -399,7 +402,7 @@ export function CommandForm({
     for (const name of touched.current) if (Object.hasOwn(values, name)) filled[name] = values[name];
     setValues(filled);
   }
-  if (currentIdentity !== identity || !current()) return null;
+  if (currentIdentity !== identity || !owned()) return null;
   const pending = operation?.phase === 'pending';
   const unknown = operation?.phase === 'unknown';
   const success = operation?.phase === 'success';
@@ -430,7 +433,9 @@ export function CommandForm({
         return commandRequest(path, { ...envelope, ...ownedBy(owner.connection) }, action.command.offline);
       },
       (wrote) => {
-        if (current()) (onApplied ?? ((tables) => void refreshAfterWrites(client, tables)))(wrote);
+        /* Read again though this form has gone: the lists behind it show what the command wrote, and nothing else asks. */
+        if (sessionIdentity() === identity && state.activeConnection === owner.connection)
+          (onApplied ?? ((tables) => void refreshAfterWrites(client, tables)))(wrote);
       },
     );
   };
