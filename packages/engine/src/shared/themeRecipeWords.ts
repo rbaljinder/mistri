@@ -86,6 +86,7 @@ export const RECIPE_WORDS = {
     soft: 'Each lane is a quiet tray that holds its head and its cards, each card a sheet on it under the look’s card shadow.',
     strip:
       'Each lane is headed by a strip tinted with its tone, its cards white under it; a card with a category wears its color as a stripe.',
+    plain: 'Each lane is a faint tray with no edge, headed by its mark, its name and its count; a card’s category is a dot and its word.',
   },
   chart: {
     plain: 'A chart is its lines or bars on a light grid.',

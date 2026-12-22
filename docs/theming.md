@@ -21,7 +21,7 @@ this file is the contract.
 | Preset | Character |
 | --- | --- |
 | Workshop | The default. The desk as a workbench, ported from a field report's theme, the paper on the frame: a grained paper bar and menu and one paper band behind a page's head (a list's title, tabs and filters, a record's trail, name and facts), the work on white, ink-black type and one hue — Safety orange unless a palette says another — kept to the few marks a reader takes for the brand color: the primary verb's fill (the ink's words on it, edged in the ink, as a hazard tag prints them), links and the current tab's rule, a 3px marker beside the menu's current entry, the focus ring, a checked box and a chart's first series. The current entry is a soft tint of the menu's ink, by day and by night. Titles in Barlow Semi Condensed's bold, in sentence case, with a stat's figures and the App's name (in capitals) in it too; sections, tabs, column heads and labels in Barlow, the labels in the semibold and the muted ink, shipped with the look; hairlines; one divided strip of figures; filters not yet asked for on a solid edge; 2px corners; nothing floats. |
-| Lumen | Calm and crisp: a cool, faintly tinted shell around white working cards, subtle card lift with deeper elevation on overlays (menus, dialogs, drawers), one confident accent for the primary action, the current room, selection, focus, the main chart series and the current step; a menu whose current room is a soft pill with quiet counts on its lists of work; metrics in icon-marked cards; record fields in a property rail; tables as bordered surface cards on hairlines with the record's name as the row's anchor and a head that sticks; meaningful statuses as tinted dot-pills (neutral values plain with a grey dot); a workflow as a track of segments; charts as a 1.5px line in one hue's steps; Inter across interface, headings and figures, shipped with the look. Its blue is the **Cobalt** palette; every other palette changes only the accent's family. |
+| Lumen | Calm and crisp: one white sheet beside a cool, faintly tinted menu, one confident accent for the primary action, the current room, selection, focus, the main chart series and the current step, and lift only on what floats (menus, dialogs, drawers); a menu whose current room is a soft pill, its groups parted by space, with quiet counts on its lists of work; lists, records and forms open on the page under hairlines, with a box only round what is picked or moved: a dashboard's figures, a record's row of them, a board's cards; record facts in a property rail; the record's name as the row's anchor and a head that sticks; statuses as a dot and a word, the word in its tone only when it asks for something; a workflow as numbered marks on a line; charts as a 1.5px line; on a phone, a list as rows from edge to edge; Inter across interface, headings and figures, shipped with the look. Its blue is the **Cobalt** palette; every other palette changes only the accent's family. |
 | Mono | Black and white: square corners, rules in the ink over grey hairlines, monospace figures and labels, the current tab inverted; colour only for status. |
 | Ledger | A bookkeeper's desk, ported from a field report's theme: green-tinted paper on a faint graph-paper ground, every figure, id, date and label in a monospace (IBM Plex Mono) with titles and prose in Inter, a dark green cover for the menu and the bar with a gilt mark for the current entry, field groups and dashboard sections as square boxes ruled in the strong line, a table's heads closed with a double rule (`rules: 'double'`), and one deep ledger green for the accent. Light and dark. |
 | Atelier | A printed page: warm paper, the machine's book serif for a page's name, its headings and a figure, a section named in small tracked capitals over a rule in the ink, a column's heads and a figure's label quiet in sentence case, a table's head row over the one rule in the ink, a list's row opened by its underlined name (`links: 'name'`), and white space where another look would draw a box: nothing is a card, nothing floats and no band stands behind a page's name. One second colour, rust unless a palette says another, for links, the current tab's rule, the ring and the first series; the one primary button is the ink wherever it stands (a list's New, a record's leading action, a form's); a dashboard's figures and a record's stand open with no box and no rule (`stat: 'plain'`), in the serif; the menu's current entry is shaded in the ink, not coloured, and the pane's bar stands on a hairline. A date, a telephone number and an amount in a table are the text's own face, their digits a column wide: no monospace. No face is shipped: the serif is the reader's own. |
@@ -39,11 +39,11 @@ a theme that extends no look. Sage keeps the headings, tabs and type scale but
 puts a dashboard's sections and its stat cards on white panels (a table stays
 open, rows on the ground under a hairline) and says a status as a tinted pill —
 its exceptions are recorded in [design.md](design.md#the-refusal-list-after-impeccablestyle-kept-where-it-applies).
-Lumen keeps the headings and type scale over crisp white surface cards:
-sections, stat cards and tables stand as 1px-bordered cards divided inside by
-hairlines, tabs are underlined, meaningful statuses wear tinted dot-pills,
-a workflow in order is numbered marks joined by a rule, a dashboard's steps are a strip, and board
-lanes are headed by tinted strips (recorded in
+Lumen keeps the headings and type scale on one white sheet: sections, tables,
+fields and forms lie open under 1px hairlines, and only what is picked or moved is
+boxed (a dashboard's figures, a record's row of them, a board's cards). Tabs are
+underlined, a status is a dot and its word, a workflow in order is numbered marks
+joined by a rule, and board lanes are faint trays with no edge (recorded in
 [design.md](design.md#the-refusal-list-after-impeccablestyle-kept-where-it-applies)).
 Ledger is Lumen's flat structure drawn square and ruled: dashboard sections and
 field groups are boxes in the strong line, a table's heads close with a double
@@ -229,13 +229,13 @@ CSS.
 | `bar`      | `plain` (Atelier), `ruled` (Workshop, Mono), `dark` (Ledger, Graphite), `airy` (Lumen), `soft` (Sage, Bloom) |
 | `tabs`     | `pill` (Bloom), `inverted` (Mono), `underline` (Lumen), `rule` (Workshop, Ledger, Atelier), `tint` (Sage), `lifted` (Graphite) |
 | `windows`  | `segmented` (Workshop, Mono, Ledger, Graphite), `lifted` (Lumen, Bloom), `tint` (Sage, Atelier) |
-| `stat`     | `plain` (Atelier), `framed` (Mono), `topline` (own), `ruled`, `icon` (Lumen), `panel` (Sage, Graphite), `divided` (Workshop, Ledger), `bento` (Bloom) |
-| `section`  | `open` (Workshop, Mono, Atelier), `card` (Lumen, Graphite), `panel` (Sage, Ledger, Bloom) |
-| `fields`   | `open` (Workshop, Mono), `panel` (Sage, Ledger, Bloom), `card` (Lumen, Graphite), `rail` (Atelier) |
-| `table`    | `open` (Workshop, Mono, Atelier), `tinted` (own), `hairline` (Sage), `card` (Lumen, Graphite), `quiet`, `banded` (Ledger), `rows` (Bloom) |
-| `status`   | `dot` (Workshop, Mono), `pill` (Sage, Bloom), `pill-dot` (Lumen, Graphite), `quiet` (Ledger, Atelier) |
-| `board`    | `ruled` (Workshop, Mono, Ledger, Atelier), `soft` (Sage, Bloom), `strip` (Lumen, Graphite) |
-| `chart`    | `plain` (Workshop, Mono, Ledger), `wash` (Sage, Bloom), `gradient` (Lumen, Graphite), `line` (Atelier) |
+| `stat`     | `plain` (Atelier), `framed` (Mono), `topline` (own), `ruled`, `icon` (own), `panel` (Sage, Graphite), `divided` (Workshop, Lumen, Ledger), `bento` (Bloom) |
+| `section`  | `open` (Workshop, Lumen, Mono, Atelier), `card` (Graphite), `panel` (Sage, Ledger, Bloom) |
+| `fields`   | `open` (Workshop, Mono), `panel` (Sage, Ledger, Bloom), `card` (Graphite), `rail` (Lumen, Atelier) |
+| `table`    | `open` (Workshop, Mono, Atelier), `tinted` (own), `hairline` (Sage), `card` (Graphite), `quiet` (Lumen), `banded` (Ledger), `rows` (Bloom) |
+| `status`   | `dot` (Workshop, Mono), `pill` (Sage, Bloom), `pill-dot` (Graphite), `quiet` (Lumen, Ledger, Atelier) |
+| `board`    | `ruled` (Workshop, Mono, Ledger, Atelier), `soft` (Sage, Bloom), `strip` (Graphite), `plain` (Lumen) |
+| `chart`    | `plain` (Workshop, Mono, Ledger), `wash` (Sage, Bloom), `gradient` (Graphite), `line` (Lumen, Atelier) |
 | `buttons`  | `accent` (Mono, Sage, Ledger, Atelier, Graphite, Bloom), `raised` (Lumen), `keyed` (Workshop) |
 | `links`    | `plain` (Workshop, Lumen, Sage, Ledger, Graphite, Bloom), `underline` (Mono), `name` (Atelier) |
 | `rules`    | `ink` (Mono, Atelier), `hairline` (Workshop, Lumen, Sage, Graphite, Bloom), `double` (Ledger) |

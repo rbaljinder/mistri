@@ -638,7 +638,7 @@ column of statuses scans as one); over-rounding
 shadows; pulsing anything; image-on-hover motion; vague headlines (a
 section is titled by what it shows). Side-tab borders are refused: a
 current item is a tint and the accent's ink, an underline or a fill,
-never a bar down its side (Lumen's board-card stripe says a card's
+never a bar down its side (the `strip` board's stripe says a card's
 meaning, not that it is current: Lumen's exceptions; so does the 2px edge
 in its tone on a conversation's tinted message, an internal note).
 
@@ -703,7 +703,7 @@ open to another look or to an App's tokens.
 
 **How the looks lay a page out.** Beyond their dress, the looks differ in how a page is held: Sage is airy panels,
 Ledger a tight sheet whose tables are banded, Atelier open with no boxes, Graphite tight cards with raised head bands,
-Bloom airy tiles under a floating menu, Mono frames, Lumen compact cards led by an icon, Workshop one ruled strip on an open page. A look's
+Bloom airy tiles under a floating menu, Mono frames, Lumen one open sheet where only what is picked or moved is boxed, Workshop one ruled strip on an open page. A look's
 `rhythm` and its `blocks` say it; `test/theme-spec.test.ts` holds each look to its own.
 
 **Ledger's exceptions.** Ledger is a bookkeeper's desk, ported as it is
@@ -795,51 +795,62 @@ other value.
 **Lumen's signature.** A flat look in one ink reads as nobody's, so the accent has a few fixed places beside the
 primary verb, the current tab and a link, and nowhere else: the App's mark (in the menu and on the door), the count
 beside a list's title (the accent's ink on its wash), the meter. The pane stands a hair off the
-shell on a hairline and the control's shadow; a strip's figure is the heaviest thing in its tile (700, tightened);
+shell on a hairline and the control's shadow; a strip's figure is the heaviest thing in its tile (tightened);
 titles are tightened a step; and the sign-in form is a panel on the shell's ground, so a brand's tint is the first
 thing seen (lumenLook.css). With a theme's `brand` the shell's neutrals lean to the same hue (docs/theming.md).
 
-**Lumen's exceptions.** Lumen is calm and crisp, with its character in
-details: a cool, faintly tinted shell around white working cards, one
-confident accent, and a subtle lift on a card with the deeper one kept for
-what floats. It takes these departures for itself and for an App theme that
-picks the same recipes (`blocks: 'card'`, `stat: 'icon'`, `status:
-'pill-dot'`, `chart: 'gradient'`, `board: 'strip'`, `steps: 'strip'` and the
-rest of Lumen's picks in `themeLooks.ts`); each is one value on the menu, so
-the departure travels as a whole or not at all. *Cards on hairlines, not the
-2px rule*: a list, a section and a field group each stand in a bordered
-white card on the look's 1px hairline rather than under the ink's 2px rule;
-a dashboard's figures are cards of their own, each led by its icon in a
-tinted square, and a figure's change is its number in its news's colour,
-never a chip. A card carries the look's soft shadow (`--shadow-card`); a
-menu, a popover, a drawer and a dialog — what floats — carry the deeper
-layered one (`--shadow-pop`, `--shadow-panel`, never a hard offset), and by
-night the shadow all but goes and the hairline carries the edge. *A tinted
-pill for a status that means something*: a toned status is its dot and its
-word on a tint of its tone, and the rest of a vocabulary a grey dot and its
-word with no box, so the eye lands on the ones that ask for it. *A chart's
-line over its wash*: a series is a line with a gradient of its own hue
-fading under it, over an unbroken grid a shade lighter than a hairline, and
-points show only under the pointer. *The board card's stripe*: a board's
-lane is headed by a strip in its state's tint (grey for a value that says
+**Lumen's exceptions.** Lumen is calm and crisp: one white sheet beside a cool,
+faintly tinted menu, one confident accent, and nothing lifted but what floats.
+Its page holds one thought per screen. *One sheet.* A section, a list, a record's
+fields and a page's form lie open on the page, parted by space and by one hairline
+(the look's 1px, not the ink's 2px rule), and what stands on "the ground" inside
+the page stands on that sheet: `--ground` is the surface there. A box is kept for
+what is picked or moved, and there are three: a dashboard's figure, which opens
+its list; a record's row of figures, the one panel on it; a board's card. Each is a
+hairline with a control's fall under it; a menu, a popover, a drawer and a
+dialog carry the deeper layered shadow (`--shadow-pop`, `--shadow-panel`, never a
+hard offset). It was a page of cards until 1.24: every section, field group,
+table and figure in a frame of its own under one shadow, with an icon in a
+coloured circle on each figure in the order they came, so nothing on a page came
+first. *Colour is a meaning.* A status is a dot in its tone and its word in the ink;
+a word takes its tone only when it asks for something (a warning, a danger). A
+worklist's mark is its glyph in its tone, with no tile behind it. A board's lane is
+a faint tray with no edge, headed by its mark, its name and its count, and a card
+says its category as a dot and its word; no card has a bar. A chart is its lines on a
+fine grid. *A record* reads down: its facts in columns of caption over value with no
+bar beside them, its workflow a line across the page, its figures, its lists; the
+side column is groups under a hairline, a caption at the left of each row and
+its value at the right, and the way to another record is a link. *The menu*
+marks the current room with one soft pill of the accent's tint, and parts its
+groups by space, their names small and quiet. *A phone* gets the page and not a
+column of cards: a list is rows from edge to edge under hairlines, the search leads
+its row, and a figure's label takes only the lines it needs. *Radius 6*: a
+control's and a field's corner, with the panel's one larger step. Everything
+else holds: one primary action filled in the ink, Lumen's primary-action color,
+on every surface that draws one (Standing layout rules), the accent (a confident
+blue) kept for tabs underlined in it and the current room, Inter shipped with the
+look's own sheet (Faces), no motion beyond the house's. Lumen's blue is the
+**Cobalt** palette; every other palette (Palettes) changes only the accent's
+family (the tab underline, the link and current room, the soft tint, the focus
+ring and the lead chart hue), each checked for contrast and chart separation
+light and dark like Cobalt.
+
+*What Lumen used to wear stays on the menu.* `section`, `fields` and `table:
+'card'`, `stat: 'icon'`, `status: 'pill-dot'`, `chart: 'gradient'` and `board:
+'strip'` are Graphite's in part, and any App theme's to pick; each is one value,
+so the departure travels as a whole or not at all. Under them a section and a
+field group stand in a bordered card, a figure is led by its icon in a tinted
+circle, a toned status is its dot and its word on a tint of its tone, and a series is a line
+with a gradient of its own hue fading under it. *The strip board's stripe*:
+a lane is headed by a strip in its state's tint (grey for a value that says
 nothing), and a card with a category says its colour as a dot before its
 word on the card's line, so the colour never stands without a key, and
-carries a 4px bar at its left in that colour — a rounded bar inset from the
+carries a bar at its left in that colour: a rounded bar inset from the
 card's edge, never the edge itself, and a mark of what the card is, never of
 what is current. A card with no category has no bar: its lane's tone is said
-once, on the strip, and a toned value of its own is a dot and its word on
-the card's line. *Radius 6*: a control's and a field's corner, with the
-panel's one larger step. Everything else holds: one primary action
-filled in the ink, Lumen's primary-action color, on every surface that draws one
-(Standing layout rules), the accent (a confident blue) kept for tabs underlined in it, the
-current room a soft pill of its tint, Inter shipped with
-the look's own sheet (Faces), no motion beyond the house's. Lumen's blue is
-the **Cobalt** palette; every other palette (Palettes) changes only the
-accent's family (the tab underline, the link and current room, the soft
-tint, the focus ring and the lead chart hue), each checked for contrast and
-chart separation light and dark like Cobalt. Nothing
-here is open to another look or to an App's tokens. The references'
-other markup is now the App's to ask for, each a block of its own that
+once, on the strip.
+
+The references' other markup is the App's to ask for, each a block of its own that
 every look draws plainly, and Lumen dresses only through its recipes.
 *The banner* (`banner: 'gradient'`): a note an App marks `variant:
 'banner'` stands on a soft wash from the accent toward the second
@@ -848,8 +859,8 @@ action filled in the ink rather than the accent — on a tinted ground an
 accent button reads as one more tint. *Step cards* (`steps: 'tinted'`):
 a breakdown's steps each stand on a 5% tint of their tone (the accent's
 where none is said) with a deeper edge and a tinted rounded mark. The
-avatar stacks, a donut's total, a board card's category and footer facts,
-the lead icon square and the nav dot are drawn alike in every look
+avatar stacks, a donut's total, a board card's category and footer facts
+and the nav dot are drawn alike in every look
 (tokens only), so they are not exceptions. One thing is the same
 everywhere and on purpose: a QR code is near-black on white with its
 quiet zone, in every look and by night, because an inverted code is
@@ -1815,7 +1826,7 @@ every look, so the picture it keeps reads on whatever page shows it.
   neither arrives by pushing the card taller; a window under four periods
   ("today") asks no trend and holds none. Once the reader has picked a window, a
   card it does not move says "Fixed window" (under All time nothing is
-  narrowed, and the note was noise on a card never about time). On a phone the figures sit two to a row, a compact 24px figure that never breaks, an odd run's first taking the row as its lead, the rest in pairs (a lone last one read as an afterthought); one per row made eight figures a column three screens tall. At a desk, `stat: 'icon'` cards stand in equal columns, four to a row, and fold into pairs by the same rule where four do not fit: wrapped as they came, four stood three over one at 1280-1440px. A card's mark sits at its right, level with the label, in every look: standing over the label it set that card's figure 25-50px below its neighbour's, and on a phone each label keeps two lines so a wrapped one moves no figure. A record's figures under its name sit two to a row on a phone too. A row's own head in a table's body (a matrix's
+  narrowed, and the note was noise on a card never about time). On a phone the figures sit two to a row, a compact 24px figure that never breaks, an odd run's first taking the row as its lead, the rest in pairs (a lone last one read as an afterthought); one per row made eight figures a column three screens tall. At a desk, `stat: 'icon'` cards stand in equal columns, four to a row, and fold into pairs by the same rule where four do not fit: wrapped as they came, four stood three over one at 1280-1440px. A card's mark sits at its right, level with the label, in every look: standing over the label it set that card's figure 25-50px below its neighbour's, and on a phone each label keeps two lines so a wrapped one moves no figure. In a look on one sheet (Lumen) the label takes only the lines it has: with no icon circle to line up with, the kept line read as a hole. A record's figures under its name sit two to a row on a phone too. A row's own head in a table's body (a matrix's
   "Closed won") is a value: it takes the row's hairline and the body's face,
   never the header's rule or a look's label dress.
 - A card's summary is one line, ending in an ellipsis where it runs out, so
@@ -1831,7 +1842,7 @@ every look, so the picture it keeps reads on whatever page shows it.
   and every trend in the first series, as the refusal list asks. The one
   figure that wears green or red is the change, where the metric says which
   way is good news (`better`): a trend is its shape, never a verdict, so it
-  stays neutral beside it (Lumen, alone, colours its stat cards by their
+  stays neutral beside it (`stat: 'icon'`, alone, colours its cards by their
   place: Lumen's exceptions).
 - Bars (`shape: 'bar'`) are one series: a bar per group, the quiet ones a
   tint of the first series and one current bar in the

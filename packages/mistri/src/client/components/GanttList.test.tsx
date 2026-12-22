@@ -35,7 +35,7 @@ vi.mock('../../../../kit/src/client/clauses.js', () => ({
   splitQuery: (text: string) => ({ filter: text.replace(/^\S+\s*/, '').replace(/\s*sort .*$/, '') }),
 }));
 vi.mock('../../../../kit/src/client/locale.js', () => ({ formatLocale: () => 'en-US', formatNumber: (n: number) => String(n) }));
-const { GanttList, dayOf, rowsOf, windowOf } = await import('./GanttList.js');
+const { GanttList, dayOf, rowsOf, windowOf, yearsOf } = await import('./GanttList.js');
 const { canShowGantt } = await import('../../../../kit/src/client/components/presentationFit.js');
 const spec: AppGanttList = { kind: 'gantt', start: 'starts_on', end: 'ends_on', primary: 'name', by: 'kind', progress: 'done' };
 const rows = [
@@ -128,4 +128,12 @@ test('the window is whole weeks from Monday, with today in it when it is near', 
   expect(windowOf(d('2026-03-03')!, d('2026-03-10')!, d('2026-03-30')!).to).toBe(d('2026-04-06')!);
   // Today a year away is not worth squeezing the bars for.
   expect(windowOf(d('2026-03-03')!, d('2026-03-10')!, d('2027-03-30')!)).toEqual({ from: d('2026-03-02')!, to: d('2026-03-16')! });
+});
+
+test('a ruler that opens late in a year names the next one alone, where both would share the place', () => {
+  const day = (iso: string) => Date.parse(iso) / 86_400_000;
+  const named = (width: number) => yearsOf(day('2019-12-30'), day('2022-01-03'), width).map(({ year }) => year);
+  expect(named(740)).toEqual([2020, 2021, 2022]);
+  // Not measured yet: every year is drawn, as every month is.
+  expect(named(0)).toEqual([2019, 2020, 2021, 2022]);
 });

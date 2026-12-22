@@ -16,7 +16,7 @@ export const lintel = defineTheme({
 });
 ```
 
-See it in the sample (`examples/apps/lintel/theme.ts:8`). That is a small theme: Lumen with one recipe and one part changed. `defineTheme` checks every color and shape.
+See it in the sample (`examples/apps/lintel/theme.ts:8`). That is a small theme: Lumen with a `brand` and nothing else. `defineTheme` checks every color and shape.
 
 <!-- no picture: a theme is every page of the App; the looks page shows them -->
 

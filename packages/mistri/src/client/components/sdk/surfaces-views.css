@@ -100,7 +100,7 @@
     --nx-td-size: calc(var(--text-base) / var(--type-k, 1));
   }
 
-  /* ---------- board: ruled, soft, strip; lanes: tint, tag, plain ----------
+  /* ---------- board: ruled, soft, strip, plain; lanes: tint, tag, plain ----------
      `KanbanBoard` is the SDK's board. `ruled` is what every look draws unless it says otherwise: a lane open under
      the look's section rule, its cards boxed on the ground. */
   [data-theme-style] .nx-kanban-lane {
@@ -150,6 +150,18 @@
     --nx-lane-head-ground: color-mix(in srgb, var(--nx-tone) 9%, var(--surface));
     --nx-lane-ink: color-mix(in srgb, var(--nx-tone) 78%, var(--ink));
   }
+  /* plain: a faint tray with no edge, its head the lane's dot, name and count in the ink. */
+  [data-look-board='plain'] .nx-kanban-lane {
+    --nx-lane-pad: var(--space-3);
+    --nx-lane-radius: var(--radius-lg);
+    --nx-lane-rule: 1px solid transparent;
+    --nx-lane-ground: color-mix(in srgb, var(--raised) 60%, var(--surface));
+    --nx-lane-head-pad: var(--space-2) var(--space-2) var(--space-3);
+    --nx-lane-cards-pad: 0;
+    --nx-lane-title-size: var(--text-sm);
+    --nx-lane-card-radius: var(--radius);
+    --nx-lane-card-lift: var(--shadow-control, none);
+  }
   /* tag: the lane's name is a filled tag in its state's colour, in capitals; plain: its name alone. Neither keeps
      the dot. An untoned lane's tag is the muted ink, as the kit's is (brandLook.css). */
   [data-look-lanes='tag'] .nx-kanban-lane-title {
@@ -165,6 +177,10 @@
   /* tint: the name in its state's ink beside its dot, and where a status is a pill the name is that pill. */
   [data-look-lanes='tint'] .nx-kanban-lane-header[data-tone] {
     --nx-lane-ink: color-mix(in srgb, var(--nx-tone) 78%, var(--ink));
+  }
+  /* A plain board's lane says its state on the dot alone. */
+  [data-look-board='plain'][data-look-lanes='tint'] .nx-kanban-lane-header[data-tone] {
+    --nx-lane-ink: var(--ink);
   }
   [data-look-lanes='tint'][data-look-status='pill'] .nx-kanban-lane-header[data-tone] .nx-kanban-lane-title {
     padding: var(--space-1) var(--space-3h);

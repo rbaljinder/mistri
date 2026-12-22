@@ -328,7 +328,7 @@ export interface ThemeRecipes {
   /** A status value. */
   status?: 'dot' | 'pill' | 'pill-dot' | 'quiet';
   /** A board's lanes and cards. */
-  board?: 'ruled' | 'soft' | 'strip';
+  board?: 'ruled' | 'soft' | 'strip' | 'plain';
   /** A chart's areas and marks. */
   chart?: 'plain' | 'wash' | 'gradient' | 'line';
   /** The primary button. */

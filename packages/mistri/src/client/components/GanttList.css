@@ -4,6 +4,11 @@
     min-width: 0;
   }
 
+  /* On the page's own edge, as a calendar and a table are (features.css, --room-inset). */
+  .applist-room .gantt {
+    margin-inline: var(--room-inset);
+  }
+
   /* As tall as its rows: the room's pane is the one thing that scrolls (docs/design.md, Standing layout rules). Capped
      at 32rem it cut its last row in half over an empty pane and was a second scroll bar inside the first. */
   .gantt-chart {

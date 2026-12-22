@@ -40,7 +40,7 @@ export const RECIPE_MENU = {
   fields: { open: null, panel: 'sage', card: 'lumen', rail: 'lumen' },
   table: { open: null, tinted: 'brand', hairline: 'sage', card: 'lumen', quiet: 'lumen', banded: 'brand', rows: 'tiles' },
   status: { dot: null, pill: 'sage', 'pill-dot': 'lumen', quiet: 'lumen' },
-  board: { ruled: null, soft: 'sage', strip: 'lumen' },
+  board: { ruled: null, soft: 'sage', strip: 'lumen', plain: 'lumen' },
   chart: { plain: null, wash: 'sage', gradient: 'lumen', line: 'lumen' },
   buttons: { accent: null, raised: 'lumen', keyed: 'workshop' },
   links: { plain: null, underline: null, name: null },

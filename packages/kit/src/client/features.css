@@ -1138,7 +1138,7 @@ body.session-locked > :not(#session-lock) { display: none !important; }
 /* The list's own controls (its columns, its layout, how it is read) stand at the bar's far end, apart from what
    refines the rows. */
 .applist-actions { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; flex: none; }
-.applist-actions:empty { display: none; }
+.applist-actions:not(:has(button)) { display: none; }
 /* Rows or a board (LayoutSwitch.tsx): a segmented pair of marks, the phone's Records/Table switch drawn at every width. */
 .list-layout { display: inline-flex; }
 .list-layout-seg {

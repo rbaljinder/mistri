@@ -16,7 +16,7 @@ Dress an App in one of eleven built-in looks, adjust its accent and corners, or 
       rail: true,
 ```
 
-See it in the sample (`examples/apps/lintel/app.ts:176`): Lintel names a look of its own (Lumen with one recipe changed, `theme.ts`), offers three more in the reader's picker ([Blueprint](/docs/themes/#a-look-of-your-own), Hearth, `hearth.ts`, and [Tidelight](/docs/themes/#a-brand-in-one-block)), and folds its side menu to a rail. `ui: { theme: { preset: 'atelier' } }` picks another built-in look, `palette: 'cobalt'` one of the fourteen palettes every look offers; `theme: { accent: '#2258cf', radius: '8px' }` adjusts the accent and corners of the one it names.
+See it in the sample (`examples/apps/lintel/app.ts:176`): Lintel names a look of its own (Lumen in its own blue, `theme.ts`), offers three more in the reader's picker ([Blueprint](/docs/themes/#a-look-of-your-own), Hearth, `hearth.ts`, and [Tidelight](/docs/themes/#a-brand-in-one-block)), and folds its side menu to a rail. `ui: { theme: { preset: 'atelier' } }` picks another built-in look, `palette: 'cobalt'` one of the fourteen palettes every look offers; `theme: { accent: '#2258cf', radius: '8px' }` adjusts the accent and corners of the one it names.
 
 ![Lintel's leases in Lumen: a stone menu with the current room in a soft blue pill, the table on white, statuses as a dot and a word, the current tab underlined in blue.](../../../assets/looks/lumen.webp)
 
@@ -41,7 +41,7 @@ Lintel's leases in each look. Every component in every look is in the [component
 
 ![Lintel's leases in Lumen: a stone menu with the current room in a soft blue pill, the table on white, statuses as a dot and a word, the current tab underlined in blue.](../../../assets/looks/lumen.webp)
 
-<figcaption><strong>Lumen</strong> — a precision workspace set in Inter with lining tabular figures: white surface cards lifted on a cool slate ground, a navy primary, statuses as dotted tinted pills, stat cards with tinted marks and sparklines, framed data tables, gradient charts and boards headed by strip lanes; Cobalt unless a palette is named. Opt in with <code>preset: 'lumen'</code>.</figcaption>
+<figcaption><strong>Lumen</strong> — a calm workspace set in Inter with lining tabular figures: one white sheet beside a cool slate menu, a navy primary, lists, records and forms open under hairlines with only the figures and a board's cards boxed, statuses as a dot and a word, and line charts; Cobalt unless a palette is named. Opt in with <code>preset: 'lumen'</code>.</figcaption>
 </figure>
 <figure>
 
@@ -109,13 +109,13 @@ Each part's treatment in each look, as `mistri theme show <look>` prints it. A t
 | `bar` | `ruled` | `airy` | `ruled` | `dark` | `plain` | `dark` | `plain` | `soft` | `ruled` | `plain` | `airy` |
 | `tabs` | `rule` | `underline` | `inverted` | `rule` | `rule` | `lifted` | `rule` | `pill` | `rule` | `underline` | `underline` |
 | `windows` | `segmented` | `lifted` | `segmented` | `segmented` | `tint` | `segmented` | `lifted` | `lifted` | `segmented` | `tint` | `tint` |
-| `stat` | `divided` | `icon` | `framed` | `divided` | `plain` | `panel` | `plain` | `panel` | `divided` | `divided` | `divided` |
-| `section` | `open` | `card` | `open` | `panel` | `open` | `card` | `panel` | `panel` | `card` | `open` | `card` |
-| `fields` | `open` | `card` | `open` | `panel` | `rail` | `card` | `panel` | `card` | `card` | `card` | `card` |
-| `table` | `open` | `card` | `open` | `banded` | `open` | `card` | `open` | `card` | `card` | `hairline` | `hairline` |
-| `status` | `dot` | `pill-dot` | `dot` | `quiet` | `quiet` | `pill-dot` | `pill` | `pill` | `dot` | `quiet` | `pill` |
-| `board` | `ruled` | `strip` | `ruled` | `ruled` | `ruled` | `strip` | `ruled` | `soft` | `ruled` | `strip` | `strip` |
-| `chart` | `plain` | `gradient` | `plain` | `plain` | `line` | `gradient` | `line` | `wash` | `line` | `line` | `line` |
+| `stat` | `divided` | `divided` | `framed` | `divided` | `plain` | `panel` | `plain` | `panel` | `divided` | `divided` | `divided` |
+| `section` | `open` | `open` | `open` | `panel` | `open` | `card` | `panel` | `panel` | `card` | `open` | `card` |
+| `fields` | `open` | `rail` | `open` | `panel` | `rail` | `card` | `panel` | `card` | `card` | `card` | `card` |
+| `table` | `open` | `quiet` | `open` | `banded` | `open` | `card` | `open` | `card` | `card` | `hairline` | `hairline` |
+| `status` | `dot` | `quiet` | `dot` | `quiet` | `quiet` | `pill-dot` | `pill` | `pill` | `dot` | `quiet` | `pill` |
+| `board` | `ruled` | `plain` | `ruled` | `ruled` | `ruled` | `strip` | `ruled` | `soft` | `ruled` | `strip` | `strip` |
+| `chart` | `plain` | `line` | `plain` | `plain` | `line` | `gradient` | `line` | `wash` | `line` | `line` | `line` |
 | `buttons` | `keyed` | `raised` | `accent` | `accent` | `accent` | `accent` | `accent` | `accent` | `accent` | `accent` | `raised` |
 | `links` | `plain` | `plain` | `underline` | `plain` | `name` | `plain` | `name` | `plain` | `plain` | `plain` | `plain` |
 | `rules` | `hairline` | `hairline` | `ink` | `double` | `ink` | `hairline` | `hairline` | `hairline` | `hairline` | `hairline` | `hairline` |

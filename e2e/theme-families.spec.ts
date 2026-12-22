@@ -280,6 +280,7 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
           lookHeader: document.documentElement.dataset.lookHeader,
           controls: style(document.querySelector('.applist-host > .applist-controls'))?.backgroundColor,
           pageGround: style(document.body)?.backgroundColor,
+          sheet: style(document.querySelector('#content'))?.backgroundColor,
           boxedTones: [...document.querySelectorAll('.tone:not(.record-tag)')]
             .filter((el) => el.checkVisibility())
             .filter((el) => {
@@ -317,15 +318,13 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
         expect(shape.boxedNeutral).toEqual([]);
         expect(shape.boxedTones).toEqual([]);
       } else if (id === 'lumen') {
-        /* Lumen (`blocks: 'card'`, `status: 'pill-dot'`, docs/design.md):
-       the list is a bordered surface card with its heads over a hairline, and
-       meaningful statuses wear tinted dot-pills while neutral values stay plain. */
-        expect(shape.box!.border).toBe('1px');
-        expect(shape.box!.fill).not.toBe('rgba(0, 0, 0, 0)');
+        /* Lumen's (`table: 'quiet'`, `status: 'quiet'`, docs/design.md): the list lies open on its one sheet, its
+       heads over a hairline, and every status a dot and its word. */
+        expect(shape.box).toEqual({ border: '0px', shadow: 'none', fill: 'rgba(0, 0, 0, 0)' });
         expect(shape.rule).toBeGreaterThan(0.5);
         expect(shape.rule).toBeLessThan(1.5);
         expect(shape.boxedNeutral).toEqual([]);
-        expect(shape.boxedTones.length).toBe(shape.meaningfulTones);
+        expect(shape.boxedTones).toEqual([]);
       } else if (id === 'atelier') {
         /* Atelier's recorded exceptions (docs/design.md): a printed table, open on the paper, its head row over the
        one rule in the ink (`table: 'open'`; it was a hairline under capital heads on a band), and every status a
@@ -399,7 +398,8 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
         expect(['rgba(0, 0, 0, 0)', shape.pageGround]).toContain(shape.controls);
         const onBand = await readings(page, [['.crumbs h1.applist-title', 4.5]]);
         expect(onBand.filter((reading) => reading.ratio < reading.need)).toEqual([]);
-      } else expect(shape.crumbs).toBe(shape.pageGround);
+        // Lumen's page is one sheet laid on the window's ground, and the trail's ground is that sheet's.
+      } else expect(shape.crumbs).toBe(id === 'lumen' ? shape.sheet : shape.pageGround);
       expect(shape.clippedHeads).toEqual([]);
 
       /* A looked field's border is the look's own hairline, so focus is the ring
@@ -445,8 +445,8 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
       await expect(page.getByRole('dialog', { name: 'New lead' })).toHaveCount(0);
       await expect(create).toBeFocused();
 
-      /* A record's verbs stand at the far end of the crumb bar at a laptop's
-     width, so the name beneath has its line (PageHead.tsx). */
+      /* Under a trail that is the room's own bar, a record's verbs stand at its far end at a laptop's width, so the
+         name beneath has its line (PageHead.tsx). */
       await page.setViewportSize({ width: 1280, height: 924 });
       await page.goto(`${CRM}/@lead~127`);
       const head = page.locator('.page-head.has-record');
