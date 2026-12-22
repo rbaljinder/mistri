@@ -17,7 +17,7 @@ Curate the New form and record editing of a table, which fields in which groups,
 
 See it in the sample (`examples/apps/tick/app.ts:36`). The resource says `access: 'write'`; a form without a `form` key is drawn from the schema all the same.
 
-![Tick's New task: a drawer over the task list, the name and the due date, Cancel and Add.](../../../assets/guide/forms.webp)
+![Tick's New task: a drawer over the task list, the name and the due date.](../../../assets/guide/forms.webp)
 
 ## What you'll see
 

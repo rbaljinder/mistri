@@ -18,7 +18,7 @@ Dress an App in one of eleven built-in looks, adjust its accent and corners, or 
 
 See it in the sample (`examples/apps/lintel/app.ts:176`): Lintel names a look of its own (Lumen in its own blue, `theme.ts`), offers three more in the reader's picker ([Blueprint](/docs/themes/#a-look-of-your-own), Hearth, `hearth.ts`, and [Tidelight](/docs/themes/#a-brand-in-one-block)), and folds its side menu to a rail. `ui: { theme: { preset: 'atelier' } }` picks another built-in look, `palette: 'cobalt'` one of the fourteen palettes every look offers; `theme: { accent: '#2258cf', radius: '8px' }` adjusts the accent and corners of the one it names.
 
-![Lintel's leases in Lumen: a stone menu with the current room in a soft blue pill, the table on white, statuses as a dot and a word, the current tab underlined in blue.](../../../assets/looks/lumen.webp)
+![Lintel's leases in Lumen: a pale menu with the current room in a soft blue pill, the table on white, statuses as a dot and a word, the current tab underlined in blue.](../../../assets/looks/lumen.webp)
 
 ## What you'll see
 
@@ -39,13 +39,13 @@ Lintel's leases in each look. Every component in every look is in the [component
 </figure>
 <figure>
 
-![Lintel's leases in Lumen: a stone menu with the current room in a soft blue pill, the table on white, statuses as a dot and a word, the current tab underlined in blue.](../../../assets/looks/lumen.webp)
+![Lintel's leases in Lumen: a pale menu with the current room in a soft blue pill, the table on white, statuses as a dot and a word, the current tab underlined in blue.](../../../assets/looks/lumen.webp)
 
 <figcaption><strong>Lumen</strong> — a calm workspace set in Inter with lining tabular figures: one white sheet beside a cool slate menu, a navy primary, lists, records and forms open under hairlines with only the figures and a board's cards boxed, statuses as a dot and a word, and line charts; Cobalt unless a palette is named. Opt in with <code>preset: 'lumen'</code>.</figcaption>
 </figure>
 <figure>
 
-![Lintel's leases in Mono: black and white, the current tab and room inverted, monospace tabs and column heads, links underlined.](../../../assets/looks/mono.webp)
+![Lintel's leases in Mono: black and white, the current tab and room inverted, the menu and the column heads in monospace capitals, links underlined.](../../../assets/looks/mono.webp)
 
 <figcaption><strong>Mono</strong> — black and white: square corners, monospace labels, the current tab inverted. Opt in with <code>preset: 'mono'</code>.</figcaption>
 </figure>

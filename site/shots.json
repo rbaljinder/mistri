@@ -40,7 +40,7 @@
         "x": 0,
         "y": 0,
         "width": 1280,
-        "height": 700
+        "height": 760
       },
       "look": "lumen"
     },
@@ -189,10 +189,10 @@
       "as": "admin",
       "viewport": "desk",
       "clip": {
-        "x": 280,
-        "y": 455,
-        "width": 640,
-        "height": 420
+        "x": 255,
+        "y": 372,
+        "width": 655,
+        "height": 520
       },
       "look": "lumen"
     },
@@ -420,7 +420,7 @@
         "x": 240,
         "y": 0,
         "width": 800,
-        "height": 320
+        "height": 364
       },
       "look": "lumen"
     },
@@ -434,7 +434,7 @@
         "x": 0,
         "y": 0,
         "width": 1280,
-        "height": 700
+        "height": 760
       },
       "look": "lumen"
     },
@@ -517,10 +517,10 @@
       "viewport": "desk",
       "full": true,
       "clip": {
-        "x": 270,
-        "y": 170,
-        "width": 990,
-        "height": 1312
+        "x": 255,
+        "y": 147,
+        "width": 1002,
+        "height": 1216
       },
       "look": "lumen"
     },
@@ -532,10 +532,10 @@
       "viewport": "desk",
       "full": true,
       "clip": {
-        "x": 30,
-        "y": 217,
-        "width": 1220,
-        "height": 157
+        "x": 24,
+        "y": 168,
+        "width": 1232,
+        "height": 116
       }
     },
     {
@@ -547,9 +547,9 @@
       "full": true,
       "clip": {
         "x": 24,
-        "y": 163,
+        "y": 118,
         "width": 1232,
-        "height": 66
+        "height": 48
       }
     },
     {
@@ -560,10 +560,10 @@
       "viewport": "desk",
       "full": true,
       "clip": {
-        "x": 30,
-        "y": 386,
-        "width": 1220,
-        "height": 156
+        "x": 24,
+        "y": 305,
+        "width": 1232,
+        "height": 154
       }
     },
     {
@@ -574,10 +574,10 @@
       "viewport": "desk",
       "full": true,
       "clip": {
-        "x": 30,
-        "y": 554,
-        "width": 602,
-        "height": 318
+        "x": 24,
+        "y": 472,
+        "width": 612,
+        "height": 245
       }
     },
     {
@@ -588,10 +588,10 @@
       "viewport": "desk",
       "full": true,
       "clip": {
-        "x": 648,
-        "y": 554,
-        "width": 602,
-        "height": 318
+        "x": 644,
+        "y": 472,
+        "width": 612,
+        "height": 278
       }
     },
     {
@@ -602,10 +602,10 @@
       "viewport": "desk",
       "full": true,
       "clip": {
-        "x": 30,
-        "y": 884,
-        "width": 602,
-        "height": 212
+        "x": 24,
+        "y": 770,
+        "width": 612,
+        "height": 178
       }
     },
     {
@@ -616,10 +616,10 @@
       "viewport": "desk",
       "full": true,
       "clip": {
-        "x": 648,
-        "y": 884,
-        "width": 602,
-        "height": 212
+        "x": 644,
+        "y": 770,
+        "width": 612,
+        "height": 178
       }
     },
     {
@@ -630,10 +630,10 @@
       "viewport": "desk",
       "full": true,
       "clip": {
-        "x": 30,
-        "y": 1108,
-        "width": 602,
-        "height": 351
+        "x": 24,
+        "y": 968,
+        "width": 612,
+        "height": 180
       }
     },
     {
@@ -644,10 +644,10 @@
       "viewport": "desk",
       "full": true,
       "clip": {
-        "x": 648,
-        "y": 1108,
-        "width": 602,
-        "height": 351
+        "x": 644,
+        "y": 968,
+        "width": 612,
+        "height": 318
       }
     },
     {
@@ -658,10 +658,10 @@
       "viewport": "desk",
       "full": true,
       "clip": {
-        "x": 30,
-        "y": 2155,
-        "width": 1220,
-        "height": 391
+        "x": 24,
+        "y": 1972,
+        "width": 1232,
+        "height": 404
       }
     },
     {
@@ -674,9 +674,9 @@
       "full": true,
       "clip": {
         "x": 262,
-        "y": 371,
+        "y": 286,
         "width": 643,
-        "height": 190
+        "height": 182
       }
     },
     {
@@ -689,9 +689,9 @@
       "full": true,
       "clip": {
         "x": 262,
-        "y": 1227,
+        "y": 1096,
         "width": 313,
-        "height": 355
+        "height": 256
       }
     },
     {
@@ -704,9 +704,9 @@
       "full": true,
       "clip": {
         "x": 591,
-        "y": 1227,
+        "y": 1096,
         "width": 313,
-        "height": 355
+        "height": 326
       }
     },
     {
@@ -719,9 +719,9 @@
       "full": true,
       "clip": {
         "x": 262,
-        "y": 1594,
+        "y": 1432,
         "width": 313,
-        "height": 302
+        "height": 252
       }
     },
     {
@@ -734,9 +734,9 @@
       "full": true,
       "clip": {
         "x": 591,
-        "y": 1594,
+        "y": 1432,
         "width": 313,
-        "height": 302
+        "height": 252
       }
     },
     {
@@ -747,9 +747,9 @@
       "viewport": "desk",
       "clip": {
         "x": 24,
-        "y": 120,
+        "y": 156,
         "width": 1232,
-        "height": 400
+        "height": 402
       }
     },
     {
@@ -761,9 +761,9 @@
       "full": true,
       "clip": {
         "x": 24,
-        "y": 1565,
+        "y": 1594,
         "width": 700,
-        "height": 200
+        "height": 202
       }
     },
     {
@@ -786,10 +786,10 @@
       "look": "lumen",
       "viewport": "desk",
       "clip": {
-        "x": 30,
-        "y": 170,
-        "width": 1220,
-        "height": 470
+        "x": 24,
+        "y": 228,
+        "width": 1232,
+        "height": 372
       }
     },
     {
@@ -800,10 +800,10 @@
       "viewport": "desk",
       "as": "admin",
       "clip": {
-        "x": 500,
-        "y": 160,
-        "width": 750,
-        "height": 432
+        "x": 496,
+        "y": 188,
+        "width": 756,
+        "height": 424
       }
     },
     {
@@ -813,10 +813,10 @@
       "look": "lumen",
       "viewport": "desk",
       "clip": {
-        "x": 290,
-        "y": 80,
-        "width": 700,
-        "height": 340
+        "x": 296,
+        "y": 116,
+        "width": 688,
+        "height": 290
       }
     },
     {
@@ -839,10 +839,10 @@
       "look": "lumen",
       "viewport": "desk",
       "clip": {
-        "x": 260,
-        "y": 100,
+        "x": 258,
+        "y": 184,
         "width": 996,
-        "height": 205
+        "height": 160
       }
     },
     {
@@ -853,10 +853,10 @@
       "viewport": "desk",
       "as": "admin",
       "clip": {
-        "x": 260,
-        "y": 160,
-        "width": 470,
-        "height": 200
+        "x": 262,
+        "y": 236,
+        "width": 540,
+        "height": 190
       }
     },
     {
@@ -937,10 +937,10 @@
       "as": "manager",
       "viewport": "desk",
       "clip": {
-        "x": 240,
-        "y": 50,
-        "width": 1010,
-        "height": 550
+        "x": 255,
+        "y": 66,
+        "width": 1002,
+        "height": 506
       },
       "look": "lumen"
     },
@@ -951,10 +951,10 @@
       "as": "manager",
       "viewport": "desk",
       "clip": {
-        "x": 240,
-        "y": 50,
-        "width": 1010,
-        "height": 380
+        "x": 255,
+        "y": 66,
+        "width": 1002,
+        "height": 344
       },
       "look": "lumen"
     },
@@ -965,10 +965,10 @@
       "as": "manager",
       "viewport": "desk",
       "clip": {
-        "x": 240,
+        "x": 255,
         "y": 200,
-        "width": 1010,
-        "height": 190
+        "width": 1002,
+        "height": 184
       },
       "look": "lumen"
     },
@@ -1079,7 +1079,7 @@
     {
       "file": "recipes/buttons.webp",
       "app": "compass",
-      "route": "/opportunities/1",
+      "route": "/leads",
       "look": "lumen",
       "viewport": "desk",
       "recipes": "buttons"
