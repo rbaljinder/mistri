@@ -2102,6 +2102,24 @@
   /* ---------- Boards, plain ---------- */
   /* A lane is a faint tray with no edge: its state's mark, its name in the ink and its count, over its cards. The
      tray's edge is kept in no colour, for a card carried over it to light (TriageBoard.css). */
+  :root[data-look-board='plain'] {
+    --lane-ground: color-mix(in srgb, var(--raised) 60%, var(--surface));
+    --lane-card: var(--surface);
+    --lane-verb-line: var(--line);
+  }
+  /* By night a card is the lighter thing: its lane sinks under the page, and its button's edge has to be seen on it. */
+  @media (prefers-color-scheme: dark) {
+    :root[data-look-board='plain']:not([data-theme='light']) {
+      --lane-ground: color-mix(in srgb, black 30%, var(--surface));
+      --lane-card: var(--raised);
+      --lane-verb-line: var(--line-strong);
+    }
+  }
+  :root[data-look-board='plain'][data-theme='dark'] {
+    --lane-ground: color-mix(in srgb, black 30%, var(--surface));
+    --lane-card: var(--raised);
+    --lane-verb-line: var(--line-strong);
+  }
   :root[data-look-board='plain'] :is(.triage-lane, .board-lane) {
     --lane-ink: var(--ink);
   }
@@ -2109,7 +2127,7 @@
   :root[data-look-board='plain'] .triage-lane {
     border: 1px solid transparent;
     border-radius: var(--radius-lg);
-    background: color-mix(in srgb, var(--raised) 60%, var(--surface));
+    background: var(--lane-ground);
     padding: var(--space-3);
   }
   :root[data-look-board='plain'] .app-mode .board-list .triage-board > .triage-lane.is-over {
@@ -2159,7 +2177,7 @@
     --card-pad: var(--space-4);
     gap: var(--space-2);
     padding: var(--space-3h) var(--space-4) var(--space-4);
-    background: var(--surface);
+    background: var(--lane-card);
     border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius);
     box-shadow: var(--shadow-control);
@@ -2179,7 +2197,8 @@
     border-top: 0;
   }
   :root[data-look-board='plain'] .triage-card-foot > [data-slot='button']:not([data-variant]) {
-    border-color: var(--line);
+    border-color: var(--lane-verb-line);
+    background: none;
     box-shadow: none;
   }
   @media (hover: hover) {

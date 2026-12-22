@@ -816,7 +816,8 @@ first. *Colour is a meaning.* A status is a dot in its tone and its word in the 
 a word takes its tone only when it asks for something (a warning, a danger). A
 worklist's mark is its glyph in its tone, with no tile behind it. A board's lane is
 a faint tray with no edge, headed by its mark, its name and its count, and a card
-says its category as a dot and its word; no card has a bar. A chart is its lines on a
+says its category as a dot and its word; no card has a bar. By night the
+tray sinks under the page and the card is the lighter thing. A chart is its lines on a
 fine grid. *A record* reads down: its facts in columns of caption over value with no
 bar beside them, its workflow a line across the page, its figures, its lists; the
 side column is groups under a hairline, a caption at the left of each row and
