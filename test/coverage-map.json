@@ -142,6 +142,11 @@
       ]
     },
     {
+      "id": "record-comments",
+      "surface": ["dsl: app: comments"],
+      "tests": [{ "file": "test/tenant-record-comments-lockout.test.ts" }]
+    },
+    {
       "id": "choose",
       "surface": ["dsl: app: choose"],
       "tests": [
