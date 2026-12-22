@@ -67,6 +67,55 @@ for (const look of ['workshop', 'parlor'])
     expect(room).toBeGreaterThanOrEqual(10);
   });
 
+test("a dashboard's head is drawn one way, as the home and at its own address", async ({ page }) => {
+  await page.goto(COMPASS);
+  for (const look of ['lumen', 'mono', 'workshop']) {
+    const drawn: Record<string, unknown>[] = [];
+    for (const path of ['/', '/sales-dashboard']) {
+      await wearing(page, look, path);
+      await expect(page.locator('.dash-strip .home-card').first()).toBeVisible();
+      drawn.push(
+        await page.evaluate(() => {
+          const head = document.querySelector('.dash-head')!;
+          const style = getComputedStyle(head);
+          const top = (selector: string) => Math.round(document.querySelector(selector)!.getBoundingClientRect().top);
+          return {
+            rule: style.borderBottomWidth,
+            band: style.borderImageSource,
+            title: top('.applist-title'),
+            figures: top('.dash-strip'),
+          };
+        }),
+      );
+    }
+    expect(drawn[1], look).toEqual(drawn[0]);
+  }
+});
+
+test("a queue's status stands on its name's line", async ({ page }) => {
+  await page.goto(COMPASS);
+  for (const look of LOOKS) {
+    await wearing(page, look, '/');
+    await expect(page.locator('.dash-strip .home-card').first()).toBeVisible();
+    const off = await page.evaluate(() => {
+      const host = document.createElement('div');
+      host.innerHTML =
+        '<div class="queue-content"><div class="queue-head"><span class="queue-title">Leak under the sink</span><span class="queue-badge"><span class="tone tone-info tone-marked"><svg viewBox="0 0 1 1" width="14" height="14"></svg>New</span></span></div></div>';
+      document.querySelector('.content')!.append(host);
+      const middle = (node: Node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const box = range.getBoundingClientRect();
+        return (box.top + box.bottom) / 2;
+      };
+      const apart = middle(host.querySelector('.tone')!.lastChild!) - middle(host.querySelector('.queue-title')!);
+      host.remove();
+      return apart;
+    });
+    expect(Math.abs(off), look).toBeLessThanOrEqual(0.75);
+  }
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

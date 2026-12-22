@@ -67,6 +67,10 @@
    13/12px in one place and 14/13px in the next. */
 .queue-head .queue-title { font-size: var(--text-md); line-height: 1.4; }
 .queue-head .queue-badge { color: var(--ink-muted); font-size: var(--text-base); line-height: 1.4; }
+/* A status is centred on the name's first line. On its baseline it hung from its mark's foot and not its word's, which put
+   the word up to two pixels over the name or under it, by the look. As tall as that line, whatever stands in it: a
+   look's pill is taller, and would have carried the row with it. */
+.queue-head .queue-badge:has(> .tone) { display: inline-flex; align-items: center; align-self: start; height: calc(var(--text-md) * 1.4); }
 .queue-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4h); margin-top: var(--space-1h); min-width: 0; color: var(--ink-muted); font-size: var(--text-base); line-height: 1.45; }
 .queue-line > .queue-detail, .queue-line > .queue-meta { margin: 0; line-height: inherit; }
 .queue-line > .queue-facts { display: contents; }
