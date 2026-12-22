@@ -1,10 +1,10 @@
 /**
  * The palettes every built-in look offers: one registry, so Cobalt is the same
- * blue in Workshop, Lumen, Mono, Sage, Ledger, Atelier, Graphite and Bloom, and a reader who picks it keeps it
+ * blue in all eleven of them, and a reader who picks it keeps it
  * when they pick another look. A palette is a color identity only — its hue at
  * the depths a look draws it, light and dark, and the chart series that starts
  * from it. Everything else stays the look's: its grounds and neutrals
- * (Workshop's paper, Lumen's stone, Mono's grays, Sage's cream, Ledger's green-tinted paper and cover), its type,
+ * (Workshop's paper, Lumen's stone, Mono's grays, Ledger's green-tinted paper and cover), its type,
  * shape and recipes, and which roles it lets the hue reach (`paletteColors`).
  * Workshop keeps one restrained accent under any palette: the hue reaches the
  * few marks a reader takes for the brand color — the primary verb, links and
@@ -20,7 +20,7 @@ import { chartPairFailure, linear, oklab } from './chartSeparation.js';
 
 /** One mode of a palette: the hue at each depth a look draws it. */
 interface PaletteMode {
-  /** The hue as text and as a fill under the page's words: a link, a current tab's word, a button (Lumen, Mono, Sage). */
+  /** The hue as text and as a fill under the page's words: a link, a current tab's word, a button (Lumen, Mono). */
   accent: string;
   /** A link a step brighter than the accent, by night; omitted, the accent. */
   link?: string;
@@ -390,11 +390,10 @@ function ledSeries(series: readonly string[], lead: string): string[] {
  *   the menu's ink block, the ring, a checked box and the first chart series; fills, rules and selection stay the
  *   ink, on paper, with no tint.
  * - Lumen: the accent and its pale tint, links, the ring, the menu's mark and the first chart series.
- * - Mono and Sage: the same, on their own neutral tint for what is chosen (Mono's gray, Sage's warm cream).
+ * - Mono: the same, on its own neutral tint for what is chosen, a gray.
  * - Atelier: Mono's reach, on paper: links, the current tab, the ring, the first series, and the hue's wash under what
  *   is chosen; its primary stays the ink.
  * - Graphite: Lumen's reach, and the dark menu's marker in the hue's night depth by day as by night.
- * - Bloom: Lumen's reach and the primary verb's fill.
  * - Ledger: Lumen's reach and the primary verb's fill, and the hue's ink and the rules (the double rule under a table's heads and a dashboard's figures) in it;
  *   the paper and the cover stay the book's own green, with the gilt mark for the current entry.
  */

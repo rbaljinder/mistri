@@ -69,7 +69,7 @@
 
 .landing-heading {
   margin: 0 0 var(--space-3h);
-  font: 600 var(--text-xs) var(--sans); text-transform: uppercase; letter-spacing: 0.07em;
+  font: 600 var(--label-size) var(--sans); text-transform: var(--label-case); letter-spacing: var(--label-track);
   color: var(--ink-muted);
 }
 .landing-top {
@@ -129,7 +129,7 @@
 .shape-line { display: grid; grid-template-columns: 9.5rem 1fr; gap: var(--space-4h); align-items: baseline; }
 @media (max-width: 640px) { .shape-line { grid-template-columns: 1fr; gap: var(--space-1); } }
 .shape-label {
-  font: var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.06em;
+  font: var(--label-size) var(--label-face, var(--mono)); text-transform: var(--label-case); letter-spacing: var(--label-track);
   color: var(--ink-subtle); text-align: right;
 }
 @media (max-width: 640px) { .shape-label { text-align: left; } }
@@ -207,7 +207,7 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
 }
 .insert-group { border: 0; margin: 0; padding: 0; min-width: 0; }
 .insert-group + .insert-group { margin-top: var(--space-4); }
-.insert-group legend { width: 100%; margin: 0 0 var(--space-3); padding: 0 0 var(--space-2); border-bottom: 1px solid var(--line); font: 600 var(--text-xs) var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-muted); }
+.insert-group legend { width: 100%; margin: 0 0 var(--space-3); padding: 0 0 var(--space-2); border-bottom: 1px solid var(--line); font: 600 var(--label-size) var(--sans); letter-spacing: var(--label-track); text-transform: var(--label-case); color: var(--ink-muted); }
 .insert-group-fields { display: grid; gap: var(--space-3); }
 .insert-field { display: grid; grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr); gap: var(--space-3h); align-items: baseline; }
 .insert-field > :is(.insert-input, .picker,[data-slot='dropdown'],[data-slot='select-trigger']) { min-width: 0; box-sizing: border-box; }

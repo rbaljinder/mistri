@@ -46,9 +46,9 @@
   }
   .tour-step {
     margin: 0 0 var(--space-2h);
-    font-size: var(--text-xs);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-size: var(--label-size);
+    letter-spacing: var(--label-track);
+    text-transform: var(--label-case);
     color: var(--ink-muted);
   }
   .tour-title {

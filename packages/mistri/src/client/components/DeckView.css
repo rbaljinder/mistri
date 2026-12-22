@@ -226,10 +226,10 @@
     padding: var(--space-1) var(--space-2h);
     border-radius: var(--pill-radius, 999px);
     background: var(--accent-soft);
-    font-size: var(--text-2xs);
+    font-size: var(--label-size);
     font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    letter-spacing: var(--label-track);
+    text-transform: var(--label-case);
     color: var(--accent-ink);
     line-height: 1.2;
   }
@@ -262,10 +262,10 @@
   }
 
   .deck-kpi-label {
-    font-size: var(--text-2xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    letter-spacing: var(--label-track);
+    text-transform: var(--label-case);
     color: var(--ink-muted);
   }
 

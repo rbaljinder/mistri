@@ -205,7 +205,7 @@ button.ghost.fav-star[aria-pressed="true"] { color: var(--status-warning); borde
 .peek-foot {
   margin-top: var(--space-2h); padding-top: var(--space-2);
   border-top: 1px solid var(--line);
-  font: var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.06em;
+  font: var(--label-size) var(--label-face, var(--mono)); text-transform: var(--label-case); letter-spacing: var(--label-track);
   color: var(--ink-subtle);
 }
 
@@ -319,8 +319,8 @@ body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2
    reference chip that never gets strangled into a vertical oval. */
 .peekpanel-fields .field { display: flex; flex-direction: column; gap: var(--space-1h); min-width: 0; }
 .peekpanel-fields dt {
-  margin: 0; font: var(--text-xs) var(--mono); color: var(--ink-subtle);
-  text-transform: uppercase; letter-spacing: 0.04em;
+  margin: 0; font: var(--label-size) var(--label-face, var(--mono)); color: var(--ink-subtle);
+  text-transform: var(--label-case); letter-spacing: var(--label-track);
 }
 .peekpanel-fields dd { margin: 0; min-width: 0; font-size: var(--text-base); overflow-wrap: anywhere; }
 .peekpanel-fields .ref-jump { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

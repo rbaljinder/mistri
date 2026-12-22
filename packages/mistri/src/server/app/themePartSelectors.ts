@@ -61,7 +61,7 @@ export const PART_SELECTORS: Record<ThemePart, string> = {
   dialog: app("[data-slot='dialog-content'][data-kind='modal']"),
   chart: app('.chart-host'),
   // The small line over a heading: a form page's, the App's name, in sentence case unless a theme sets it otherwise, and
-  // a custom page's `Eyebrow`, in capitals unless a theme does.
+  // a custom page's `Eyebrow`, set as the theme sets its labels unless this part says otherwise.
   kicker: app('.form-page .eyebrow', '.nx-eyebrow'),
 };
 

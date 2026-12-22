@@ -91,7 +91,7 @@
     display: flex;
     flex-direction: column;
     background: var(--surface);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card);
     /* A card's lift is the look's where one is worn (its `elevation`), the control's own shade otherwise. */
     box-shadow: var(--nx-card-lift, var(--shadow-control));

@@ -29,8 +29,7 @@ const BARLOW_CONDENSED = `"Barlow Semi Condensed", "Barlow Semi Condensed Fallba
 const PLEX_MONO = `'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, Menlo, monospace`;
 /** A data column's figures in every built-in look (`fonts.figures`, drawn as `--figures`, themeFamilies.css): Plex Mono, with
     the fallback cut to its measure while it arrives. A theme that names a data face and no figures face draws its figures
-    in that face, so each built-in that names a data face says this one, and its figures stay as they were. Bloom is
-    the exception, on purpose: it leaves this out, and its figures are its sans (its spec says why). */
+    in that face, so each built-in that names a data face says this one, and its figures stay as they were. */
 const FIGURES = `'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, Menlo, monospace`;
 /** Atelier's and Gallery's editorial titles: Newsreader, shipped as a sheet of its own (newsreaderFace.css) and
     fetched only by a page set in it, with Georgia / Liberation Serif cut to its measure while it arrives so headings
@@ -59,7 +58,7 @@ type VariantLook = Pick<HouseLook, 'id' | 'label' | 'colors' | 'defaultPalette'>
 
 /** The variant as a look of its own: where it says nothing the flagship's shape, type, pace and recipes stand, merged
     as themeBuild.ts merges a theme over its base (a corner, a face and a role's properties one by one; a family the
-    variant says over the flagship's parts, a part it says over its own family). `extends` could not say Mono or Sage
+    variant says over the flagship's parts, a part it says over its own family). `extends` could not say Mono
     this way: a theme cannot say a base's type role or rule width back to the platform's, so each would wear its
     flagship's title, heading and section sizes. Ledger says every role it differs in, and so can. */
 function variantOf(base: HouseLook, { over: _over, ...own }: VariantLook): HouseLook {
@@ -117,7 +116,8 @@ function withPalettes({ tinted, ...look }: HouseLook): ThemeSpec {
   } as ThemeSpec;
 }
 
-/** The built-in looks: Workshop, the default an App wears, then Lumen, Mono, Sage, Ledger, Atelier, Graphite and Bloom.
+/** The built-in looks: Workshop, the default an App wears, then Lumen, Mono, Ledger, Atelier, Graphite,
+    Gallery, Parlor, Signal, Porcelain and Storefront.
     Each is written as an App would write its own (`defineTheme`,
     packages/engine/schema/theme.d.ts): colours by purpose, a shape, a type and a pick from the
     recipe menu (themeBuild.ts), and built by the same `buildTheme` an App's
@@ -125,7 +125,7 @@ function withPalettes({ tinted, ...look }: HouseLook): ThemeSpec {
     could not say would extend the menu, never be special-cased. An App's
     theme `extends` one of them, or none (docs/theming.md shows a few that
     extend none). Every look draws its content on a white or near-white
-    ground (Sage's white panels on cream are the warm page) and keeps its
+    ground (Parlor's white panels on warm stone are the warm page) and keeps its
     colour for the bar, the accent and the current item; captions take an ink
     darker than the hairlines and still quieter than the text. `lineControl`
     is a form control's edge, at 3:1 on surface, ground and raised (WCAG
@@ -134,7 +134,7 @@ function withPalettes({ tinted, ...look }: HouseLook): ThemeSpec {
 
     The title weight (`type.roles.title.weight`) is never past 700: a heavier
     ask resolved a book face to its Black cut, a masthead where a title was
-    meant, and broke the record's head. Mono titles at 700; Lumen's and Sage's
+    meant, and broke the record's head. Mono titles at 700; Lumen's
     softer titles at 600; Workshop's condensed bold at 700.
 
     Each wears every palette in lookPalettes.ts; its own colors are its

@@ -364,7 +364,7 @@
     flex-direction: column;
     width: 100%;
     padding: 0;
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card);
     background: var(--surface);
     box-shadow: var(--shadow-control);
@@ -795,10 +795,10 @@
   }
 
   .nx-calendar-col-dow {
-    font-size: var(--text-xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: var(--track-caps);
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink-muted);
   }
 
@@ -968,7 +968,7 @@
        (a card, a phone), which the viewport does not say. */
     container-type: inline-size;
     grid-template-columns: minmax(0, clamp(7rem, 42%, 19rem)) minmax(0, 1fr);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card);
     background: var(--surface);
     box-shadow: var(--shadow-control);
@@ -1159,10 +1159,10 @@
       background: color-mix(in srgb, color-mix(in srgb, var(--status-warning) 12%, var(--surface)) 58%, transparent);
       border-inline: 1px dashed color-mix(in srgb, var(--status-warning) 28%, transparent);
       color: var(--status-warning);
-      font-size: var(--text-2xs);
+      font-size: var(--label-size);
       font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
+      letter-spacing: var(--label-track);
+      text-transform: var(--label-case);
       white-space: nowrap;
       pointer-events: none;
       z-index: 1;
@@ -1290,7 +1290,7 @@
   .nx-waterfall-wrap {
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card);
     background: var(--surface);
     box-shadow: var(--shadow-control);

@@ -207,7 +207,7 @@ button:where(:not([data-slot], [class^='nx-'], [class*=' nx-']), [data-own]):foc
 @media (hover: hover) { #table-list button:hover { background: var(--raised); } }
 #table-list button[aria-current="true"] { background: var(--accent-soft); color: var(--accent-ink); }
 #table-list .rows { color: var(--nav-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-#table-list .view-tag { color: var(--status-info); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; }
+#table-list .view-tag { color: var(--status-info); font-size: var(--label-size); text-transform: var(--label-case); letter-spacing: var(--label-track); }
 /* App nav (--app): group headings between runs of entries, entries the
    connection cannot honour, and the row that flips to the full table list. */
 /* Its line is the capitals' own height (line-height 1, set after the `font` shorthand resets it): a face's
@@ -689,8 +689,8 @@ th:where(:not([data-slot], .nx-table *, .nx-csv-table *, .integrations-form-tabl
      stacked, and the one that should win by being the header did not. */
   z-index: 2;
   background: var(--surface); color: var(--ink-muted);
-  font-weight: 600; font-size: var(--text-xs);
-  text-transform: uppercase; letter-spacing: 0.05em;
+  font-weight: 600; font-size: var(--label-size);
+  text-transform: var(--label-case); letter-spacing: var(--label-track);
   border-bottom: 1px solid var(--line-strong);
   padding: 0;
 }
@@ -1053,7 +1053,7 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
 }
 .panel > h3, .panel > .record-heading, .panel > .related-title {
   margin: 0; padding: var(--space-3h) var(--space-4h);
-  font: 600 var(--text-xs) var(--sans); text-transform: uppercase; letter-spacing: 0.09em;
+  font: 600 var(--label-size) var(--sans); text-transform: var(--label-case); letter-spacing: var(--label-track);
   color: var(--ink-muted);
   background: var(--surface);
   border-bottom: 1px solid var(--line);
@@ -1079,7 +1079,7 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
   width: 100%; display: flex; align-items: baseline; gap: var(--space-3);
   background: none; border: none; border-radius: 0;
   padding: var(--space-1) var(--space-4h) var(--space-3);
-  font: 600 var(--text-xs) var(--sans); text-transform: uppercase; letter-spacing: 0.09em;
+  font: 600 var(--label-size) var(--sans); text-transform: var(--label-case); letter-spacing: var(--label-track);
   color: var(--ink-muted); cursor: pointer; text-align: left;
 }
 
@@ -1164,12 +1164,12 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
 .field dd.null { color: var(--ink-subtle); font-style: italic; }
 .field .type { color: var(--ink-subtle); font-size: var(--text-xs); margin-left: var(--space-3); }
 .field .pk {
-  color: var(--status-info); font-size: var(--text-xs); margin-left: var(--space-2);
-  text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--status-info); font-size: var(--label-size); margin-left: var(--space-2);
+  text-transform: var(--label-case); letter-spacing: var(--label-track);
 }
 .field .req {
-  color: var(--ink-subtle); font-size: var(--text-xs); margin-left: var(--space-2);
-  text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--ink-subtle); font-size: var(--label-size); margin-left: var(--space-2);
+  text-transform: var(--label-case); letter-spacing: var(--label-track);
 }
 
 /* Values render as what they are, matching the grid. Two views of the same

@@ -666,7 +666,7 @@
   @scope (:is([data-look-stat="framed"], [data-look-stat="panel"], [data-look-stat="bento"], [data-look-stat="icon"])) to ([data-custom-theme], [data-look-stat]) {
     .nx-kpi-strip {
       background: var(--surface);
-      border: 1px solid var(--line);
+      border: var(--panel-border-width, 1px) solid var(--line);
       border-block-end: 0;
       border-radius: var(--radius-lg, var(--radius));
       box-shadow: var(--nx-card-lift, var(--m-lift-card, none));
@@ -1307,10 +1307,10 @@
   .nx-eyebrow {
     margin: 0;
     font-family: var(--sans);
-    font-size: var(--text-2xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    letter-spacing: var(--label-track);
+    text-transform: var(--label-case);
     color: var(--accent-ink);
   }
 
@@ -1356,7 +1356,7 @@
     display: flex;
     flex-direction: column;
     background: var(--surface);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg, var(--radius));
     overflow: hidden;
     color: var(--ink);

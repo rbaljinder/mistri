@@ -140,7 +140,7 @@ export const RECIPE_WORDS = {
   },
   lanes: {
     tint: 'A board lane’s value in its head is on its tone’s tint.',
-    tag: 'A board lane’s value is a solid tag in its tone, in white capitals.',
+    tag: 'A board lane’s value is a solid tag in its tone, in white.',
     plain: 'A board lane’s value is its name in plain ink.',
   },
   header: {

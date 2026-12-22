@@ -57,7 +57,7 @@
   white-space: nowrap;
 }
 .page-section.dash-note .dashboard-note.is-callout {
-  border: 1px solid var(--line);
+  border: var(--panel-border-width, 1px) solid var(--line);
   border-inline-start: 3px solid var(--accent);
   border-radius: var(--radius);
   background: var(--surface);
@@ -90,7 +90,7 @@
 
 /* KPI strip framing & chart/section card rhythm (looks in @layer look may still restyle). */
 .dash-body > .page-section:not(.dash-strip, .dash-cards-section, .dash-banner, .dash-custom) {
-  border: 1px solid var(--line);
+  border: var(--panel-border-width, 1px) solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
   padding: var(--space-4h) var(--space-5);
@@ -107,7 +107,7 @@
 }
 .dash-strip .home-card {
   padding: var(--space-5) var(--space-5h);
-  border: 1px solid var(--line);
+  border: var(--panel-border-width, 1px) solid var(--line);
   border-radius: var(--radius-lg, var(--radius));
   background: var(--surface);
   box-shadow: var(--shadow-control);

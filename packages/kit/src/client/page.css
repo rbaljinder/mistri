@@ -370,9 +370,9 @@
     align-items: center;
     gap: var(--space-2h);
     margin: 0 0 var(--space-3h);
-    font: 600 var(--text-xs) var(--mono);
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
+    font: 600 var(--label-size) var(--label-face, var(--mono));
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink);
   }
   /* An embedded view's heading opens its room: the heading's own ink, the underline on hover saying it goes somewhere. */
@@ -534,9 +534,9 @@
    round. The record view's labels have always been dimmed text at regular
    weight and they read fine. */
   .page-field > dt {
-    font: var(--text-xs) var(--mono);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font: var(--label-size) var(--label-face, var(--mono));
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -722,9 +722,9 @@
    heading, because then it is the room. */
   .page-head.has-record .page-title,
   .page-head.has-record .page-title-pick [data-slot='select-value'] {
-    font: 500 var(--text-xs) var(--mono);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font: 500 var(--label-size) var(--label-face, var(--mono));
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink-muted);
   }
   .page-head.has-record .page-head-top {
@@ -1149,9 +1149,9 @@
     padding: var(--space-2h) var(--space-4) var(--space-2h);
     /* 24px at the least (WCAG 2.5.8): a look's small caps left a phone's tab at 21. */
     min-height: 24px;
-    font: 600 var(--text-2xs) var(--mono);
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
+    font: 600 var(--label-size) var(--label-face, var(--mono));
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink-subtle);
   }
   @media (hover: hover) {
@@ -1711,7 +1711,7 @@
     width: 100%;
     min-width: 0;
     overflow: hidden;
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius);
     background: var(--surface);
   }
@@ -2395,7 +2395,7 @@
     align-items: stretch;
     gap: var(--space-5);
     padding: var(--field-gap);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius);
     background: var(--surface);
   }
@@ -2742,8 +2742,7 @@
 }
 
 @layer components {
-  .app-mode .page-main > .workflow-status,
-  .app-mode .page-main .page-section > .workflow-status {
+  .app-mode :is(.page-main, .page-main .page-section) > .workflow-status {
     background: var(--surface); border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg); padding: var(--space-4);
   }

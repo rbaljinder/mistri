@@ -137,6 +137,17 @@
 :root[data-theme-style] {
   --chart-secondary: var(--chart-2);
   --chart-tertiary: var(--chart-3);
+  /* Every small label an App draws, set as the theme's `label` role sets a column's head: in sentence case unless the
+     role says capitals, and then a size up, because 11px carries capitals and not words. */
+  --label-face: var(--type-label-font, var(--sans));
+  --label-size: var(--type-label-size, var(--text-sm));
+  --label-case: none;
+  --label-track: var(--type-label-tracking, 0em);
+}
+:root:is([data-type-label~='upper'], [data-type-label~='small-caps']) {
+  --label-size: var(--type-label-size, var(--text-xs));
+  --label-case: uppercase;
+  --label-track: var(--type-label-tracking, var(--track-caps));
 }
 :root[data-theme-style] :is(.brand-name, .applist-title, .root-current) { font-family: var(--heading-font); overflow-wrap: anywhere; }
 :root[data-theme-style] .app-mode .topbar .tn-group.active > .tn-group-button::after { display: none; }
@@ -159,7 +170,7 @@
 :root[data-theme-style] .page-section-title { font-family: var(--heading-font, var(--sans)); }
 /* Over a record's name, its kind is a label, not a second heading: at 14px
    in bold capitals "ISSUE" weighed as much as the sections under it. */
-:root[data-theme-style] .page-head.has-record :is(.page-title, .page-title-pick [data-slot='select-value']) { font: 600 var(--text-xs) var(--sans); text-transform: uppercase; letter-spacing: var(--track-caps); color: var(--ink-muted); }
+:root[data-theme-style] .page-head.has-record :is(.page-title, .page-title-pick [data-slot='select-value']) { font: 600 var(--label-size) var(--sans); text-transform: var(--label-case); letter-spacing: var(--label-track); color: var(--ink-muted); }
 
 /* A section's note ("Nothing to count yet.") starts on the section's own
    edge, under its heading, at a size a sentence can be read in: the
@@ -867,16 +878,10 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   /* Small capitals on a stat's label and a column's heads: tracked capitals at label size, which reads as small
      capitals in any face, shipped or not. Asked of the face itself (`all-small-caps`), a face with none drew some
      letters as shrunk capitals and left others as they were, a label at two heights. */
-  :root[data-type-label~='small-caps'] .home-card-label {
-    font-size: var(--text-xs);
-    font-weight: 600;
+  :root[data-type-label~='small-caps'] :is(.home-card-label, thead th:where(:not([data-slot], .nx-table *, .nx-csv-table *))) {
+    font: 600 var(--text-xs) var(--label-face);
     text-transform: uppercase;
-    letter-spacing: var(--type-label-tracking, var(--track-caps));
-  }
-  :root[data-type-label~='small-caps'] thead th:where(:not([data-slot], .nx-table *, .nx-csv-table *)) {
-    font: 600 var(--text-xs) var(--type-label-font, var(--sans));
-    text-transform: uppercase;
-    letter-spacing: var(--type-label-tracking, var(--track-caps));
+    letter-spacing: var(--label-track);
   }
   /* Small capitals reach a figure's label and a column's heads, never a tab, so their tracking stays with them: a
      tab in sentence case set at a capital's spacing read as letters drifting apart. */
@@ -1248,34 +1253,6 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     text-transform: none;
     letter-spacing: 0;
   }
-  @media (prefers-color-scheme: dark) {
-    :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge']:not([data-theme='light']) .dash-strip .home-cards {
-      border: 0;
-      border-radius: 0;
-      background: transparent;
-    }
-    :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge']:not([data-theme='light']) .dash-strip .home-card:first-child {
-      padding-inline-start: var(--field-gap);
-    }
-    :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge']:not([data-theme='light']) .dash-strip .home-card-label {
-      font-size: var(--type-label-size, var(--text-xs));
-      text-transform: uppercase;
-      letter-spacing: var(--type-label-tracking, var(--track-caps));
-    }
-  }
-  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'][data-theme='dark'] .dash-strip .home-cards {
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-  }
-  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'][data-theme='dark'] .dash-strip .home-card:first-child {
-    padding-inline-start: var(--field-gap);
-  }
-  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'][data-theme='dark'] .dash-strip .home-card-label {
-    font-size: var(--type-label-size, var(--text-xs));
-    text-transform: uppercase;
-    letter-spacing: var(--type-label-tracking, var(--track-caps));
-  }
   /* Underlined tabs on edge-pane looks (Porcelain) stay calm sentence-case words while table/record labels keep tracked capitals. */
   :root[data-look-tabs='underline'][data-look-pane='edge'] :is(.tab, :where(body.app-mode) .page-tab) {
     font-size: var(--text-md);
@@ -1469,14 +1446,15 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     :root:is([data-look-header='band'], [data-look-header='hero']) .app-mode .content > :is(.applist-host, .landing-host) > .applist-head:not(.in-crumbs) {
       border-image: linear-gradient(to top, var(--head-band-edge) 1px, var(--head-band) 1px) fill 0 / 0 / 0 100vmax;
     }
-    /* The band keeps room under its last line, as a record's does: a dashboard's sentence stood on the band's own
-       hairline. A room that states no title has no band to pad. */
+    /* The band keeps a record's room under its last line, in every shell (structure.css reads it): a list's title and
+       verb stood low, 24px over them and 10px under. A room that states no title has no band to pad. */
     :root:is([data-look-header='band'], [data-look-header='hero'])
       .app-mode
       .content:not(.app-content-no-title, .app-content-no-title *)
       > :is(.applist-host, .landing-host)
       > .applist-head:not(.in-crumbs) {
-      padding-bottom: var(--space-4h);
+      --head-foot: var(--field-gap);
+      padding-bottom: var(--head-foot);
     }
     /* `hero` is the band with the record's avatar large beside its name, the head's words a column to its right; on a
      phone it stands over the eyebrow. The room is kept from the first paint wherever the resource says its records
@@ -1743,7 +1721,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     /* Card tables already supply one frame and gutter around the whole list. */
     :root:not([data-look-table='card']) .app-mode .applist-room .record-summaries > .record-summary.is-navigable {
       padding: var(--space-4);
-      border: 1px solid var(--line);
+      border: var(--panel-border-width, 1px) solid var(--line);
       border-radius: var(--radius-lg);
       background: var(--surface);
       box-shadow: var(--shadow-control);

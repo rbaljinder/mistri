@@ -20,7 +20,8 @@ type Families = {
 
 export const RECIPE_FAMILIES = {
   /* How a block is held. Each row is a built-in look's own pairing: `open` is Workshop's, `ruled` Atelier's and
-     Ledger's (their figures apart), `card` Graphite's (its steps apart), `panel` Sage's and `tile` Bloom's. */
+     Ledger's (their figures apart), `card` Graphite's (its steps apart), `panel` Gallery's (its figures apart). No
+     built-in wears `tile`. */
   blocks: {
     open: { section: 'open', fields: 'open', stat: 'divided', table: 'open', steps: 'strip' },
     ruled: { section: 'open', fields: 'rail', stat: 'ruled', table: 'hairline', steps: 'strip' },
@@ -28,8 +29,8 @@ export const RECIPE_FAMILIES = {
     panel: { section: 'panel', fields: 'panel', stat: 'panel', table: 'hairline', steps: 'flat' },
     tile: { section: 'panel', fields: 'panel', stat: 'bento', table: 'rows', steps: 'tinted' },
   },
-  /* How the current one is shown. `inverted` is Mono's pairing, `tint` Sage's (its menu apart), `pill` Bloom's and
-     Lumen's (a menu apart, a record's tabs apart). An underlined menu entry is the top bar's; beside the page the
+  /* How the current one is shown. `inverted` is Mono's pairing, `pill` Parlor's; no built-in wears
+     `tint` whole. An underlined menu entry is the top bar's; beside the page the
      menu keeps its tint, so `underline` leaves no menu unmarked. */
   current: {
     tint: { nav: 'tint', tabs: 'tint', windows: 'tint' },

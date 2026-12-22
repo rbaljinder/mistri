@@ -15,7 +15,7 @@
  *   node scripts/docs-shots.mjs --list          print the manifest, run nothing
  *   node scripts/docs-shots.mjs --out <dir>     write there instead of site/src/assets (to compare before replacing)
  *   node scripts/docs-shots.mjs --whole --out <dir>  each picture uncropped, its clip ignored (to choose a clip)
- *   node scripts/docs-shots.mjs --look bloom --out <dir>  every App picture in one look (to try it before changing the manifest)
+ *   node scripts/docs-shots.mjs --look parlor --out <dir>  every App picture in one look (to try it before changing the manifest)
  *
  * An entry is { file, app, route, viewport: "desk" | "phone", width?, full?: true, scheme?: "light" | "dark",
  * look?, compare?, as?, clip?: { x, y, width, height } } with the clip in CSS pixels, so a

@@ -107,6 +107,8 @@
   /* A popup stops at 12px: a theme's control may be 16px, and a menu that round loses its first row's corner. */
   --radius-pop: min(var(--radius), 12px);
   --radius-panel: var(--radius-lg);
+  /* On the root (tokens.css) it read the root's own 4px, so a look or a theme with no `panel` corner had round cards. */
+  --radius-card: var(--radius-lg);
   --radius-dialog: var(--radius-lg);
 }
 :root[data-visual-theme] .topbar { min-height: 50px; padding-block: var(--space-2); gap: var(--space-6); }

@@ -579,7 +579,7 @@ function cssFindings(
     if (!/^\s*none\b/.test(match[1]) && !sanctionedShadow(match[1]))
       warn(
         lineAt(match.index),
-        "a shadow: the looks draw depth with a hairline, and only Sage uses shadows; use var(--line), or the looks' own var(--shadow-panel), var(--shadow-pop) or var(--shadow-modal)",
+        "a shadow: most looks draw depth with a hairline, and the ones that lift a card say how far; use var(--line), or the looks' own var(--shadow-panel), var(--shadow-pop) or var(--shadow-modal)",
       );
   }
   /* A class that is not the component's own name-space would collide with the

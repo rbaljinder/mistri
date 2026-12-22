@@ -1330,10 +1330,10 @@
   }
   html:root[data-look-board='strip'] .board-card-line > .tone:not(.tone-neutral) {
     padding: 0 var(--space-3);
-    font-size: var(--text-xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    letter-spacing: var(--track-caps);
-    text-transform: uppercase;
+    letter-spacing: var(--label-track);
+    text-transform: var(--label-case);
     line-height: 1.7;
   }
   html:root[data-look-board='strip'] .board-card-line > .tone:not(.tone-neutral)::before {
@@ -1442,7 +1442,7 @@
    green pill with its dot, the current one the accent's blue pill, a step
    ahead plain; the pills stand in their order without a joining rule. */
   :root[data-look-workflow='pills'] .workflow-steps {
-    padding: var(--space-4h) 0;
+    padding: 0;
     row-gap: var(--space-3h);
     align-items: center;
   }
@@ -1600,7 +1600,7 @@
   :root[data-look-stat='divided'] body.app-mode:not(.public-visitor) .page-field-grid.page-field-summary {
     gap: 0;
     padding: 0;
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg, var(--radius));
     /* The surface, where the page behind it is a ground of its own (Ledger's ruled paper). */
     background: var(--surface);
@@ -1623,7 +1623,7 @@
     }
     :root[data-look-stat='divided'] body.app-mode:not(.public-visitor) .page-field-summary > .page-field {
       padding-inline: var(--space-4h);
-      border: 1px solid var(--line);
+      border: var(--panel-border-width, 1px) solid var(--line);
       border-radius: var(--radius-lg, var(--radius));
       box-shadow: none;
       background: var(--surface);
@@ -1638,7 +1638,7 @@
     }
     :root[data-look-stat='divided'] body.app-mode:not(.public-visitor) .page-field-summary > .page-field {
       padding-inline: var(--space-4h);
-      border: 1px solid var(--line);
+      border: var(--panel-border-width, 1px) solid var(--line);
       border-radius: var(--radius-lg, var(--radius));
       box-shadow: none;
       background: var(--surface);
@@ -1678,7 +1678,7 @@
     gap: var(--space-2h);
     padding: var(--space-5) var(--field-gap) var(--space-5);
     background: var(--surface);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-card, none);
   }
@@ -1879,8 +1879,7 @@
     font-weight: 450;
   }
   /* The workflow is a line across the page: the figures under it are the one panel. */
-  :root[data-look-fields='rail'][data-look-table='quiet'] .app-mode .page-main > .workflow-status,
-  :root[data-look-fields='rail'][data-look-table='quiet'] .app-mode .page-main .page-section > .workflow-status {
+  :root[data-look-fields='rail'][data-look-table='quiet'] .app-mode :is(.page-main, .page-main .page-section) > .workflow-status {
     padding: var(--space-1) 0 var(--space-3);
     border: 0;
     border-radius: 0;
@@ -2327,7 +2326,7 @@
   }
   :root[data-look-buttons='raised'] .signin-card {
     padding: var(--space-7);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: calc(var(--radius) + 4px);
     background: var(--surface);
     box-shadow: var(--shadow-control);

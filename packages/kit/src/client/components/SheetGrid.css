@@ -55,7 +55,7 @@
   .sheet-grid-frame {
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card, var(--radius));
     background: var(--surface);
     box-shadow: var(--shadow-card, none);

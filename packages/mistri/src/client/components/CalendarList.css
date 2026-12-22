@@ -47,7 +47,7 @@
     table-layout: fixed;
     border-collapse: separate;
     border-spacing: 0;
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-panel, var(--radius));
     overflow: hidden;
     background: var(--surface);
@@ -531,7 +531,7 @@
     --calendar-hour: 48px;
     --calendar-gutter: 60px;
     --calendar-card-radius: calc(var(--radius) - 1px);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-panel, var(--radius));
     overflow: hidden;
     background: var(--surface);
@@ -762,7 +762,7 @@
 
 @layer components {
   .calendar-list .calendar-head {
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg);
     padding: var(--space-3) var(--space-4); background: var(--surface);
     flex-wrap: wrap;

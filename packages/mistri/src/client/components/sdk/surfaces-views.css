@@ -162,17 +162,17 @@
     --nx-lane-card-radius: var(--radius);
     --nx-lane-card-lift: var(--shadow-control, none);
   }
-  /* tag: the lane's name is a filled tag in its state's colour, in capitals; plain: its name alone. Neither keeps
+  /* tag: the lane's name is a filled tag in its state's colour; plain: its name alone. Neither keeps
      the dot. An untoned lane's tag is the muted ink, as the kit's is (brandLook.css). */
   [data-look-lanes='tag'] .nx-kanban-lane-title {
     padding: 1px var(--space-3);
     border-radius: var(--pill-radius, var(--radius));
     background: var(--nx-tone, var(--ink-muted));
     color: var(--surface);
-    font-size: var(--text-xs);
+    font-size: var(--label-size);
     font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: var(--track-caps);
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
   }
   /* tint: the name in its state's ink beside its dot, and where a status is a pill the name is that pill. */
   [data-look-lanes='tint'] .nx-kanban-lane-header[data-tone] {

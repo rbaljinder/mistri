@@ -178,7 +178,7 @@ body.write-mode .topbar { border-bottom-color: var(--status-critical); }
 .find-group + .find-group { margin-top: var(--space-4h); }
 .find-group-head {
   display: flex; align-items: baseline; gap: var(--space-3); margin: 0 0 var(--space-2h);
-  font: 600 var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.07em;
+  font: 600 var(--label-size) var(--label-face, var(--mono)); text-transform: var(--label-case); letter-spacing: var(--label-track);
   color: var(--ink-muted);
 }
 .find-count { color: var(--ink-subtle); }
@@ -202,7 +202,7 @@ body.write-mode .topbar { border-bottom-color: var(--status-critical); }
   display: flex; align-items: baseline; gap: var(--space-3);
   padding: var(--space-1h) var(--space-2h); margin: 0 0 var(--space-2h) calc(var(--space-2h) * -1); cursor: pointer;
   background: none; border: 1px solid transparent; border-radius: var(--radius);
-  font: 600 var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.06em;
+  font: 600 var(--label-size) var(--label-face, var(--mono)); text-transform: var(--label-case); letter-spacing: var(--label-track);
   color: var(--ink);
 }
 @media (hover: hover) and (pointer: fine) { .shape-check-table:hover { border-color: var(--line); background: var(--raised); color: var(--accent-ink); } }
@@ -304,7 +304,7 @@ body.write-mode .topbar { border-bottom-color: var(--status-critical); }
   max-width: 22rem;
 }
 .clause-label {
-  font: var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.05em;
+  font: var(--label-size) var(--label-face, var(--mono)); text-transform: var(--label-case); letter-spacing: var(--label-track);
   color: var(--ink-subtle); flex: none;
 }
 /* The value is the part worth reading, so it gets the room and the ellipsis:
@@ -409,7 +409,7 @@ body.write-mode .topbar { border-bottom-color: var(--status-critical); }
 }
 .related-head > .related-title {
   margin: 0; padding: var(--space-2h) 0;
-  font: 600 var(--text-xs) var(--sans); text-transform: uppercase; letter-spacing: 0.09em;
+  font: 600 var(--label-size) var(--sans); text-transform: var(--label-case); letter-spacing: var(--label-track);
   color: var(--ink-muted);
 }
 /* Quiet until wanted: the list is what the rail is for, and the control that
@@ -474,7 +474,7 @@ body:not(.app-mode) .record .panel { padding-bottom: calc(var(--space-8) + var(-
 }
 .record-child-head .record-child-title {
   margin: 0;
-  font: 600 var(--text-xs) var(--sans); text-transform: uppercase; letter-spacing: 0.09em;
+  font: 600 var(--label-size) var(--sans); text-transform: var(--label-case); letter-spacing: var(--label-track);
   color: var(--ink-muted);
 }
 .record-child-via { font: var(--text-xs) var(--mono); color: var(--ink-subtle); }
@@ -550,7 +550,7 @@ body.editing-layout .record-heading > span { flex-basis: 100%; min-width: 0; ove
 @media (hover: hover) and (pointer: fine) { .agent-tool:hover { background: var(--raised); } }
 .agent-tool.active { background: var(--accent-soft); color: var(--accent-ink); box-shadow: inset 3px 0 0 var(--accent); }
 .agent-badge {
-  font: 600 var(--text-xs) var(--mono); letter-spacing: 0.05em; text-transform: uppercase;
+  font: 600 var(--label-size) var(--label-face, var(--mono)); letter-spacing: var(--label-track); text-transform: var(--label-case);
   padding: 1px var(--space-2h); border-radius: var(--radius-panel); border: 1px solid var(--line);
   color: var(--ink-muted);
 }
@@ -580,7 +580,7 @@ body.editing-layout .record-heading > span { flex-basis: 100%; min-width: 0; ove
 .agent-error { color: var(--status-critical); font: var(--text-sm) var(--mono); }
 .agent-links { display: flex; flex-wrap: wrap; gap: var(--space-2h); margin-top: var(--space-3); }
 .agent-transcript { margin-top: var(--space-6); border-top: 1px solid var(--line); padding-top: var(--space-3h); }
-.agent-transcript h4 { margin: 0 0 var(--space-2h); font: 600 var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-subtle); }
+.agent-transcript h4 { margin: 0 0 var(--space-2h); font: 600 var(--label-size) var(--label-face, var(--mono)); text-transform: var(--label-case); letter-spacing: var(--label-track); color: var(--ink-subtle); }
 .agent-past {
   display: flex; gap: var(--space-4); align-items: baseline; width: 100%;
   padding: var(--space-2) var(--space-3); border: none; background: none; border-radius: var(--radius);
@@ -695,7 +695,7 @@ body.editing-layout .record-heading > span { flex-basis: 100%; min-width: 0; ove
 .conn-badge {
   padding: 1px var(--space-2h); border-radius: 999px;
   border: 1px solid var(--line); color: var(--ink-subtle);
-  font: var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.05em;
+  font: var(--label-size) var(--label-face, var(--mono)); text-transform: var(--label-case); letter-spacing: var(--label-track);
   white-space: nowrap;
 }
 .conn-badge.current { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
@@ -778,8 +778,8 @@ tr.expanded > td { border-bottom-color: transparent; background: var(--accent-so
 .detail-section + .detail-section { margin-top: var(--space-5); }
 .detail-head { display: flex; align-items: baseline; gap: var(--space-3h); margin-bottom: var(--space-2h); }
 .detail-head h4 {
-  margin: 0; font: 600 var(--text-xs) var(--mono);
-  text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted);
+  margin: 0; font: 600 var(--label-size) var(--label-face, var(--mono));
+  text-transform: var(--label-case); letter-spacing: var(--label-track); color: var(--ink-muted);
 }
 .detail-via { font: var(--text-xs) var(--mono); color: var(--ink-subtle); }
 .detail-count {
@@ -1131,7 +1131,7 @@ tr.expanded > td { border-bottom-color: transparent; background: var(--accent-so
 }
 .landing-page-name { flex: 1 1 auto; font: var(--text-sm) var(--sans); color: var(--ink); }
 .landing-page-base { font: var(--text-xs) var(--mono); color: var(--ink-muted); }
-.landing-page-source { font: var(--text-xs) var(--mono); color: var(--ink-subtle); text-transform: uppercase; letter-spacing: 0.05em; }
+.landing-page-source { font: var(--label-size) var(--label-face, var(--mono)); color: var(--ink-subtle); text-transform: var(--label-case); letter-spacing: var(--label-track); }
 .landing-page-list .note { margin: 0; padding: var(--space-3) var(--space-4); }
 
 /* ---------- query history (moved from features.css) ---------- */
@@ -1262,8 +1262,8 @@ tr.expanded > td { border-bottom-color: transparent; background: var(--accent-so
 .welcome-examples h2 {
   font-size: var(--text-sm);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  text-transform: var(--label-case);
+  letter-spacing: var(--label-track);
   color: var(--ink-muted);
   margin: 0 0 var(--space-4h);
 }
@@ -1594,9 +1594,9 @@ tr.expanded > td { border-bottom-color: transparent; background: var(--accent-so
 }
 .pb-kind {
   flex: 0 0 3.4rem;
-  font: var(--text-xs) var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font: var(--label-size) var(--label-face, var(--mono));
+  text-transform: var(--label-case);
+  letter-spacing: var(--label-track);
   color: var(--ink-subtle);
 }
 .pb-section-actions {
@@ -1657,9 +1657,9 @@ tr.expanded > td { border-bottom-color: transparent; background: var(--accent-so
 .pb-group-head {
   margin: 0 0 var(--space-2);
   padding: 0 var(--space-3);
-  font: 600 var(--text-xs) var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font: 600 var(--label-size) var(--label-face, var(--mono));
+  text-transform: var(--label-case);
+  letter-spacing: var(--label-track);
   color: var(--ink-subtle);
 }
 .pb-menu-item {

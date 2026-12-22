@@ -348,7 +348,7 @@ A board lane's value in its head: its tone's tint, a solid tag, or its name in p
 <!-- recipe words: lanes -->
 
 - `tint`: A board lane’s value in its head is on its tone’s tint.
-- `tag`: A board lane’s value is a solid tag in its tone, in white capitals.
+- `tag`: A board lane’s value is a solid tag in its tone, in white.
 - `plain`: A board lane’s value is its name in plain ink.
 
 <!-- /recipe words -->
@@ -436,7 +436,7 @@ A picked choice: one of a yes-or-no pair (`field.bool({ as: 'buttons' })`), a ro
 
 ## `shape.radius.pill`
 
-Not a recipe but a length beside them: a status pill's, a tag's and a chip's corner. Omitted, round. Shown in Sage, whose statuses are pills.
+Not a recipe but a length beside them: a status pill's, a tag's and a chip's corner. Omitted, round. Shown on a look whose statuses are pills.
 
 ![A status pill round, at 4px and at 0px on a CRM App.](../../../assets/recipes/radius-pill.webp)
 

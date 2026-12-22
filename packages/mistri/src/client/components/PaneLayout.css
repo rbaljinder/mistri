@@ -14,7 +14,7 @@
     min-height: 36rem;
     min-width: 0;
     width: 100%;
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card);
     background: var(--surface);
     overflow: hidden;

@@ -11,7 +11,7 @@
   display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 11fr); gap: var(--space-6) var(--space-8);
   margin: 0 var(--space-4h) var(--space-5);
   padding: var(--space-6);
-  border: 1px solid var(--line); border-radius: var(--radius-lg);
+  border: var(--panel-border-width, 1px) solid var(--line); border-radius: var(--radius-lg);
   background: var(--surface); box-shadow: var(--shadow-control);
   overflow-wrap: anywhere;
 }

@@ -584,9 +584,9 @@
   }
   .assistant-proposal-values dt {
     color: var(--ink-subtle);
-    font: 600 var(--text-xs) var(--mono);
-    text-transform: uppercase;
-    letter-spacing: var(--track-caps);
+    font: 600 var(--label-size) var(--label-face, var(--mono));
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
   }
   .assistant-proposal-values dd {
     margin: 0;
@@ -601,9 +601,9 @@
   }
   .assistant-proposal-reason span {
     color: var(--ink-subtle);
-    font: 600 var(--text-xs) var(--mono);
-    text-transform: uppercase;
-    letter-spacing: var(--track-caps);
+    font: 600 var(--label-size) var(--label-face, var(--mono));
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
   }
   .assistant-proposal-reason textarea {
     font: inherit;

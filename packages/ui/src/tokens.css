@@ -156,6 +156,12 @@
   --track-display: -0.022em;
   --track-title: -0.012em;
   --track-caps: 0.05em;
+  /* How a small label is set: a group's heading in a menu, a caption over a value, an eyebrow, a tag. Tracked capitals
+     until something says otherwise. An App's theme does, by its `label` role (themeFamilies.css), so a rule that draws
+     a label names these and never capitals of its own. A label's face is --label-face, which only a theme sets. */
+  --label-size: var(--text-xs);
+  --label-case: uppercase;
+  --label-track: var(--track-caps);
   /* Three steps of heading: a list names itself, a record is named, a
      landing announces. Each is set in the look's heading face at its heading
      weight, which no look takes past 700 (themePresets.ts). */

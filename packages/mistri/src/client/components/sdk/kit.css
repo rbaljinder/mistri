@@ -516,7 +516,7 @@
     gap: var(--space-2);
     min-width: 0;
     padding: var(--space-4h) var(--space-5);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-panel, var(--radius-lg, var(--radius)));
     background: var(--surface);
   }
@@ -713,7 +713,7 @@
     box-sizing: border-box;
     min-width: 0;
     padding: var(--space-4h) var(--space-5);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card, var(--radius));
     background: var(--surface);
     box-shadow: var(--shadow-card, none);
@@ -1180,15 +1180,11 @@
   .nx-eyebrow {
     margin: 0;
     font-family: var(--sans);
-    font-size: var(--text-2xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    letter-spacing: var(--label-track);
+    text-transform: var(--label-case);
     color: var(--accent-ink);
-  }
-  /* A theme that sets it in sentence case: ten pixels carry capitals, not words. */
-  [data-parts~='kicker:case'] .nx-eyebrow {
-    font-size: var(--text-sm);
   }
 
   .nx-figure {
@@ -1242,7 +1238,7 @@
     flex-direction: column;
     min-width: 0;
     background: var(--surface);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg, var(--radius));
     overflow: hidden;
     color: var(--ink);

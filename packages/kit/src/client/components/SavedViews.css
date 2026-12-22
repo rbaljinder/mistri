@@ -104,9 +104,9 @@
   }
 
   .clause-label {
-    font: 600 var(--text-2xs)/1 var(--mono);
-    text-transform: uppercase;
-    letter-spacing: var(--track-caps);
+    font: 600 var(--label-size)/1 var(--label-face, var(--mono));
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink-subtle);
     flex: none;
   }

@@ -87,9 +87,9 @@ Lintel's leases in each look. Every component in every look is in the [component
 </figure>
 <figure>
 
-![Lintel's leases in Porcelain: a warm alabaster sidebar with a crisp floating white active slot beside an edge-to-edge pure porcelain-white canvas, unboxed tabular row count, mineral-indigo underlined active tab, borderless inline ghost filters, hairline table rows, and quiet dot statuses in optical Inter.](../../../assets/looks/porcelain.webp)
+![Lintel's leases in Porcelain: a warm alabaster sidebar with a crisp floating white active slot beside an edge-to-edge off-white page, unboxed tabular row count, mineral-indigo underlined active tab, borderless inline ghost filters, hairline table rows, and quiet dot statuses in optical Inter.](../../../assets/looks/porcelain.webp)
 
-<figcaption><strong>Porcelain</strong> — quiet neo-minimalist workspace by day and atmospheric Obsidian dark studio by night: warm alabaster sidebar with a floating white active slot beside an edge-to-edge porcelain-white sheet parted by whisper hairlines (layered obsidian-slate with subtle top-edge sheen and ice-indigo micro-accents in dark mode), optical Inter typography, borderless inline ghost filters, unboxed tabular counts, open divided KPI strips, and quiet dot statuses. Opt in with <code>preset: 'porcelain'</code>.</figcaption>
+<figcaption><strong>Porcelain</strong> — quiet neo-minimalist workspace by day and atmospheric Obsidian dark studio by night: warm alabaster sidebar with a floating white active slot beside an edge-to-edge off-white page parted by whisper hairlines (layered obsidian-slate with subtle top-edge sheen and ice-indigo micro-accents in dark mode), optical Inter typography, borderless inline ghost filters, unboxed tabular counts, open divided KPI strips, and quiet dot statuses. Opt in with <code>preset: 'porcelain'</code>.</figcaption>
 </figure>
 <figure>
 
