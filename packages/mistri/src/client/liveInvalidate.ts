@@ -240,6 +240,9 @@ function prune(): void {
   for (const [id, slot] of slots) if (!slot.busy && !slot.timer && !slot.next && now - slot.last > MINUTE) slots.delete(id);
 }
 
+/** Whether a read a change touched has yet to be asked again: waiting out its gap, or for the ask that is out. */
+export const asksWaiting = (): boolean => [...slots.values()].some((slot) => slot.next !== undefined || slot.busy);
+
 /** Stop everything waiting: the page's session or connection ended. */
 export function forgetLive(): void {
   for (const slot of slots.values()) {

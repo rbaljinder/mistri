@@ -598,6 +598,23 @@ export function pwaOfflineScript(app: { id: string; ui?: { pwa?: boolean | PwaCo
           });
         });
       },
+      // Read and written in one transaction, so another tab's change is never between the two.
+      update: function (key, change) {
+        return openDb().then(function (db) {
+          return new Promise(function (resolve, reject) {
+            var tx = db.transaction(STORE_NAME, 'readwrite');
+            var store = tx.objectStore(STORE_NAME);
+            var req = store.get(key);
+            req.onsuccess = function () {
+              var next = change(req.result);
+              if (next) store.put(clone(next), key);
+              else store.delete(key);
+            };
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = tx.onabort = function () { reject(tx.error); };
+          });
+        });
+      },
       remove: function (key) {
         return openDb().then(function (db) {
           return new Promise(function (resolve, reject) {
@@ -707,25 +724,50 @@ export function pwaOfflineScript(app: { id: string; ui?: { pwa?: boolean | PwaCo
       } catch (_) {}
     }
 
+    function read(raw) {
+      return {
+        pending: raw && Array.isArray(raw.pending) ? raw.pending.slice() : [],
+        conflicts: raw && Array.isArray(raw.conflicts) ? raw.conflicts.slice() : [],
+      };
+    }
+
     function load(scopeKey) {
+      return Promise.resolve(adapter.read(storageKeyFor(appId, scopeKey))).then(read);
+    }
+
+    /* Every change is made to the queue as it is stored now, never to a copy read earlier: another tab of the App keeps
+       the same queue, and writing an old copy back would drop what that tab queued since. Answers what fn answers. */
+    function change(scopeKey, fn) {
       var key = storageKeyFor(appId, scopeKey);
-      return Promise.resolve(adapter.read(key)).then(function (raw) {
-        return {
-          pending: raw && Array.isArray(raw.pending) ? raw.pending.slice() : [],
-          conflicts: raw && Array.isArray(raw.conflicts) ? raw.conflicts.slice() : [],
-        };
+      var answer;
+      function apply(raw) {
+        var snapshot = read(raw);
+        answer = fn(snapshot);
+        return snapshot.pending.length === 0 && snapshot.conflicts.length === 0 ? null : snapshot;
+      }
+      var written = adapter.update
+        ? Promise.resolve(adapter.update(key, apply))
+        : Promise.resolve(adapter.read(key)).then(function (raw) {
+            var next = apply(raw);
+            return next ? adapter.write(key, next) : adapter.remove(key);
+          });
+      return written.then(function () {
+        notifyChange();
+        return answer;
       });
     }
 
-    function save(scopeKey, snapshot) {
-      var key = storageKeyFor(appId, scopeKey);
-      var written =
-        snapshot.pending.length === 0 && snapshot.conflicts.length === 0
-          ? Promise.resolve(adapter.remove(key))
-          : Promise.resolve(adapter.write(key, snapshot));
-      return written.then(function () {
-        notifyChange();
-      });
+    function take(list, id) {
+      var index = list.findIndex(function (entry) { return entry.id === id; });
+      return index < 0 ? undefined : list.splice(index, 1)[0];
+    }
+
+    /* One tab sends at a time: two that came back online together would each send every write. The one that waited
+       reads the queue once it has its turn, and finds what the other left. */
+    function alone(scopeKey, fn) {
+      var locks = typeof navigator !== 'undefined' && navigator.locks;
+      if (!locks || typeof locks.request !== 'function') return fn();
+      return locks.request(storageKeyFor(appId, scopeKey) + ':flush', fn);
     }
 
     return {
@@ -757,10 +799,8 @@ export function pwaOfflineScript(app: { id: string; ui?: { pwa?: boolean | PwaCo
           if (input && input.body !== undefined) item.body = input.body;
           if (input && input.headers) item.headers = Object.assign({}, input.headers);
           if (input && typeof input.label === 'string' && input.label.trim()) item.label = input.label.trim();
-          return load(scope).then(function (snapshot) {
-            snapshot.pending.push(item);
-            return save(scope, snapshot).then(function () { lifecycle('queued',item); return item; });
-          });
+          return change(scope, function (snapshot) { snapshot.pending.push(item); })
+            .then(function () { lifecycle('queued',item); return item; });
         });
       },
       flush: function (fetcher) {
@@ -776,69 +816,57 @@ export function pwaOfflineScript(app: { id: string; ui?: { pwa?: boolean | PwaCo
           }
           var runFetch = fetcher || (typeof fetch === 'function' ? fetch.bind(window) : null);
           if (!runFetch) throw new Error('No fetch implementation available to flush offline queue.');
-          return load(scope).then(function (snapshot) {
+          return alone(scope, function () {
             var succeeded = [];
             var quarantined = [];
-            var paused = false;
+            function ended(paused) {
+              return load(scope).then(function (snapshot) {
+                return { succeeded: succeeded, conflicts: quarantined, remaining: snapshot.pending, paused: paused };
+              });
+            }
+            function pause(attempted) {
+              return change(scope, function (snapshot) {
+                snapshot.pending = snapshot.pending.map(function (item) { return item.id === attempted.id ? attempted : item; });
+              }).then(function () { return ended(true); });
+            }
             function step() {
-              if (scope !== currentScope) paused=true;
-              if (paused || snapshot.pending.length === 0) {
-                return Promise.resolve({
-                  succeeded: succeeded,
-                  conflicts: quarantined,
-                  remaining: snapshot.pending.slice(),
-                  paused: paused,
-                });
-              }
-              var current = snapshot.pending[0];
-              if (QUEUE_MAX_AGE && Date.now() - current.createdAt >= QUEUE_MAX_AGE) {
-                snapshot.pending.shift();
-                return save(scope, snapshot).then(function () { lifecycle('expired',current); return step(); });
-              }
-              var attempted = Object.assign({}, current, { attempts: current.attempts + 1 });
-              return Promise.resolve()
-                .then(function () {
-                  if (scope !== currentScope) throw new Error('Offline scope changed.');
-                  return runFetch(attempted.url, buildInit(attempted));
-                })
-                .then(
-                  function (response) {
+              if (scope !== currentScope) return ended(true);
+              return load(scope).then(function (snapshot) {
+                var current = snapshot.pending[0];
+                if (!current) return ended(false);
+                if (QUEUE_MAX_AGE && Date.now() - current.createdAt >= QUEUE_MAX_AGE) {
+                  return change(scope, function (stored) { take(stored.pending, current.id); })
+                    .then(function () { lifecycle('expired',current); return step(); });
+                }
+                var attempted = Object.assign({}, current, { attempts: current.attempts + 1 });
+                return Promise.resolve()
+                  .then(function () {
+                    if (scope !== currentScope) throw new Error('Offline scope changed.');
+                    return runFetch(attempted.url, buildInit(attempted));
+                  })
+                  .then(function (response) {
                     if (response.status >= 200 && response.status < 300) {
-                      snapshot.pending.shift();
                       succeeded.push(attempted);
-                      return save(scope, snapshot).then(function () { lifecycle('replayed',attempted); return step(); });
+                      return change(scope, function (stored) { take(stored.pending, attempted.id); })
+                        .then(function () { lifecycle('replayed',attempted); return step(); });
                     }
-                    if (isQuarantineStatus(response.status)) {
-                      snapshot.pending.shift();
-                      return extractDetail(response).then(function (detail) {
-                        var conflict = {
-                          id: attempted.id,
-                          item: attempted,
-                          status: response.status,
-                          quarantinedAt: Date.now(),
-                        };
-                        if (detail) conflict.detail = detail;
-                        snapshot.conflicts.push(conflict);
-                        quarantined.push(conflict);
-                        return save(scope, snapshot)
-                          .then(function () { return onConflict ? onConflict(attempted, response) : undefined; })
-                          .then(step);
-                      });
-                    }
-                    snapshot.pending[0] = attempted;
-                    paused = true;
-                    return save(scope, snapshot).then(function () {
-                      return { succeeded: succeeded, conflicts: quarantined, remaining: snapshot.pending.slice(), paused: true };
+                    if (!isQuarantineStatus(response.status)) return pause(attempted);
+                    return extractDetail(response).then(function (detail) {
+                      var conflict = {
+                        id: attempted.id,
+                        item: attempted,
+                        status: response.status,
+                        quarantinedAt: Date.now(),
+                      };
+                      if (detail) conflict.detail = detail;
+                      quarantined.push(conflict);
+                      // One cancelled, or whose queue was purged, while it was out is not brought back.
+                      return change(scope, function (stored) { if (take(stored.pending, attempted.id)) stored.conflicts.push(conflict); })
+                        .then(function () { return onConflict ? onConflict(attempted, response) : undefined; })
+                        .then(step);
                     });
-                  },
-                  function () {
-                    snapshot.pending[0] = attempted;
-                    paused = true;
-                    return save(scope, snapshot).then(function () {
-                      return { succeeded: succeeded, conflicts: quarantined, remaining: snapshot.pending.slice(), paused: true };
-                    });
-                  },
-                );
+                  }, function () { return pause(attempted); });
+              });
             }
             return step();
           });
@@ -850,8 +878,9 @@ export function pwaOfflineScript(app: { id: string; ui?: { pwa?: boolean | PwaCo
         return result;
       },
       purge: function (scopeKey) {
+        // Whose queue is settled as it is asked: by its turn, another account may have signed in.
+        var target = scopeKey !== undefined ? String(scopeKey).trim() : currentScope;
         return serialize(function () {
-          var target = scopeKey !== undefined ? String(scopeKey).trim() : currentScope;
           if (!target) return Promise.resolve();
           return Promise.resolve(adapter.remove(storageKeyFor(appId, target))).then(function () {
             notifyChange();
@@ -874,11 +903,9 @@ export function pwaOfflineScript(app: { id: string; ui?: { pwa?: boolean | PwaCo
         var scope=currentScope;
         return serialize(function () {
           if (!scope || scope!==currentScope) return false;
-          return load(scope).then(function (snapshot) {
-            var index = snapshot.pending.findIndex(function (item) { return item.id === id; });
-            if (index < 0) return false;
-            var item=snapshot.pending.splice(index,1)[0];
-            return save(scope,snapshot).then(function () { lifecycle('cancelled',item); return true; });
+          return change(scope, function (snapshot) { return take(snapshot.pending, id); }).then(function (item) {
+            if (item) lifecycle('cancelled',item);
+            return Boolean(item);
           });
         });
       },
@@ -886,15 +913,13 @@ export function pwaOfflineScript(app: { id: string; ui?: { pwa?: boolean | PwaCo
         return serialize(function () {
           if (!currentScope) return Promise.resolve(false);
           var scope = currentScope;
-          return load(scope).then(function (snapshot) {
-            var idx = snapshot.conflicts.findIndex(function (c) { return c.id === id; });
-            if (idx === -1) return false;
-            var removed = snapshot.conflicts.splice(idx, 1)[0];
-            if (action === 'retry' && removed) snapshot.pending.push(removed.item);
-            return save(scope, snapshot).then(function () {
-              lifecycle(action === 'retry' ? 'queued' : 'cancelled',removed.item);
-              return true;
-            });
+          return change(scope, function (snapshot) {
+            var found = take(snapshot.conflicts, id);
+            if (action === 'retry' && found) snapshot.pending.push(found.item);
+            return found;
+          }).then(function (removed) {
+            if (removed) lifecycle(action === 'retry' ? 'queued' : 'cancelled',removed.item);
+            return Boolean(removed);
           });
         });
       },

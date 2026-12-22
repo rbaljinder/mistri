@@ -100,16 +100,21 @@ export function createPostgresAdvisoryLeaderElector(options: {
       await pgClient.connect();
       opened = pgClient;
     }
-    opened.on?.('error', () => {
+    /* Only while it is the session in use: pg says an error and then the end of one connection, and the second can
+       come once another is open. Let go of there, that one would keep the lock with nobody leading. */
+    const lost = () => {
+      if (client !== opened) return;
       held = false;
       lastVerifiedAt = 0;
       client = undefined;
-    });
-    opened.on?.('end', () => {
-      held = false;
-      lastVerifiedAt = 0;
-      client = undefined;
-    });
+    };
+    opened.on?.('error', lost);
+    opened.on?.('end', lost);
+    // Closed while it connected: nothing else would end this session, and the lock it took would be held for good.
+    if (closed) {
+      await opened.end?.().catch(() => {});
+      throw new Error('The leader elector is closed.');
+    }
     client = opened;
     return opened;
   };
@@ -136,6 +141,8 @@ export function createPostgresAdvisoryLeaderElector(options: {
         const res = await session.query('SELECT pg_try_advisory_lock($1::bigint) AS acquired', [options.lockKey]);
         const row = res.rows[0];
         const acquired = row?.acquired === true || row?.pg_try_advisory_lock === true;
+        // Lost or closed while it was asked: whatever it answered, that session no longer leads.
+        if (client !== session) return false;
         held = acquired;
         if (acquired) lastVerifiedAt = now();
         return acquired;

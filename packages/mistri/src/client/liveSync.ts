@@ -24,7 +24,7 @@ import {
 import { connectionGeneration } from '@mistriwork/kit/client/connectionTransition.js';
 import { scopeApiRequest } from '@mistriwork/kit/client/requestIdentity.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
-import { addChange, emptyBatch, forgetLive, invalidateLive, type LiveBatch } from './liveInvalidate.js';
+import { addChange, asksWaiting, emptyBatch, forgetLive, invalidateLive, type LiveBatch } from './liveInvalidate.js';
 import { watchEngagement } from './liveEngagement.js';
 import {
   announcePresence,
@@ -62,6 +62,8 @@ interface Session {
   readonly connection: string | null | undefined;
   readonly tenant: string | undefined;
   cursor: string | undefined;
+  /** Shown again after being put away with no cursor: its first hello is where it can be read whole from. */
+  unheard?: boolean;
   stopped: boolean;
   controller?: AbortController;
   /** Wake a loop that is waiting for a lease, backoff, or stop. */
@@ -74,6 +76,16 @@ type Cause = 'hidden' | 'dead' | 'lease' | 'stop';
 let session: Session | undefined;
 let options: LiveOptions | undefined;
 let pausedOptions: LiveOptions | undefined;
+/* What a session put away (the back/forward cache, a parked embed) had reached: the same page shown again asks for what
+   followed it, and everything once where a change it was told had not reached its reads yet. */
+interface Reached {
+  readonly of: Session;
+  readonly cursor: string | undefined;
+  readonly behind: boolean;
+}
+let reached: Reached | undefined;
+/** Changes handed over that still wait for this page's own write to be answered. */
+let owed = 0;
 let stopGeneration = 0;
 let stopWatching: (() => void) | undefined;
 let batch: LiveBatch | undefined;
@@ -114,6 +126,8 @@ export function startLiveSync(next: LiveOptions): void {
     session.generation === connectionGeneration()
   )
     return;
+  // Only a page put away has a stopped session still here (onPageHide): any other start is a new one.
+  const before = reached ?? (session?.stopped ? leaving(session) : undefined);
   stopLiveSync();
   options = next;
   const current: Session = {
@@ -125,6 +139,17 @@ export function startLiveSync(next: LiveOptions): void {
     stopped: false,
   };
   session = current;
+  if (
+    before &&
+    before.of.identity === current.identity &&
+    before.of.generation === current.generation &&
+    before.of.connection === current.connection &&
+    before.of.tenant === current.tenant
+  ) {
+    current.cursor = before.cursor;
+    if (before.cursor === undefined) current.unheard = true;
+    else if (before.behind) queue(true, {});
+  }
   stopWatching = watchEngagement();
   addHostListener(document, 'visibilitychange', onVisibility);
   addHostListener(window, 'pagehide', onPageHide);
@@ -133,10 +158,19 @@ export function startLiveSync(next: LiveOptions): void {
   void follow(current);
 }
 
+/** Where the session a page is leaving had got to, read before stopping forgets it. */
+const leaving = (from: Session): Reached => ({
+  of: from,
+  cursor: from.cursor,
+  behind: batch !== undefined || owed > 0 || asksWaiting(),
+});
+
 /** Stop, forgetting the cursor and everything the page was told. */
 export function stopLiveSync(): void {
   stopGeneration += 1;
   pausedOptions = undefined;
+  reached = undefined;
+  owed = 0;
   const ending = session;
   session = undefined;
   if (ending) {
@@ -166,8 +200,10 @@ export function stopLiveSync(): void {
 export function pauseLiveSync(): void {
   if (!session || session.stopped) return;
   const saved = options;
+  const at = leaving(session);
   stopLiveSync();
   pausedOptions = saved;
+  reached = at;
 }
 
 /** Resume a previously paused live sync session when an embedded shell re-attaches. */
@@ -351,6 +387,9 @@ async function follow(current: Session): Promise<void> {
         if (event === 'hello') {
           failures = 0;
           current.cursor ??= typeof data.cursor === 'string' ? data.cursor : undefined;
+          // Read once the stream is open, not before it: what changes between the two would be in neither.
+          if (current.unheard) queue(true, {});
+          current.unheard = false;
           setLiveOff(Array.isArray(data.off) ? data.off.filter((table: unknown): table is string => typeof table === 'string') : []);
           setLivePresence(data.presence === true);
           setLiveActive(true);
@@ -398,14 +437,20 @@ function queue(reset: boolean, data: Record<string, unknown>): void {
 
 function flush(): void {
   mergeTimer = undefined;
+  // A page put away as it was told keeps the change for when it is shown again (leaving).
+  if (session?.stopped) return;
   const told = batch;
   batch = undefined;
-  if (!told || !session || session.stopped) return;
+  if (!told || !session) return;
   /* The reader's own write may be this change: it waits for that write's answer, so the write's refresh and its echo
      agree on which reads are fresh (ownWrites.ts). */
   if (!told.self || !ownWritesOut()) return invalidateLive(told);
   const current = session;
+  owed++;
   void ownWritesAnswered().then(() => {
-    if (session === current && !current.stopped) invalidateLive(told);
+    // Still owed on a page put away meanwhile: it asks everything when it is shown again (leaving).
+    if (session !== current || current.stopped) return;
+    owed--;
+    invalidateLive(told);
   });
 }

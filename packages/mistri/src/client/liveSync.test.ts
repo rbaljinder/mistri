@@ -1,6 +1,6 @@
 /** The stream: what it parses, when it reconnects, what stops it. */
 import { renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { state } from '../../../kit/src/client/core.js';
 import { useLiveActive } from '../../../kit/src/client/liveState.js';
 import {
@@ -11,7 +11,7 @@ import {
   requireTenantSelection,
 } from '../../../kit/src/client/sessionIdentity.js';
 import { TENANT_HTTP_HEADERS as names, type TenantContextReply } from '../shared/tenantContext.js';
-import { startLiveSync, stopLiveSync } from './liveSync.js';
+import { pauseLiveSync, resumeLiveSync, startLiveSync, stopLiveSync } from './liveSync.js';
 
 const invalidated = vi.hoisted(() => vi.fn());
 vi.mock('./liveInvalidate.js', async (original) => ({
@@ -372,4 +372,85 @@ test('reconnects on bfcache pageshow restore and removes pageshow listener on st
   window.dispatchEvent(persisted);
   await settle();
   expect(opened).toHaveLength(2);
+});
+
+/* A page put away and shown again as it was: the browser's back/forward cache, and an embed parked and attached again. */
+const awayAndBack = {
+  'the back/forward cache': [
+    () => window.dispatchEvent(new Event('pagehide')),
+    () => {
+      const shown = new Event('pageshow');
+      Object.defineProperty(shown, 'persisted', { value: true });
+      window.dispatchEvent(shown);
+    },
+  ],
+  'a parked embed': [pauseLiveSync, resumeLiveSync],
+} as const;
+describe.each(Object.entries(awayAndBack))('a page back from %s', (_name, [away, back]) => {
+  test('asks for what it missed, from the cursor it reached', async () => {
+    const first = answerWithStream();
+    start();
+    await settle();
+    first.send(event('hello', { cursor: '1' }));
+    first.send(event('change', { cursor: '7', tables: { job: { keys: 'many', kinds: ['update'] } } }));
+    await vi.advanceTimersByTimeAsync(200);
+    away();
+    await vi.advanceTimersByTimeAsync(60_000);
+    answerWithStream();
+    back();
+    await settle();
+    expect(opened).toHaveLength(2);
+    expect(opened[1].url).toContain('after=7');
+  });
+
+  test('is told of a change that arrived just before it went', async () => {
+    const first = answerWithStream();
+    start();
+    await settle();
+    first.send(event('hello', { cursor: '1' }));
+    first.send(event('change', { cursor: '7', tables: { job: { keys: 'many', kinds: ['update'] } } }));
+    await settle();
+    away();
+    // The timer that would have told it can still fire before the browser puts the page away.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(invalidated).not.toHaveBeenCalled();
+    answerWithStream();
+    back();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(invalidated).toHaveBeenCalledTimes(1);
+    expect(invalidated.mock.calls[0][0].reset).toBe(true);
+  });
+
+  test('that had not been given a cursor reads everything once', async () => {
+    answerWithStream();
+    start();
+    await settle();
+    away();
+    await vi.advanceTimersByTimeAsync(60_000);
+    const again = answerWithStream();
+    back();
+    await vi.advanceTimersByTimeAsync(2_000);
+    // Not until the stream says where it starts: a change before then would be in neither.
+    expect(invalidated).not.toHaveBeenCalled();
+    again.send(event('hello', { cursor: '4' }));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(invalidated).toHaveBeenCalledTimes(1);
+    expect(invalidated.mock.calls[0][0].reset).toBe(true);
+  });
+
+  test('on another App starts over, with no cursor of the first', async () => {
+    const first = answerWithStream();
+    let on = 'spoke';
+    startLiveSync({ connection: () => on });
+    await settle();
+    first.send(event('hello', { cursor: '7' }));
+    await settle();
+    away();
+    on = 'other';
+    answerWithStream();
+    back();
+    await settle();
+    expect(opened).toHaveLength(2);
+    expect(opened[1].url).not.toContain('after=');
+  });
 });
