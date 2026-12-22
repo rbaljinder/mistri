@@ -1173,7 +1173,7 @@
   .aui-activity details { margin-block-start: var(--space-2); }
   .aui-activity summary { color: var(--ink-muted); cursor: pointer; }
   .aui-activity pre { overflow: auto; }
-  .aui-activity button { color: var(--accent); background: none; border: none; cursor: pointer; font: inherit; }
+  .aui-activity button { color: var(--accent-ink, var(--accent)); background: none; border: none; cursor: pointer; font: inherit; }
 
   .aui-approval-command { margin-block: var(--space-2); }
   .aui-approval-diffs { margin-block: var(--space-2); }

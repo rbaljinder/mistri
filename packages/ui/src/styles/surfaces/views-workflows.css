@@ -1632,7 +1632,7 @@
 
     &[data-status='complete'] {
       border-color: color-mix(in srgb, var(--status-good) 32%, transparent);
-      background: color-mix(in srgb, var(--status-good) 14%, var(--surface));
+      background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
       color: var(--status-good);
     }
   }

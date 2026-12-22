@@ -16,6 +16,7 @@
     --ground: var(--nav-ground);
     --surface: var(--nav-ground);
     --raised: color-mix(in srgb, var(--nav-ink) 8%, var(--nav-ground));
+    --band: var(--raised);
     --accent-soft: color-mix(in srgb, var(--nav-ink) 8%, var(--nav-ground));
     --ink: var(--nav-ink);
     --ink-muted: var(--nav-muted);

@@ -68,7 +68,7 @@
 .form-receipt-badge {
   display: inline-flex; align-items: center; justify-content: center;
   width: 36px; height: 36px; border-radius: 999px;
-  background: color-mix(in srgb, var(--status-good) 14%, transparent);
+  background: color-mix(in srgb, var(--status-good) 12%, transparent);
   color: var(--status-good);
 }
 .form-page-reference-label { margin: var(--space-2) 0 0; font: 600 var(--label-size) var(--label-face, var(--mono)); letter-spacing: var(--label-track); text-transform: var(--label-case); color: var(--ink-muted); }

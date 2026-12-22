@@ -48,7 +48,7 @@
   }
 
   .record-presence-badge.is-editing {
-    background: color-mix(in srgb, var(--status-warning) 18%, var(--surface));
+    background: color-mix(in srgb, var(--status-warning) 12%, var(--surface));
     color: var(--status-warning);
   }
 

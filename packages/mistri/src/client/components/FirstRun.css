@@ -74,7 +74,7 @@
   color: var(--status-good);
 }
 .first-run-step.is-done .first-run-mark {
-  background: color-mix(in srgb, var(--status-good) 14%, transparent);
+  background: color-mix(in srgb, var(--status-good) 12%, transparent);
 }
 .first-run-number {
   display: inline-flex;

@@ -607,7 +607,6 @@
   .nx-calendar-event-time {
     font-family: var(--code);
     font-size: var(--text-2xs);
-    opacity: 0.85;
     flex-shrink: 0;
   }
 

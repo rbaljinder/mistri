@@ -510,7 +510,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         onAccent: '#ffffff',
         accentInk: '#0f4d36',
         primary: '#0f4d36',
-        status: { good: '#127a40', warning: '#a65308', critical: '#c52a2a', info: '#2d4fd6' },
+        status: { good: '#11753d', warning: '#9e4f08', critical: '#c52a2a', info: '#2d4fd6' },
         nav: {
           ground: '#103d2c',
           ink: '#e6efe9',

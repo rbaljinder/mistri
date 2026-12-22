@@ -12,7 +12,8 @@ import { compileAppTheme } from '../packages/mistri/src/shared/themeSpec.js';
 import { checkTheme } from '../packages/mistri/src/shared/themeCheck.js';
 import { checkThemeWithFixes } from '../packages/mistri/src/shared/themeFix.js';
 import { contrastRatio } from '../packages/engine/src/shared/theme.js';
-import { effectiveThemeDefinition, effectiveThemePalette } from '../packages/engine/src/shared/themePresets.js';
+import { colorHex, diagnosticColor, mixColor } from '../packages/engine/src/shared/themeColor.js';
+import { effectiveThemeDefinition, effectiveThemePalette, THEME_PRESETS } from '../packages/engine/src/shared/themePresets.js';
 import { inPackages } from './support/packages.js';
 
 const ORANGE = '#ff8534';
@@ -30,6 +31,14 @@ const worn = (raw: ThemeSpec, mode: 'light' | 'dark') => {
   const theme = compile(raw);
   return effectiveThemePalette(effectiveThemeDefinition(theme)[mode], mode === 'dark');
 };
+
+const sheets = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? sheets(join(dir, entry.name)) : entry.name.endsWith('.css') ? [join(dir, entry.name)] : [],
+  );
+const styles = [...inPackages('src/client'), 'packages/ui/src', 'packages/agent-ui/src']
+  .flatMap(sheets)
+  .map((file) => [file, readFileSync(file, 'utf8')] as const);
 
 describe('a bright accent is a fill, with its own inks', () => {
   test('an orange with near-black ink is no failure: the words on it and its text are derived to read', () => {
@@ -82,14 +91,8 @@ describe('a bright accent is a fill, with its own inks', () => {
 });
 
 describe('the sheets draw each ink in its own token', () => {
-  const sheets = (dir: string): string[] =>
-    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-      entry.isDirectory() ? sheets(join(dir, entry.name)) : entry.name.endsWith('.css') ? [join(dir, entry.name)] : [],
-    );
-  const css = [...inPackages('src/client'), 'packages/ui/src'].flatMap(sheets).map((file) => [file, readFileSync(file, 'utf8')] as const);
-
   test('words on an accent fill are --on-accent, never the page color, and the accent as text is --accent-ink', () => {
-    for (const [file, text] of css)
+    for (const [file, text] of styles)
       for (const [block] of text.matchAll(/\{[^{}]*\}/g)) {
         if (/background(-color)?:\s*var\(--accent\)(?!-)/.test(block))
           assert.doesNotMatch(block, /(?<![-\w])color:\s*var\(--(ground|surface)\)/, `${file}: ${block.replace(/\s+/g, ' ')}`);
@@ -101,5 +104,42 @@ describe('the sheets draw each ink in its own token', () => {
     const style = readFileSync('packages/ui/src/tokens.css', 'utf8');
     assert.match(style, /--on-accent: var\(--ground\);/);
     assert.match(style, /--accent-ink: var\(--accent\);/);
+  });
+});
+
+/* A status word on a wash of its own tone is drawn in some forty places, each mixing its own wash, and Ledger's green
+   read 4.48:1 on the usual one. The two halves are held here: how strong a wash may be under the plain ink, and that
+   every look's inks read on it. */
+describe('a status word on a wash of its own tone', () => {
+  const STRONGEST = 12;
+
+  test(`every look's status inks read at 4.5:1 on a ${STRONGEST}% wash over a panel, by day and by night`, () => {
+    const poor: string[] = [];
+    for (const theme of THEME_PRESETS)
+      for (const mode of ['light', 'dark'] as const) {
+        const palette = theme[mode] as unknown as Record<string, string> | undefined;
+        if (!palette?.statusGood) continue;
+        const panel = diagnosticColor(palette.surface!)!;
+        for (const role of ['statusGood', 'statusWarning', 'statusCritical', 'statusInfo']) {
+          const wash = colorHex(mixColor(diagnosticColor(palette[role]!)!, panel, STRONGEST / 100));
+          const ratio = contrastRatio(palette[role]!, wash);
+          if (ratio < 4.5) poor.push(`${theme.id} ${mode} ${role}: ${ratio.toFixed(2)}`);
+        }
+      }
+    assert.deepEqual(poor, []);
+  });
+
+  test(`no rule puts the plain ink on a wash over ${STRONGEST}%; a stronger one takes an ink leaned to the text's`, () => {
+    const strong: string[] = [];
+    let seen = 0;
+    for (const [file, css] of styles)
+      for (const block of css.replace(/\/\*[\s\S]*?\*\//g, '').split(/[{}]/)) {
+        const wash = /background(?:-color)?:[^;]*var\(--status-(good|warning|critical|info)\) (\d+)%/.exec(block);
+        if (!wash || !new RegExp(`(?<![-\\w])color:\\s*var\\(--status-${wash[1]}\\)`).test(block)) continue;
+        seen++;
+        if (Number(wash[2]) > STRONGEST) strong.push(`${file}: ${wash[1]} ${wash[2]}%`);
+      }
+    assert.ok(seen > 30, `only ${seen} such rules were found: the reading above is stale`);
+    assert.deepEqual(strong, []);
   });
 });

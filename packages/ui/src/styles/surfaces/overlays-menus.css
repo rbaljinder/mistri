@@ -112,7 +112,7 @@
   }
 
   .nx-alert-dialog-content[data-tone="warning"] .nx-alert-dialog-icon {
-    background: color-mix(in srgb, var(--status-warning) 14%, var(--surface));
+    background: color-mix(in srgb, var(--status-warning) 12%, var(--surface));
     border-color: color-mix(in srgb, var(--status-warning) 32%, transparent);
     color: var(--status-warning);
   }
