@@ -175,7 +175,9 @@ npx @mistriwork/mistri shard move \
 1. **Pre-flight & CAS fence:** Verifies source and target shards differ and target is `active`. Directory placement transitions check the expected placement `version` (compare-and-swap) so concurrent moves never race.
 2. **Fenced or online backfill (`--mode fenced|online`):** Copies tenant rows in FK-topological order in batches (`--batch-size`, default `500`, max `5000`). In `--mode online`, initial backfill runs while the tenant remains writable, followed by a brief cutover fence and delta catch-up.
 3. **Deterministic checksum verification (`--verify-checksums`):** Compares exact per-table row counts and canonical SHA-256 digests between source and target before flipping traffic.
-4. **Atomic cutover, rollback & retirement (`--retire-source`):** Flips routing and directory lookups atomically to the target shard; if any check fails, Mistri cleans up target rows in reverse FK order and restores the source placement cleanly.
+4. **Atomic cutover, rollback & retirement (`--retire-source`):** Flips routing and directory lookups atomically to the target shard; if any check fails before the flip, Mistri cleans up target rows in reverse FK order and restores the source placement cleanly. After the flip the move stands: if retiring the source or releasing the fence then fails, the command says so and exits 1, and the tenant stays on the target.
+
+For an App that [queues writes offline](/docs/pwa/), the move also takes the tenant's receipts of new records, so a record saved before the move and sent again after it is still saved once. The target shard needs the `insert-receipts` store: a tenant that has receipts is refused before anything is copied until `mistri migrate stores up --db <shard-url>` has been run there.
 
 ## Verified tenant export, restore & guarded erasure
 
