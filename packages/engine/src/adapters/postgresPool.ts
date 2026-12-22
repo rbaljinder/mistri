@@ -66,6 +66,7 @@ import { startSpan } from './telemetry/trace.js';
 import { delayFlights } from './dbLatency.js';
 import type * as ServerTiming from './telemetry/serverTiming.js';
 import { configureServerSettings, serverSettings } from './serverSettings.js';
+import { PostgresKeptReads } from './postgresKeptReads.js';
 import { hasReplicas, MAX_REPLICAS, noteWrite, primaryReads, ReplicaSet } from './replicas.js';
 
 export interface PgResult<Row> {
@@ -102,6 +103,8 @@ export interface PgPool extends PgQuery {
   connect(): Promise<PgClient>;
   end(): Promise<void>;
   on(event: 'error', listener: (error: Error) => void): void;
+  on(event: 'remove', listener: () => void): void;
+  readonly totalCount?: number;
 }
 
 export interface PgPoolOptions {
@@ -419,6 +422,7 @@ export class PgConnectionManager {
   private readonly admissions: Readonly<Record<'read' | 'write', PoolAdmission>>;
   /* One object, so every caller of read() holds the same handle, as when the handle was the pool itself. */
   private readonly reads: PgQuery;
+  private readonly keptReads?: PostgresKeptReads;
   /** This database's replicas, each a manager of its own whose writers are never opened. */
   private readonly replicas?: ReplicaSet<PgConnectionManager>;
   private readonly network?: NetworkPolicy;
@@ -592,7 +596,13 @@ export class PgConnectionManager {
         ? this.replicas.read((replica) => replica.withReadClient((client) => run(client, text, params)), primary, this.shardId)
         : primary();
     };
-    this.reads = { query: statement as PgQuery['query'] };
+    /* Not over replicas or a transaction-mode pooler, and not a test's own driver (postgresKeptReads.ts says why). */
+    if (this.load === loadPg && !this.replicas && this.pooler === 'session' && process.env.MISTRI_PG_KEPT_READS !== 'off') {
+      const kept = new PostgresKeptReads((text) => this.withClient(false, (client) => client.query(text), false));
+      this.keptReads = kept;
+      const query = (text: unknown, params?: unknown) => kept.through(text, params, () => statement(text, params));
+      this.reads = { query: query as PgQuery['query'] };
+    } else this.reads = { query: statement as PgQuery['query'] };
     if (this.load === loadPg) markArrayRowMode(this.reads);
   }
 
@@ -813,7 +823,12 @@ export class PgConnectionManager {
       },
     });
     // pg removes failed idle clients itself; an unhandled pool error would crash Node.
-    pool.on('error', () => {});
+    pool.on('error', () => this.keptReads?.forget());
+    // With no session left nothing would hear the server fail.
+    if (role === 'read' && this.keptReads)
+      pool.on('remove', () => {
+        if (!pool.totalCount) this.keptReads?.forget();
+      });
     this.opened[role] = pool;
     // The first schema read awaits this shared initialization before the
     // server listens. Let pg run onConnect on each client and put it back

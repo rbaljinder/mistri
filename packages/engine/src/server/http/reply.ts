@@ -17,6 +17,7 @@ import { ROW_LOCKED_MESSAGE, ROW_LOCKED_RETRY_AFTER_SECONDS } from '../../adapte
 import { POOL_BUSY_MESSAGE, poolBusyRetryAfterSeconds } from '../../adapters/poolMetrics.js';
 import { ERROR_CLAIM_HEADER } from '../../shared/retry.js';
 import { CapturedReply } from './captured.js';
+import { jsonPlain, NOT_PLAIN } from './keptJson.js';
 
 // Policy callbacks may catch an operation failure, but the context still owns
 // its outcome. Do not publish a partial success before that context settles.
@@ -142,30 +143,12 @@ export function linkTraces(link: typeof traceLink): void {
   traceLink = link;
 }
 
-/** True when JSON.parse(JSON.stringify(value)) is identical to value (plain objects/arrays/primitives, no undefined/Date/NaN/Infinity/toJSON). */
-function isJsonDirectSafe(value: unknown, depth = 0): boolean {
-  if (depth > 12) return false;
-  if (value === null) return true;
-  const t = typeof value;
-  if (t === 'string' || t === 'boolean') return true;
-  if (t === 'number') return Number.isFinite(value);
-  if (t !== 'object') return false;
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) {
-      if (!isJsonDirectSafe(value[i], depth + 1)) return false;
-    }
-    return true;
-  }
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return false;
-  const obj = value as Record<string, unknown>;
-  if (typeof obj.toJSON === 'function') return false;
-  const keys = Object.keys(obj);
-  for (let i = 0; i < keys.length; i++) {
-    const k = keys[i]!;
-    if (!isJsonDirectSafe(obj[k], depth + 1)) return false;
-  }
-  return true;
+/** Hand an in-memory reply its body as a fetch would have read it, through JSON text only where nothing else says it. */
+function capture(captured: CapturedReply, status: number, body: unknown): void {
+  const headers = { 'content-type': 'application/json; charset=utf-8' };
+  const plain = isCapturedTenantData(body) ? body : jsonPlain(body);
+  if (plain === NOT_PLAIN) captured.captureJsonText(status, JSON.stringify(body), headers);
+  else captured.captureFrozen(status, plain, headers);
 }
 
 export function send(res: ServerResponse, status: number, body: unknown): void {
@@ -188,14 +171,7 @@ export function send(res: ServerResponse, status: number, body: unknown): void {
       ? traceLink(currentSpan()?.traceId, res.req)
       : undefined;
   if (res instanceof CapturedReply) {
-    const captured = res as unknown as CapturedReply;
-    if (!observe && (isCapturedTenantData(body) || isJsonDirectSafe(body))) {
-      captured.captureFrozen(status, body, { 'content-type': 'application/json; charset=utf-8' });
-      return;
-    }
-    captured.captureJsonText(status, JSON.stringify(observe ? { ...(body as object), observe } : body), {
-      'content-type': 'application/json; charset=utf-8',
-    });
+    capture(res as unknown as CapturedReply, status, observe ? { ...(body as object), observe } : body);
     return;
   }
   if (!observe) {
@@ -232,12 +208,7 @@ export function sendRevalidated(res: ServerResponse, body: unknown, principal: s
   }
   if (res.destroyed || res.writableEnded) return;
   if (res instanceof CapturedReply) {
-    const captured = res as unknown as CapturedReply;
-    if (isCapturedTenantData(body) || isJsonDirectSafe(body)) {
-      captured.captureFrozen(200, body, { 'content-type': 'application/json; charset=utf-8' });
-      return;
-    }
-    captured.captureJsonText(200, JSON.stringify(body), { 'content-type': 'application/json; charset=utf-8' });
+    capture(res as unknown as CapturedReply, 200, body);
     return;
   }
   const frozen = frozenEntryOf(body);

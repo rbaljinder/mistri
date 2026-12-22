@@ -31,6 +31,7 @@ import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { itemKey, readKey, type FirstPaintRead, type FirstPaintItemKind } from '../../shared/firstPaint.js';
 import { BREAKDOWN_BATCH } from '../resourceReadHttp.js';
 import { COUNT_EACH_MAX } from '../../shared/reads.js';
+import { jsonText } from './keptJson.js';
 import { attachLoopbackBody } from './reply.js';
 
 /** The most JSON a page carries, in bytes before compression: a wide catalog's schema is a third of it. */
@@ -191,7 +192,7 @@ class Carried {
       const kept = new Map<string, string>();
       for (const [key, value] of entries) {
         const name = escapeData(JSON.stringify(key));
-        const body = escapeData(JSON.stringify(value));
+        const body = escapeData(jsonText(value));
         const cost = Buffer.byteLength(name) + Buffer.byteLength(body) + 2;
         if (size + cost > most) continue;
         kept.set(name, body);

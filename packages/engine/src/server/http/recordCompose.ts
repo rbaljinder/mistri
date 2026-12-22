@@ -275,7 +275,14 @@ export async function composeRecordPage({
 type Answer = { status: number; body: unknown } | undefined;
 type PlannedPage = { id: string; base: string; sections: ReadSection[]; listTabs?: boolean };
 
-const readKey = (asked: ReadAsk) => `${asked.path}\u0000${canonicalText(asked.body)}`;
+/* One read is matched by its key up to four times in a request, and its body is built once and never written to. */
+const bodyTexts = new WeakMap<object, string>();
+const readKey = (asked: Pick<ReadAsk, 'path' | 'body'>) => {
+  const body = asked.body as object;
+  let text = bodyTexts.get(body);
+  if (text === undefined) bodyTexts.set(body, (text = canonicalText(body)));
+  return `${asked.path}\u0000${text}`;
+};
 
 /**
  * The page the plan will find, found as `/api/pages/plan` finds it

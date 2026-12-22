@@ -8,11 +8,15 @@
  * loaded CI runner as on an idle laptop, so a change that adds a probe per
  * read, a second introspection or a count nobody shows fails a test instead
  * of waiting for someone to profile it. Statements run outside any request
- * (connect-time introspection, a pool's session SETs) are not counted.
+ * (connect-time introspection, a pool's session SETs) are not counted, nor is
+ * the look at SQLite's own change counter that says whether rows already read
+ * still stand (adapters/sqliteKeptReads.ts): it reads no row and no catalog,
+ * and is exempt by its exact text, so any other PRAGMA still counts.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { DatabaseSync, StatementSync } from 'node:sqlite';
+import { CHANGE_LOOK } from '../../packages/engine/src/adapters/sqliteKeptReads.js';
 
 export interface Counted {
   method: string;
@@ -57,8 +61,9 @@ export function countStatements(server: Server, pgClient?: PgClientClass): State
     patches.push({ target, name, original });
     (target as Record<string, unknown>)[name] = function (this: unknown, ...args: unknown[]) {
       const counted = store.getStore();
-      if (counted) {
-        counted.statements.push(text(this, args));
+      const said = counted && text(this, args);
+      if (counted && said !== CHANGE_LOOK) {
+        counted.statements.push(said!);
         counted.engines.push(engine);
       }
       return original.apply(this, args);

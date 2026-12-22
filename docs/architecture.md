@@ -79,6 +79,8 @@ mode: the HTTP server, MCP, tenant serving, commands and jobs, `--reindex`,
 and the print-and-exit modes), `http/trust.ts` (the Host, Origin and
 proxy-identity checks every transport runs — the tenant servers import from
 here), `http/reply.ts` (JSON replies, the bounded body read, `HttpError`),
+`http/keptJson.ts` (what a reply read in memory is without going through JSON
+text, and the served parts whose text is written once),
 `http/door.ts` (the one door every dispatcher holds a request to: the Host,
 the proxy's identity, then a write's Origin and body) and `http/serverCore.ts`
 (what every server built on the engine shares). The App framework's dispatcher
