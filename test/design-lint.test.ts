@@ -1058,3 +1058,92 @@ describe('what an App built in one pass leaves out', () => {
     assert.deepEqual(codes(app({ machine: { ...moving, edges: [] } }, [metric('Open'), rows])), []);
   });
 });
+
+describe('UI craft gates: navigation budget, command-form sprawl, and crowded list columns', () => {
+  test('flags crowded-nav when unfolded sidebar entries exceed 18, but ignores folded secondary groups', () => {
+    const views: Record<string, unknown> = {};
+    const primary: Array<{ view: string }> = [];
+    const secondary: Array<{ view: string }> = [];
+    for (let i = 0; i < 20; i++) {
+      const key = `v${i}`;
+      views[key] = { table: 'sales_order', icon: 'list', show: ['customer_id.name', 'status'] };
+      if (i < 12) primary.push({ view: key });
+      else secondary.push({ view: key });
+    }
+    const base: AppDef = {
+      ...composed,
+      views: views as AppDef['views'],
+      home: [{ view: 'v0' }],
+      nav: [
+        { group: 'primary', label: 'Primary', children: primary },
+        { group: 'secondary', label: 'Secondary', children: secondary },
+      ],
+    };
+    const unfolded = designLint(base, [], schema).map((f) => f.code);
+    assert.ok(unfolded.includes('crowded-nav'));
+
+    const folded = designLint(
+      {
+        ...base,
+        nav: [
+          { group: 'primary', label: 'Primary', children: primary },
+          { group: 'secondary', label: 'Secondary', folded: true, children: secondary } as AppDef['nav'][number],
+        ],
+      },
+      [],
+      schema,
+    ).map((f) => f.code);
+    assert.ok(!folded.includes('crowded-nav'));
+  });
+
+  test('flags command-form-in-nav when three or more non-public command forms are mounted in navigation', () => {
+    const base: AppDef = {
+      ...composed,
+      views: {
+        orders: { table: 'sales_order', icon: 'list', show: ['customer_id.name', 'status'] },
+        newA: { command: 'createA', icon: 'plus' },
+        newB: { command: 'createB', icon: 'plus' },
+        newC: { command: 'createC', icon: 'plus' },
+        pubIntake: { command: 'submitPublic', public: true, icon: 'mail' },
+      } as unknown as AppDef['views'],
+      nav: [
+        {
+          group: 'work',
+          label: 'Work',
+          children: [{ view: 'orders' }, { view: 'newA' }, { view: 'newB' }, { view: 'newC' }, { view: 'pubIntake' }],
+        },
+      ],
+    };
+    const found = designLint(base, [], schema).map((f) => f.code);
+    assert.ok(found.includes('command-form-in-nav'));
+
+    const cleanNav = designLint(
+      {
+        ...base,
+        nav: [{ group: 'work', label: 'Work', children: [{ view: 'orders' }, { view: 'newA' }, { view: 'pubIntake' }] }],
+      },
+      [],
+      schema,
+    ).map((f) => f.code);
+    assert.ok(!cleanNav.includes('command-form-in-nav'));
+  });
+
+  test('flags crowded-list-columns when a fit list shows more than 7 columns, unless sizing is scroll', () => {
+    const eightCols = ['customer_id.name', 'status', 'total', 'is_rush', 'ordered_on', 'boxes', 'carrier', 'customer_id.city'];
+    const fitApp: AppDef = {
+      ...composed,
+      views: {
+        orders: { table: 'sales_order', icon: 'list', show: eightCols },
+      } as unknown as AppDef['views'],
+    };
+    assert.ok(designLint(fitApp, [], schema).some((f) => f.code === 'crowded-list-columns'));
+
+    const scrollApp: AppDef = {
+      ...composed,
+      views: {
+        orders: { table: 'sales_order', icon: 'list', sizing: 'scroll', show: eightCols },
+      } as unknown as AppDef['views'],
+    };
+    assert.ok(!designLint(scrollApp, [], schema).some((f) => f.code === 'crowded-list-columns'));
+  });
+});

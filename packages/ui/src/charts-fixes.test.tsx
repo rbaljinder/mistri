@@ -134,6 +134,15 @@ describe('DonutChart', () => {
     expect([...container.querySelectorAll('table.chart-data thead th')].map((th) => th.textContent)).toEqual(['Teil', 'Wert', 'Anteil']);
     expect(container.textContent).toContain('1 fehlt');
   });
+
+  it('gives two-word center labels room to wrap cleanly at size 155 without forcing nowrap', () => {
+    const { container } = render(<DonutChart data={data.slice(0, 2)} size={155} centerValue="42" centerLabel="Deploy gates" />);
+    const center = container.querySelector('.nx-donut-center') as HTMLElement;
+    const label = container.querySelector('.nx-donut-label') as HTMLElement;
+    expect(Number.parseInt(center.style.maxWidth, 10)).toBeGreaterThanOrEqual(90);
+    expect(label.style.whiteSpace).not.toBe('nowrap');
+    expect(label.textContent).toBe('Deploy gates');
+  });
 });
 
 describe('BreakdownList string values', () => {

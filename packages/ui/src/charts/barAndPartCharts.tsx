@@ -886,8 +886,8 @@ export function DonutChart(props: DonutChartProps) {
     Number.isFinite(arc.seg.value) && arc.seg.value < 0 ? '—' : `${(arc.frac * 100).toFixed(arc.frac > 0 && arc.frac < 0.01 ? 1 : 0)}%`;
   const sayValue = (arc: (typeof arcs)[number]) => formatValue(Number.isFinite(arc.seg.value) ? arc.seg.value : 0);
 
-  const innerHole = Math.max(28, Math.round(radius * 2 - thickness - 12));
-  const isCompact = size < 148;
+  const innerHole = Math.max(40, Math.round((radius - thickness / 2) * 2 - 8));
+  const isCompact = size < 168;
 
   return (
     <div ref={ref} className={cx('nx-donut-wrap', className)} data-empty={isEmpty ? '' : undefined}>
@@ -936,11 +936,11 @@ export function DonutChart(props: DonutChartProps) {
           </g>
         </svg>
 
-        <div className="nx-donut-center" style={{ maxWidth: innerHole, overflow: 'hidden' }}>
+        <div className="nx-donut-center" style={{ maxWidth: innerHole, maxHeight: innerHole, overflow: 'hidden' }}>
           <div
             className="nx-donut-value"
             style={{
-              ...(isCompact ? { fontSize: `${Math.max(11, Math.round(size * 0.11))}px` } : {}),
+              ...(isCompact ? { fontSize: `${Math.max(12, Math.round(size * 0.12))}px` } : {}),
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
@@ -949,15 +949,7 @@ export function DonutChart(props: DonutChartProps) {
             {displayValue}
           </div>
           {displayLabel && (
-            <div
-              className="nx-donut-label"
-              style={{
-                ...(isCompact ? { fontSize: `${Math.max(9, Math.round(size * 0.075))}px` } : {}),
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
+            <div className="nx-donut-label" style={isCompact ? { fontSize: `${Math.max(10, Math.round(size * 0.072))}px` } : undefined}>
               {displayLabel}
             </div>
           )}

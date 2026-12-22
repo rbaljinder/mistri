@@ -233,6 +233,10 @@ export interface Probe {
   scrolls?: string[];
   /** Identical visible page/section headings rendered simultaneously on the same screen. */
   duplicateHeadings?: string[];
+  /** Table column headers (`.th-label`) or donut center labels (`.nx-donut-label`) truncated with ellipsis or overflow. */
+  truncatedHeaders?: string[];
+  /** Dashboard KPI cards that wrap alone onto a lower row and stretch far wider than their siblings. */
+  orphanCards?: Array<{ where: string; count: number; width: number; siblingWidth: number }>;
 }
 
 /**
@@ -627,6 +631,35 @@ export function probePage(input: { tap: number; record: boolean }): Probe {
   }
   const duplicateHeadings = [...headingCounts.entries()].filter(([, c]) => c > 1).map(([text]) => text);
 
+  const truncatedHeaders: string[] = [];
+  for (const el of document.querySelectorAll<HTMLElement>('.th-label, .nx-donut-label')) {
+    if (!shown(el) || el.clientWidth === 0 || !seen(el)) continue;
+    if (el.scrollWidth - el.clientWidth > 1 || el.scrollHeight - el.clientHeight > 1) {
+      truncatedHeaders.push(say(el));
+    }
+  }
+
+  const orphanCards: NonNullable<Probe['orphanCards']> = [];
+  if (view.width >= 768) {
+    for (const strip of document.querySelectorAll<HTMLElement>('.dash-strip .home-cards')) {
+      if (!shown(strip)) continue;
+      const cards = [...strip.querySelectorAll<HTMLElement>(':scope > .home-card')].filter(shown);
+      if (cards.length < 3) continue;
+      const boxes = cards.map((card) => card.getBoundingClientRect());
+      const last = boxes[boxes.length - 1]!;
+      const prev = boxes[boxes.length - 2]!;
+      if (last.top >= prev.bottom - 2 && prev.width > 0 && last.width > prev.width * 1.6) {
+        const heading = strip.closest('.dash-strip, section')?.querySelector('h2, h3')?.textContent?.trim();
+        orphanCards.push({
+          where: heading ? `"${heading.slice(0, 40)}"` : 'a KPI strip',
+          count: cards.length,
+          width: Math.round(last.width),
+          siblingWidth: Math.round(prev.width),
+        });
+      }
+    }
+  }
+
   const windows = (globalThis as unknown as { __twShift?: { windows: number[] } }).__twShift?.windows ?? [0];
   return {
     sideways,
@@ -639,6 +672,8 @@ export function probePage(input: { tap: number; record: boolean }): Probe {
     axes,
     ...(title ? { title } : {}),
     ...(duplicateHeadings.length ? { duplicateHeadings } : {}),
+    ...(truncatedHeaders.length ? { truncatedHeaders: truncatedHeaders.slice(0, 12) } : {}),
+    ...(orphanCards.length ? { orphanCards } : {}),
     shift: Math.round(Math.max(...windows) * 1000) / 1000,
     scrolls,
   };

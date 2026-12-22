@@ -26,10 +26,10 @@ Assumed, not asked (strike what is wrong): <list, or none>
 
 - <thing>: <fields>; belongs to <thing>; states <a → b → c>
 
-**Screens** (the nav, in order, and what each shows)
+**Screens** (the nav, in order — at most 16 entries across 3–4 groups; create forms stay on list actions / command palette, not in the sidebar)
 
-1. <Overview: the figures and the newest rows>
-2. <List: columns, tabs, search>
+1. <Signature home / cockpit: hero or KPI strip, live signals, waiting work>
+2. <List: 4–7 columns, tabs, search>
 3. <Record page: what is on it, what it links to>
 
 **Commands** (each with what it refuses)
@@ -42,7 +42,7 @@ Assumed, not asked (strike what is wrong): <list, or none>
 | --- | --- | --- | --- |
 | <role> | <things or all> | <things or none> | <commands> |
 
-**Theme direction:** <look, color, density, and the one thing the App should feel like>
+**Brand & theme direction:** <built-in preset (`signal`, `graphite`, `porcelain`, `storefront`, `parlor`, `lumen`, …) or `defineTheme`, brand `accent` hex or palette, custom SVG `ui.logo` mark, density, and the signature home screen's focal visual>
 
 **Not in this build:** <what the person asked about that waits, and why>
 
