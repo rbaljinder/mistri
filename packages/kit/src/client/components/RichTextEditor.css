@@ -24,6 +24,13 @@
   background: var(--raised);
   color: var(--ink-muted);
 }
+.rich-editor.is-review-only {
+  background: var(--field-fill, var(--surface));
+  color: var(--ink);
+}
+.rich-editor.is-review-only .rich-text-editable {
+  user-select: text;
+}
 .rich-toolbar {
   display: flex;
   flex-wrap: wrap;
