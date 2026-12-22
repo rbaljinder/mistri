@@ -39,7 +39,8 @@ vi.mock('../../../../kit/src/client/sessionIdentity.js', () => ({
 vi.mock('../../../../kit/src/client/components/Value.js', () => ({
   Value: ({ value }: { value: unknown }) => <span>{String(value)}</span>,
 }));
-const { Checklist, canShowChecklist } = await import('./Checklist.js');
+const { Checklist } = await import('./Checklist.js');
+const { canShowChecklist } = await import('./checklistFit.js');
 const { updateAttempts } = await import('../../../../kit/src/client/updateAttempts.js');
 const spec = { kind: 'checklist' as const, primary: 'name', checked: 'completed' };
 const row = { id: '9007199254740993', name: 'Buy bread', completed: false };

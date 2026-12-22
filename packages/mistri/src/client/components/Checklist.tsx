@@ -6,7 +6,7 @@ import type { TrailList } from '@mistriwork/kit/client/recordTrail.js';
 import { recordKey } from '@mistriwork/kit/client/resourceRequests.js';
 import { sessionIdentity, subscribeSessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { updateAttempts, type UpdateOwner } from '@mistriwork/kit/client/updateAttempts.js';
-import { columnKind, expectedValues, primaryKey, type TableMeta } from '@mistriwork/engine/shared/schema.js';
+import { columnKind, expectedValues, type TableMeta } from '@mistriwork/engine/shared/schema.js';
 import type { AppChecklist } from '@mistriwork/engine/shared/listPresentations.js';
 import { Value } from '@mistriwork/kit/client/components/Value.js';
 import { namedCell } from '@mistriwork/kit/client/components/listColumn.js';
@@ -201,15 +201,5 @@ function ChecklistRow({
       </div>
       {id && ordering.menu(id)}
     </li>
-  );
-}
-
-/** Advanced queries can return aggregates, or omit required fields. Keep their grid. */
-export function canShowChecklist(table: TableMeta | undefined, columns: string[] | undefined, spec: ChecklistSpec): table is TableMeta {
-  return Boolean(
-    table &&
-    primaryKey(table).length &&
-    [spec.primary, spec.checked, ...(spec.lines ?? []), ...primaryKey(table)].every((name) => columns?.includes(name)) &&
-    columnKind(table.columns.find((c) => c.name === spec.checked)?.type ?? '') === 'boolean',
   );
 }
