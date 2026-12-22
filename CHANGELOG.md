@@ -7,7 +7,9 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
-## Unreleased
+## 1.27.0 — 2026-12-22
+
+Ships ten redrawn built-in looks with shared layout, contrast, responsive, and stylesheet fixes plus `cards: 'open'`, `board: 'plain'`, and `--layer-*` tokens; a real-policy `mistri policy verify` runner with `policy.lock` snapshots; UI craft polish, dual Y-axis charts, sidebar/topbar logo parity, and `check --design` / `grade` gates; attributed rich-text change proposals (`RichTextReviewAdapter`, `ProposalReviewList`) and server-confirmed async actions (`useConfirmedAction`); opt-in SQLite/PostgreSQL `record-comments` provisioning and tenant lockout hardening; record-keyed sheet editing and optimistic-concurrency branding saves (`409 branding_changed`); and comprehensive React StrictMode / `<Activity>`, multi-tab offline queue (`insert-receipts`), live sync, shard-move, tenant-erasure, and PostgreSQL leader-election reliability fixes.
 
 **Two things change under an App that changes nothing.** `mistri policy verify` now tests the App's own policy and can fail in a CI that passed (the first three entries). And every built-in look but Storefront is redrawn (the entries after them), each with what to extend it with to keep what it had; an App in Porcelain gets a deep cobalt menu.
 
