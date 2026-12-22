@@ -47,7 +47,18 @@ export interface DraftSessionHandle {
 
 type EditorPassthroughProps = Pick<
   ComponentProps<typeof RichTextEditor>,
-  'mentions' | 'pictures' | 'onProblem' | 'onKey' | 'onPopupChange'
+  | 'mentions'
+  | 'pictures'
+  | 'onProblem'
+  | 'onKey'
+  | 'onPopupChange'
+  | 'review'
+  | 'onAnchorComment'
+  | 'bubbleMenu'
+  | 'slashCommands'
+  | 'showWordCount'
+  | 'allowExport'
+  | 'onExportMarkdown'
 >;
 
 export interface CollaborativeRichTextProps extends EditorPassthroughProps {

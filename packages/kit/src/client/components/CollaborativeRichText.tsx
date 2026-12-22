@@ -80,6 +80,13 @@ function DraftView(props: {
   onProblem?: CollaborativeRichTextProps['onProblem'];
   onKey?: CollaborativeRichTextProps['onKey'];
   onPopupChange?: CollaborativeRichTextProps['onPopupChange'];
+  review?: CollaborativeRichTextProps['review'];
+  onAnchorComment?: CollaborativeRichTextProps['onAnchorComment'];
+  bubbleMenu?: CollaborativeRichTextProps['bubbleMenu'];
+  slashCommands?: CollaborativeRichTextProps['slashCommands'];
+  showWordCount?: CollaborativeRichTextProps['showWordCount'];
+  allowExport?: CollaborativeRichTextProps['allowExport'];
+  onExportMarkdown?: CollaborativeRichTextProps['onExportMarkdown'];
   onValueChange?: (html: string) => void;
   state: DraftState;
   extensions?: ReturnType<typeof buildExtensions>;
@@ -96,7 +103,9 @@ function DraftView(props: {
     offline: say('draftOffline'),
     rejected: say('draftRejected'),
   }[status];
-  const disabled = status === 'rejected' || Boolean(props.readOnly || props.state.readOnly);
+  const locked = status === 'rejected' || Boolean(props.readOnly || props.state.readOnly);
+  const canSuggestLocked = locked && Boolean(props.review?.canSuggest);
+  const effectiveReview = props.review ? (locked ? { ...props.review, canEdit: false } : props.review) : undefined;
   return (
     <div className={`rich-field rich-shared ${props.className ?? ''}`}>
       <div className="rich-session">
@@ -122,12 +131,19 @@ function DraftView(props: {
           id={props.id}
           describedBy={props.describedBy}
           placeholder={props.placeholder}
-          disabled={disabled}
+          disabled={locked && !canSuggestLocked}
           mentions={props.mentions}
           pictures={props.pictures}
           onProblem={props.onProblem}
           onKey={props.onKey}
           onPopupChange={props.onPopupChange}
+          review={effectiveReview}
+          onAnchorComment={props.onAnchorComment}
+          bubbleMenu={props.bubbleMenu}
+          slashCommands={props.slashCommands}
+          showWordCount={props.showWordCount}
+          allowExport={props.allowExport}
+          onExportMarkdown={props.onExportMarkdown}
           value=""
           onChange={(html) => latest.current?.(html)}
         />
@@ -168,6 +184,13 @@ function Draft(props: CollaborativeRichTextProps) {
       onProblem={props.onProblem}
       onKey={props.onKey}
       onPopupChange={props.onPopupChange}
+      review={props.review}
+      onAnchorComment={props.onAnchorComment}
+      bubbleMenu={props.bubbleMenu}
+      slashCommands={props.slashCommands}
+      showWordCount={props.showWordCount}
+      allowExport={props.allowExport}
+      onExportMarkdown={props.onExportMarkdown}
       onValueChange={props.onValueChange}
       state={state}
       extensions={session?.extensions}
@@ -198,6 +221,13 @@ function SharedDraft(props: CollaborativeRichTextProps & { session: DraftSession
       onProblem={props.onProblem}
       onKey={props.onKey}
       onPopupChange={props.onPopupChange}
+      review={props.review}
+      onAnchorComment={props.onAnchorComment}
+      bubbleMenu={props.bubbleMenu}
+      slashCommands={props.slashCommands}
+      showWordCount={props.showWordCount}
+      allowExport={props.allowExport}
+      onExportMarkdown={props.onExportMarkdown}
       onValueChange={props.onValueChange}
       state={session.state}
       extensions={extensions}

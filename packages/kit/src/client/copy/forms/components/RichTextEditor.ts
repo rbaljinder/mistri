@@ -45,6 +45,8 @@ export const say = defineMessages({
   copiedMarkdown: 'Copied Markdown',
   insertBlock: 'Insert block',
   selectionFormatting: 'Selection formatting',
+  reviewSelection: 'Review selection',
+  suggestChange: 'Suggest change',
   commentOnSelection: 'Comment on selection',
   comment: 'Comment',
   picture: 'Add picture',
