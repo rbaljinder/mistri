@@ -1408,12 +1408,9 @@
     }
   }
   /* Its figures are set as the look sets a figure (`type.roles.figure`), a size under a dashboard's: a balance in
-     the body's size under a label read as one more field. A date, a name or a sentence in a summary stays text. */
-  :root[data-look-fields='card'][data-type-figure~='face'] .page-field-summary .page-field > dd:has(> .num-value, > .tone-figure),
-  :root[data-look-fields='card'][data-type-figure~='face'] .page-field-summary .page-field > dd > .num-value {
+     the body's size under a label read as one more field. A name or a sentence in a summary stays text. */
+  :root[data-look-fields='card'][data-type-figure~='face'] .page-field-summary .page-field > dd:has(:is(.num-value, .date-value, .tone-figure):not(.page-field-note *)) {
     font-family: var(--type-figure-font);
-  }
-  :root[data-look-fields='card'][data-type-figure~='face'] .page-field-summary .page-field > dd:has(> .num-value, > .tone-figure) {
     font-size: var(--text-xl);
     font-weight: var(--type-figure-weight, 500);
     letter-spacing: var(--type-figure-tracking, normal);

@@ -1075,9 +1075,11 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   }
   /* A record's summary figures are the strip's figures a size down: in the stat's hand (`type.roles.figure`, else the
      interface face a stat is set in), not the column's data face, and a toned one in the same hand as its neighbours:
-     "$1,502.50" owed in one face beside "$8,477.50" charged in another read as two kinds of value. */
-  html:root:root[data-theme-style] .app-mode .page-field-summary .page-field > dd:has(> .num-value, > .tone-figure),
-  html:root:root[data-theme-style] .app-mode .page-field-summary .page-field > dd > :is(.num-value, .tone-figure) {
+     "$1,502.50" owed in one face beside "$8,477.50" charged in another read as two kinds of value, and so did the
+     date a resident moved in. A value the reader may edit is inside its edit control, so it is asked for at any depth;
+     the note under a figure is a sentence. */
+  html:root:root[data-theme-style] .app-mode .page-field-summary .page-field > dd:has(:is(.num-value, .date-value, .tone-figure):not(.page-field-note *)),
+  html:root:root[data-theme-style] .app-mode .page-field-summary .page-field > dd :is(.num-value, .date-value, .tone-figure):not(.page-field-note *) {
     font-family: var(--type-figure-font, var(--sans));
     font-weight: var(--type-figure-weight, 600);
   }
