@@ -73,6 +73,17 @@ test('a reply refused after the reader went on is said, not put on the wrong thr
   expect(box().value).toBe('To the first');
 });
 
+test('a reply refused once its reader is back on its thread puts the words back in the box', async () => {
+  const one = later();
+  const view = render(thread(7, () => one.until));
+  send('To the seventh');
+  view.rerender(thread(2, () => one.until));
+  view.rerender(thread(7, () => one.until));
+  await act(async () => one.fail(new Error('Offline.')));
+  expect(screen.getByRole('alert')).toHaveTextContent('Offline.');
+  expect(box().value).toBe('To the seventh');
+});
+
 test('a reply refused once the room has started over is there when its thread is opened again', async () => {
   const one = later();
   const view = render(thread(1, () => one.until));

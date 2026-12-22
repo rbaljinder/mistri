@@ -148,8 +148,11 @@ export function InboxLayout({
       if (here()) setReplyDraft('');
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
-      if (here()) setReplyError(why);
-      else {
+      if (here()) {
+        setReplyError(why);
+        // Gone to another thread and back meanwhile, its reader finds the box blank: the words are put back in it.
+        setReplyDraft((now) => now || trimmed);
+      } else {
         unsent.set(thread, trimmed);
         toast(say('replyNotSent', { title: detailTitle, reason: why }), 'error');
       }
