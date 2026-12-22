@@ -157,21 +157,61 @@ export function openSqliteTenantReadSource(
     const physicalSchema = mapScopeCatalog(owned.physicalSchema, new Map([...physicalIds.keys()].map((id) => [id, id])));
     // A snapshot, so every read's composition with it is kept (tenantReadScope.ts).
     const allTrue: RowScope = snapshotRowScope(owned.schema, Object.fromEntries([...logicalIds.keys()].map((id) => [id, true])));
+    const expectedTables = new Set(owned.physicalSchema.tables.map((table) => table.id));
     let definitions: Map<string, string> | undefined;
-    const attestCatalog = () => {
-      const actual = readSqliteReadCatalog(db);
-      if ([...physicalIds.keys()].some((id) => !actual.readable.has(id))) return denyTenant();
-      assertTenantOwnership(owned, { ...owned, physicalSchema: actual.schema });
+    let lastLoggedSchemaVersion: string | undefined;
+    const logSchemaDrift = (seen: string, actualTables?: ReadonlySet<string>, changedDdl?: readonly string[]) => {
+      if (!definitions || lastLoggedSchemaVersion === seen) return;
+      lastLoggedSchemaVersion = seen;
+      const parts: string[] = [];
+      if (actualTables) {
+        const added = [...actualTables].filter((id) => !expectedTables.has(id)).sort();
+        const removed = [...expectedTables].filter((id) => !actualTables.has(id)).sort();
+        if (added.length) parts.push(`unexpected table(s): ${added.join(', ')}`);
+        if (removed.length) parts.push(`missing table(s): ${removed.join(', ')}`);
+      }
+      if (changedDdl?.length) parts.push(`modified DDL: ${changedDdl.join(', ')}`);
+      const detail = parts.length ? parts.join('; ') : 'schema or trigger metadata changed';
+      console.error(
+        `mistri: tenant read source for app "${owned.appId}" refused reads after SQLite schema changed (${detail}). Restart the server if this schema change was intentional.`,
+      );
+    };
+    const attestCatalog = (seen: string) => {
+      let actual: ReturnType<typeof readSqliteReadCatalog>;
+      try {
+        actual = readSqliteReadCatalog(db);
+      } catch (error) {
+        logSchemaDrift(seen);
+        throw error;
+      }
+      const actualTables = new Set(actual.schema.tables.map((table) => table.id));
+      if ([...physicalIds.keys()].some((id) => !actual.readable.has(id))) {
+        logSchemaDrift(seen, actualTables);
+        return denyTenant();
+      }
+      try {
+        assertTenantOwnership(owned, { ...owned, physicalSchema: actual.schema });
+      } catch (error) {
+        logSchemaDrift(seen, actualTables);
+        throw error;
+      }
       // Catalog authority intentionally omits collations. Pin actual mapped DDL
       // too: changing a policy column to NOCASE/RTRIM must not widen its filter.
       const ddl = new Map<string, string>();
       for (const row of db.prepare("SELECT name, sql FROM main.sqlite_schema WHERE type = 'table'").all()) {
         if (typeof row.name === 'string' && physicalIds.has(row.name)) {
-          if (typeof row.sql !== 'string') return denyTenant();
+          if (typeof row.sql !== 'string') {
+            logSchemaDrift(seen, actualTables, [row.name]);
+            return denyTenant();
+          }
           ddl.set(row.name, row.sql);
         }
       }
-      if (ddl.size !== physicalIds.size || (definitions && [...definitions].some(([id, sql]) => ddl.get(id) !== sql))) return denyTenant();
+      const changedDdl = definitions ? [...definitions].filter(([id, sql]) => ddl.get(id) !== sql).map(([id]) => id) : [];
+      if (ddl.size !== physicalIds.size || changedDdl.length > 0) {
+        logSchemaDrift(seen, actualTables, changedDdl);
+        return denyTenant();
+      }
       definitions ??= ddl;
     };
     /* A field report measured a whole catalog scan inside every read. Any DDL
@@ -186,7 +226,7 @@ export function openSqliteTenantReadSource(
       const seen = fingerprint();
       if (seen === attested) return;
       attested = undefined;
-      attestCatalog();
+      attestCatalog(seen);
       attested = seen;
     };
 

@@ -10,6 +10,7 @@
  */
 import type { PageDef } from '@mistriwork/engine/shared/page.js';
 import type { AppDef } from '../../shared/app.js';
+import { appUsesRecordComments } from '../../shared/appModel.js';
 import { capturedJobModule, type JobModule } from '../jobs/jobModule.js';
 
 /** The stores whose need an App's declaration decides. A store not listed (the command journal, the tenant stores) is bound by other means. */
@@ -23,6 +24,7 @@ export const DECLARABLE_STORES: readonly string[] = [
   'decisions',
   'tenant-sandboxes',
   'live-change',
+  'record-comments',
   'preferences',
 ];
 
@@ -50,6 +52,8 @@ export async function declaredStores(app: AppDef, pages: readonly PageDef[] = []
   if (resources.some(([, resource]) => resource.clone !== undefined)) declared.add('tenant-sandboxes');
   /* Live sync's change store: a page showing any resource is told of its writes. */
   if (resources.length) declared.add('live-change');
+  /* Record comments store: provisioned explicitly when the App enables comments. */
+  if (appUsesRecordComments(app)) declared.add('record-comments');
   /* A person's App-wide picks follow them across devices where the store is; without it they stay in the browser. */
   if (app.choose) declared.add('preferences');
   return DECLARABLE_STORES.filter((id) => declared.has(id));

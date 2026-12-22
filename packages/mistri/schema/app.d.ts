@@ -4683,6 +4683,11 @@ export interface AppConfig {
    * `--no-live` turns it off whatever the App says. A resource leaves it with its own `live: false`.
    */
   live?: boolean | { presence?: boolean };
+  /**
+   * Whether the App mounts `/api/record-comments` (off by default unless `true` or a view `drawer` includes `'comments'`).
+   * Provision the `record-comments` store explicitly with `mistri migrate stores up` before serving.
+   */
+  comments?: boolean;
   /** The module that draws the App's controls — `uiKit: './ui/kit.tsx'`, whose default export is
       `defineUiKit({ Button, Modal, … })` from `@mistriwork/mistri/page`. A slot the kit leaves out draws as the
       platform's own; the page around the controls stays the platform's. `mistri check` refuses a slot the kit does not
