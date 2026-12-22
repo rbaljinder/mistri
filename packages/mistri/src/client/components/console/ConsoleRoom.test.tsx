@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { useState, type ReactNode } from 'react';
-import { act, cleanup, fireEvent, render as renderDom, screen, waitFor, within } from '@testing-library/react';
+import { configure, act, cleanup, fireEvent, render as renderDom, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { fixtureHost, fixtures, SectionFrame } from '../sdk/fixture.js';
 import { UiPageContext } from '../sdk/context.js';
@@ -9,6 +9,9 @@ import { ExperimentResults } from './ExperimentResults.js';
 import { computeExperimentStatistics } from '../../../server/experiments/statistics.js';
 import type { ExperimentResult } from '../../../server/experiments/contracts.js';
 import { ConsoleFailure, consoleRequest, editedValue, type ConsoleRequest, type FlagDetail } from './model.js';
+
+/* As an App in development draws it: what a room is told after its effects were run twice still reaches it. */
+configure({ reactStrictMode: true });
 
 afterEach(() => {
   cleanup();

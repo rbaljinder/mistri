@@ -1,10 +1,13 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { cleanup, fireEvent, render as renderDom, screen, waitFor, within } from '@testing-library/react';
+import { configure, cleanup, fireEvent, render as renderDom, screen, waitFor, within } from '@testing-library/react';
 import { fixtureHost, fixtures, SectionFrame } from '../sdk/fixture.js';
 import { ConsolePanel } from './ConsoleRoom.js';
 import { needsCleanup } from './FlagTable.js';
 import type { ConsoleRequest, FlagRow } from './model.js';
+
+/* As an App in development draws it: what a room is told after its effects were run twice still reaches it. */
+configure({ reactStrictMode: true });
 
 afterEach(() => {
   cleanup();
@@ -190,6 +193,8 @@ test('the row switch asks for a reason and turns a flag off with the revision it
   );
   // Read-only grants see the status, not a switch.
   await screen.findByRole('button', { name: 'layout' });
+  const reads = () => request.mock.calls.filter(([path]) => path.startsWith('/scopes/')).length;
+  const before = reads();
   expect(screen.queryByRole('switch', { name: /layout/ })).toBeNull();
   fireEvent.click(screen.getByRole('switch', { name: 'Turn finder off' }));
   fireEvent.click(screen.getByRole('button', { name: 'Turn off' }));
@@ -199,7 +204,7 @@ test('the row switch asks for a reason and turns a flag off with the revision it
   fireEvent.click(screen.getByRole('button', { name: 'Turn off' }));
   await screen.findByText('finder is off, recorded at revision 4.');
   expect(kill).toHaveBeenCalledWith({ expectedRevision: 3, reason: 'Checkout errors' });
-  await waitFor(() => expect(request.mock.calls.filter(([path]) => path.startsWith('/scopes/')).length).toBe(2));
+  await waitFor(() => expect(reads()).toBe(before + 1));
 });
 
 test('a flag needs cleanup only when settled and dated', () => {

@@ -43,6 +43,13 @@ export function TimelineComposer({
   const [sending, setSending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const label = useId();
+  /* The box is locked while its message is out, and a locked box takes no focus: the caret goes back once it is free. */
+  const back = useRef(false);
+  useEffect(() => {
+    if (sending || !back.current) return;
+    back.current = false;
+    (input.current ?? shellById(label))?.focus();
+  }, [sending, label]);
   const offered = modes.map(([id]) => id).join(' ');
   /* A custom section's useComposer().fill lands here: the words in the box, the mode chosen where it is offered,
      the caret in the box — and nothing sent. */
@@ -72,9 +79,10 @@ export function TimelineComposer({
     try {
       const outcome = await commandHandle(ref).run(recordKey, { [field?.name ?? 'body']: words }, { label: mode[2] });
       if (outcome.status === 'applied') {
-        setText('');
+        // Words a section or a template put here meanwhile are the next message.
+        setText((now) => (now === text ? '' : now));
+        back.current = true;
         onSent();
-        input.current?.focus();
       }
     } catch (error) {
       toast((error as Error).message, 'error');

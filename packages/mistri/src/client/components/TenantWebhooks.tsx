@@ -7,7 +7,7 @@
  * Reuses `IntegrationsForm.css` and `@mistriwork/ui` primitives so zero new CSS
  * bytes are added to the client bundle.
  */
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { captureSessionIdentity, captureTenantLease } from '@mistriwork/kit/client/sessionIdentity.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
@@ -94,20 +94,29 @@ export function TenantWebhooks({ basePath = '/api/tenant/webhooks' }: { basePath
   const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  /* A load reads the endpoint chosen as it starts, not as the one that asked for it was drawn, and an answer another
+     load has been asked for since is left alone. */
+  const chosen = useRef(selectedEndpoint);
+  chosen.current = selectedEndpoint;
+  const loads = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++loads.current;
+    const endpoint = chosen.current;
     try {
       const [epRes, delRes] = await Promise.all([
         webhookRequest<{ endpoints: TenantWebhookEndpointItem[] }>(`${root}/endpoints`, 'GET'),
         webhookRequest<{ deliveries: TenantWebhookDeliveryItem[] }>(
-          `${root}/deliveries${selectedEndpoint ? `?endpointId=${encodeURIComponent(selectedEndpoint)}` : ''}`,
+          `${root}/deliveries${endpoint ? `?endpointId=${encodeURIComponent(endpoint)}` : ''}`,
           'GET',
         ),
       ]);
+      if (mine !== loads.current) return;
       setEndpoints(epRes.endpoints);
       setDeliveries(delRes.deliveries);
       setFailed('');
       setForbidden(false);
     } catch (error) {
+      if (mine !== loads.current) return;
       const status = (error as { status?: number }).status;
       if (status === 403) {
         setForbidden(true);
@@ -116,11 +125,11 @@ export function TenantWebhooks({ basePath = '/api/tenant/webhooks' }: { basePath
         setFailed(error instanceof Error ? error.message : say('couldNotLoad'));
       }
     }
-  }, [root, selectedEndpoint]);
+  }, [root]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, selectedEndpoint]);
 
   const register = async (event: FormEvent) => {
     event.preventDefault();
@@ -193,7 +202,10 @@ export function TenantWebhooks({ basePath = '/api/tenant/webhooks' }: { basePath
     setMessage('');
     try {
       await webhookRequest(`${root}/endpoints/${encodeURIComponent(endpoint.id)}`, 'DELETE');
-      if (selectedEndpoint === endpoint.id) setSelectedEndpoint('');
+      if (selectedEndpoint === endpoint.id) {
+        chosen.current = '';
+        setSelectedEndpoint('');
+      }
       await load();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : say('failed'));

@@ -261,6 +261,14 @@ test("a tenant's branding is read by its members, saved only by its editors, and
   });
   assert.equal(saved.status, 200, saved.text);
   assert.equal(saved.body.revision, 1);
+  // Made from the revision the other admin has since replaced: refused, and what they saved stands.
+  const late = await f.data('/api/branding/save', editor, { branding: { name: 'Late Co' }, revision: 0 });
+  assert.equal(late.status, 409, late.text);
+  assert.equal(late.body.code, 'branding_changed');
+  assert.equal(late.body.outcome, 'not_applied');
+  const standing = await f.data('/api/branding', editor, {});
+  assert.equal(object(standing.body.branding).name, 'North Co');
+  assert.equal(standing.body.revision, 1);
   const logo = object(object(saved.body.branding).logo);
   assert.match(String(logo.hash), /^[0-9a-f]{64}$/);
   assert.equal(logo.type, 'image/svg+xml');

@@ -13,12 +13,14 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import * as maintenance from '@mistriwork/mistri/maintenance';
-import { BRANDING_TABLES } from '../packages/mistri/src/adapters/branding/branding.js';
+import { MemoryCacheStore } from '../packages/engine/src/adapters/cache/cacheStore.js';
+import { BRANDING_TABLES, BrandingChanged } from '../packages/mistri/src/adapters/branding/branding.js';
 import { loadApp } from '../packages/mistri/src/server/app/apps.js';
 import { appAuthStore } from '../packages/mistri/src/server/auth/auth.js';
 import { prepareDev } from '../packages/mistri/src/server/cli/devMode.js';
 import { runTenantCommand } from '../packages/mistri/src/server/cli/tenantCommand.js';
 import { ADMINISTRATION_JOURNAL_TABLES as journal } from '../packages/mistri/src/server/tenant/tenantAdministrationJournal.js';
+import { saveTenantBranding } from '../packages/mistri/src/server/tenant/tenantMaintenance.js';
 import { TENANT_TABLES as tables } from '../packages/mistri/src/server/tenant/tenantStore.js';
 import { scratch } from './support/scratch.js';
 
@@ -307,6 +309,31 @@ test("brand saves a tenant's branding through the checks a tenant admin's save m
   assert.match(refused.err, /north's branding was not saved:\n {2}This App does not let a customer change "preset"\./);
   assert.match((await f.run('brand', 'south', '--name', 'South')).err, /"south" is not a tenant of lending/);
   assert.equal(f.branding().length, 1);
+});
+
+test("brand lays a name over what is saved now: over an older copy it is refused, and nothing a tenant's admin saved is undone", async (t) => {
+  const f = await fixture(t, false, true, true);
+  assert.equal((await f.run('init', 'north')).code, 0);
+  const file = join(f.directory, 'branding.json');
+  writeFileSync(file, JSON.stringify({ accent: '#1d4ed8' }));
+  assert.equal((await f.run('brand', 'north', '--name', 'Old')).code, 0);
+  // The cache the deployment shares still says the first save when the second has replaced it.
+  const cache = new MemoryCacheStore();
+  await cache.set('mistri:branding:lending:north', JSON.stringify({ value: '{"name":"Old"}', revision: 1 }), 60_000);
+  assert.equal((await f.run('brand', 'north', '--file', file)).code, 0);
+  const { app } = await loadApp(f.appDir);
+  const rename = () =>
+    saveTenantBranding({ sqlite: join(f.directory, 'business.db') }, binding, {
+      app,
+      tenantId: 'north',
+      name: 'North',
+      operator: 'ops-ada',
+      cache,
+    });
+  await assert.rejects(rename, BrandingChanged);
+  assert.deepEqual(JSON.parse(String(f.branding()[0].value)), { accent: { light: '#1d4ed8', dark: '#7f9ef5' } });
+  assert.equal((await rename()).revision, 3, 'run again, it reads what is saved');
+  assert.deepEqual(JSON.parse(String(f.branding()[0].value)), { accent: { light: '#1d4ed8', dark: '#7f9ef5' }, name: 'North' });
 });
 
 test('grant takes several accounts and tenants, or a CSV: every row is checked first, one transaction per tenant, a rerun changes nothing', async (t) => {

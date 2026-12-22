@@ -64,6 +64,8 @@ export interface BrandingWrite extends BrandingQuery {
   readonly favicon?: BrandingLogo;
   readonly by: string;
   readonly at: string;
+  /** The revision this save was made from (0: none saved). Another one stored by now is refused with BrandingChanged. */
+  readonly expected?: number;
 }
 export interface BrandingLogoQuery {
   readonly app: string;
@@ -84,6 +86,19 @@ export class BrandingUnavailable extends Refusal {
     this.name = 'BrandingUnavailable';
   }
 }
+
+/** Somebody else saved since the revision a save was made from: nothing of it is written. */
+export class BrandingChanged extends Refusal {
+  constructor() {
+    super(
+      'Someone else changed this branding after it was read, so nothing was saved. Read it again and check your changes before saving.',
+    );
+    this.name = 'BrandingChanged';
+  }
+}
+
+/** Whether a number names a revision: 0 before the first save, then one more on each. */
+export const isBrandingRevision = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9_.:@-]*$/;
 const HASH = /^[0-9a-f]{64}$/;
@@ -120,6 +135,7 @@ export function assertBrandingWrite(write: unknown): asserts write is BrandingWr
   }
   text(value.by, BRANDING_LIMITS.by, 'who saved it');
   text(value.at, 64, 'when it was saved');
+  if (value.expected !== undefined && !isBrandingRevision(value.expected)) throw new Refusal('Branding: the revision is not valid.');
   if (value.logoHash !== null) text(value.logoHash, 64, 'the logo hash', HASH);
   if (value.logo !== undefined) {
     const logo = value.logo;

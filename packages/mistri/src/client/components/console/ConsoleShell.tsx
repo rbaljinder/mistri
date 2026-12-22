@@ -364,10 +364,14 @@ function Palette({ entries, onClose }: { entries: readonly PaletteEntry[]; onClo
     [at, setAt] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
+  /* Closed for its effect's cleanup — rehearsed by StrictMode, or its room hidden — it was not put away by anyone. */
+  const drawn = useRef(false);
   useEffect(() => {
     const node = dialog.current;
+    drawn.current = true;
     if (node && !node.open) node.showModal?.();
     return () => {
+      drawn.current = false;
       if (node?.open) node.close();
     };
   }, []);
@@ -394,7 +398,10 @@ function Palette({ entries, onClose }: { entries: readonly PaletteEntry[]; onClo
       ref={dialog}
       className="console-palette"
       aria-label={say('paletteLabel')}
-      onClose={onClose}
+      onClose={(event) => {
+        // The event comes a moment after the closing: by then it may be open again.
+        if (drawn.current && !event.currentTarget.open) onClose();
+      }}
       onClick={(event) => {
         /* A press on the backdrop lands on the dialog itself; inside the box it lands on a child. */
         if (event.target === event.currentTarget) event.currentTarget.close();

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DataTable, type DataTableColumn } from './DataTable.js';
 import { KanbanBoard } from './KanbanBoard.js';
 import { GanttView } from './GanttView.js';
@@ -320,5 +320,30 @@ describe('Wave 4 @mistriwork/ui extended views', () => {
 
     expect(committed).toHaveLength(1);
     expect((committed[0] as { records: Array<Record<string, unknown>> }).records).toEqual([{ name: 'Acme Corp', amount: 450 }]);
+  });
+
+  it('CsvImportWizard keeps what was given last, however long an earlier file takes to read', async () => {
+    const { container } = render(<CsvImportWizard schemaFields={[{ key: 'name', label: 'Name', required: true }]} />);
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const slow = new File(['PK\u0003\u0004 not a workbook'], 'slow.xlsx');
+    let read!: (bytes: ArrayBuffer) => void;
+    slow.arrayBuffer = () => new Promise((done) => (read = done));
+    fireEvent.change(input, { target: { files: [slow] } });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'name\nAcme' } });
+    await act(async () => read(new ArrayBuffer(8)));
+    await act(async () => new Promise((done) => setTimeout(done, 20)));
+    expect(screen.getByRole('textbox')).toHaveValue('name\nAcme');
+    expect(screen.queryByText(/slow\.xlsx/)).toBeNull();
+
+    const late = new File(['name\nLate'], 'late.csv', { type: 'text/csv' });
+    let head!: (bytes: ArrayBuffer) => void;
+    const first = new Promise<ArrayBuffer>((done) => (head = done));
+    late.slice = () => Object.assign(new Blob(['name']), { arrayBuffer: () => first });
+    fireEvent.change(input, { target: { files: [late] } });
+    fireEvent.change(input, { target: { files: [new File(['name\nLast'], 'last.csv', { type: 'text/csv' })] } });
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('name\nLast'));
+    head(new ArrayBuffer(4));
+    await act(async () => new Promise((done) => setTimeout(done, 20)));
+    expect(screen.getByRole('textbox')).toHaveValue('name\nLast');
   });
 });

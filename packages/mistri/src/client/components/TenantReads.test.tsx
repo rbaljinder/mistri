@@ -4,7 +4,7 @@
  * ask the route with the filters and the keyset; a refusal is said in the route's own words.
  */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 const { api, navFollow } = vi.hoisted(() => ({ api: vi.fn(), navFollow: vi.fn() }));
@@ -107,4 +107,36 @@ test("a refusal is said in the route's words", async () => {
   api.mockResolvedValue({ error: "Only this organization's admins may read who saw its records.", code: 'forbidden' });
   render(<TenantReads />);
   expect((await screen.findByRole('alert')).textContent).toBe("Only this organization's admins may read who saw its records.");
+});
+
+test('older reads asked for under one filter are never added to the rows of the next', async () => {
+  let older!: (page: unknown) => void;
+  api.mockImplementation(async (_path: string, body: Record<string, unknown>) =>
+    body.before ? new Promise((done) => (older = done)) : { reads: [body.actor ? opened : listed], next: 9, resources: ['patients'] },
+  );
+  api.mockResolvedValueOnce({ reads: [opened, listed], next: 9, resources: ['patients'] });
+  render(<TenantReads />);
+  await screen.findByText('A signed-out visitor');
+  await userEvent.click(screen.getByRole('button', { name: 'Show older' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Dana Ruiz' }));
+  await screen.findByText('Reads by Dana Ruiz');
+  await act(async () => older({ reads: [{ ...listed, id: 1 }], resources: ['patients'] }));
+  expect(screen.queryByText('A signed-out visitor')).toBeNull();
+  expect(screen.getByRole('link', { name: '42' })).toBeTruthy();
+  // The key is the new rows' own, and free to press.
+  await userEvent.click(screen.getByRole('button', { name: 'Show older' }));
+  expect(api).toHaveBeenLastCalledWith('/api/reads', { actor: 'acct-1', before: 9 });
+});
+
+test('a filter answered late does not replace the one chosen after it', async () => {
+  let first!: (page: unknown) => void;
+  api.mockResolvedValueOnce({ reads: [opened, listed], resources: ['patients'] });
+  render(<TenantReads />);
+  api.mockImplementationOnce(() => new Promise((done) => (first = done)));
+  await userEvent.click(await screen.findByRole('button', { name: 'Dana Ruiz' }));
+  api.mockResolvedValueOnce({ reads: [listed], resources: ['patients'] });
+  await userEvent.click(screen.getByRole('button', { name: 'Show reads by everyone' }));
+  await screen.findByText('A signed-out visitor');
+  await act(async () => first({ reads: [opened], resources: ['patients'] }));
+  expect(screen.getByText('A signed-out visitor')).toBeTruthy();
 });

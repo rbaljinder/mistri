@@ -238,7 +238,10 @@ export function TenantKnowledge({ basePath = '/api/tenant/knowledge' }: { basePa
   const maxUploadBytes = snapshot?.quota.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
   const maxDocBytes = snapshot?.quota.maxDocBytes ?? DEFAULT_MAX_DOC_BYTES;
 
+  /* Another file may be chosen while one is read: the last chosen is the one staged. */
+  const picks = useRef(0);
   const stageFile = async (file: File) => {
+    const mine = ++picks.current;
     setUploadStatus(null);
     const mimeType = detectMimeType(file);
     if (!mimeType) {
@@ -254,6 +257,7 @@ export function TenantKnowledge({ basePath = '/api/tenant/knowledge' }: { basePa
     }
     try {
       const buffer = await readFileAsBuffer(file);
+      if (mine !== picks.current) return;
       const bytes = new Uint8Array(buffer);
       if (mimeType === 'application/pdf') {
         setStagedFile({ name: file.name, size: file.size, mimeType, base64: bytesToBase64(bytes) });
@@ -261,10 +265,9 @@ export function TenantKnowledge({ basePath = '/api/tenant/knowledge' }: { basePa
         const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
         setStagedFile({ name: file.name, size: file.size, mimeType, content: decoded });
       }
-      if (!title.trim()) {
-        setTitle(titleFromFilename(file.name));
-      }
+      setTitle((now) => (now.trim() ? now : titleFromFilename(file.name)));
     } catch {
+      if (mine !== picks.current) return;
       setStagedFile(null);
       setUploadStatus({ ok: false, text: say('fileReadFailed') });
     }

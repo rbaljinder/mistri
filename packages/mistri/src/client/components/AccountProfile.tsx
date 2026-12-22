@@ -32,8 +32,7 @@ export function AccountProfile({
 }) {
   const owner = useRef(sessionIdentity()).current;
   const identity = useSyncExternalStore(subscribeSessionIdentity, sessionIdentity);
-  const alive = useRef(true),
-    pending = useRef(false),
+  const pending = useRef(false),
     input = useRef<HTMLInputElement>(null);
   const [data, setData] = useState<Profile | null>(null);
   const [name, setName] = useState('');
@@ -47,7 +46,8 @@ export function AccountProfile({
   const [emailMessage, setEmailMessage] = useState('');
   const [showSecurity, setShowSecurity] = useState(false);
   const [showApiTokens, setShowApiTokens] = useState(false);
-  const current = () => alive.current && sessionIdentity() === owner && owner.mode === 'authenticated';
+  /* The session's, not whether the page is on show: an answer that comes while it is hidden is still its answer. */
+  const current = () => sessionIdentity() === owner && owner.mode === 'authenticated';
   const load = async (recovery = false) => {
     if (pending.current || !current()) return;
     pending.current = true;
@@ -69,11 +69,8 @@ export function AccountProfile({
     }
   };
   useEffect(() => {
-    alive.current = true;
-    void load();
-    return () => {
-      alive.current = false;
-    };
+    // Shown again, the page keeps the name being typed: it is read once.
+    if (!data) void load();
   }, []);
   useEffect(() => {
     if (!data) return;

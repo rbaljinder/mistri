@@ -148,3 +148,21 @@ test("a list reads its own views and whose they are, through the connection's ca
   expect(await screen.findByText('account: Mine')).toBeInTheDocument();
   expect(savedViewsKey()).toEqual(['filters', 'crm']);
 });
+
+test('two changes asked for at once are both kept', async () => {
+  const kept = { name: 'Mine', query: 'owner_id = 3' };
+  server.filters = { tasks: [{ name: 'Old', query: 'done = 1' }, { name: 'Older', query: 'done = 2' }, kept] };
+  const at = client();
+  await Promise.all(['Old', 'Older'].map((name) => writeSavedViews(at, 'tasks', (views) => withoutView(views, name))));
+  expect(server.filters.tasks).toEqual([kept]);
+});
+
+test('a change that failed does not hold up the next', async () => {
+  const at = client();
+  readFails = true;
+  const failed = writeSavedViews(at, 'tasks', (views) => withView(views, 'Lost', 'done = 1'));
+  await expect(failed).rejects.toThrow('offline');
+  readFails = false;
+  await writeSavedViews(at, 'tasks', (views) => withView(views, 'Mine', 'owner_id = 3'));
+  expect(server.filters.tasks).toEqual([{ name: 'Mine', query: 'owner_id = 3' }]);
+});
