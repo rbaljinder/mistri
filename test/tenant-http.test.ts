@@ -4235,7 +4235,7 @@ function fenceDoors(): Record<string, Door> {
         also: ['tenant-choose.test.ts', 'a tenant member’s pick is kept per tenant, and never read in another tenant or by another member'],
       },
     },
-    '/api/filters': { lease: { body: {} } },
+    '/api/filters': { lease: {} },
     '/api/filters/save': { lease: { body: { list: 'items', filters: null } } },
     '/api/tokens': { lease: { body: {} } },
     '/api/tokens/issue': { lease: { body: { label: 'Fence', roles: ['operator'], operations: [], days: 1 } } },

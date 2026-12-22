@@ -93,7 +93,6 @@
     cursor: col-resize;
     touch-action: none;
     background: transparent;
-    transition: background var(--dur-fast, 120ms) ease;
   }
 
   .pane-resize-handle::after {
@@ -102,7 +101,16 @@
     inset: 0 auto 0 2px;
     width: 1px;
     background: var(--line);
-    transition: background var(--dur-fast, 120ms) ease, width var(--dur-fast, 120ms) ease;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .pane-resize-handle {
+      transition: background var(--dur-fast, 120ms) ease;
+    }
+
+    .pane-resize-handle::after {
+      transition: background var(--dur-fast, 120ms) ease, width var(--dur-fast, 120ms) ease;
+    }
   }
 
   .pane-resize-handle:focus-visible {

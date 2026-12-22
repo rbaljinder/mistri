@@ -422,11 +422,17 @@ export async function answerTenantMetadataRoute({
     return done === true ? reply({ ok: true }) : done;
   }
   if (path === '/api/filters' || path === '/api/filters/save') {
-    if (platform || onSupport) return denyTenant();
+    if (platform || onSupport) {
+      if (path === '/api/filters') return reply({ store: 'none', filters: {} });
+      return denyTenant();
+    }
     const principal = context.principal as { accountId?: unknown; tenantId?: unknown } | undefined;
     const accountId = typeof principal?.accountId === 'string' ? principal.accountId : undefined;
     const activeTenant = typeof principal?.tenantId === 'string' ? principal.tenantId : undefined;
-    if (!activeTenant) return denyTenant();
+    if (!activeTenant) {
+      if (path === '/api/filters') return reply({ store: 'none', filters: {} });
+      return denyTenant();
+    }
     const section = filtersSection(app.id, { signIn: true, account: accountId, tenant: activeTenant });
     if (path === '/api/filters') {
       return reply({
