@@ -13,6 +13,9 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 - **`policy.lock`.** `mistri policy verify --write-lock` writes the rows each role was given, one fact per line. Once it is committed, a policy that gives anything else fails until the difference is accepted. Without a lock there is a warning, and a policy that gives every role every row fails.
 - **`mistri policy verify` needs a policy and a database.** An App with `auth.rows: 'policy'` or `'tenant'` and no policy beside it, or a run with no `--db` or `--config`, exits 1 where it used to pass. New flags: `--policy`, `--commands`, `--jobs`, `--as <role>:<email or id>` and `--write-lock`. In `--json`, a finding's `category` names the new checks, and `reach` and `notes` are added.
 - **A row policy that throws says why, to the operator.** The refusal keeps the policy's own error as its recorded cause; the reader is still only denied.
+- **Lists line up, in every look.** In looks with an open table or capital heads (Workshop, Mono, Ledger, Atelier, Graphite, Gallery, Signal, Porcelain, Storefront) every head but the first stood 10px in from the values under it. They share one edge now, and a status or a coloured figure sits on its row's line instead of a pixel under it.
+- **A record's tables and tabs.** Where a look puts the table on a surface or stripes its rows, the words stand in from its edge instead of touching it. A list's Add is level with the tab's words, and the strip keeps room for it: that had stopped working, so a record with many tabs could run them under the button.
+- **Carets and sort arrows are drawn icons.** Filters, the export and workspace menus, the bar's choosers, expanders and JSON folds had a typed ▾ or ▸, and a sorted head a typed ↑. The bell, For review and assistant buttons have no box until pointed at, like the settings key beside them.
 
 ## 1.23.1 — 2026-12-21
 

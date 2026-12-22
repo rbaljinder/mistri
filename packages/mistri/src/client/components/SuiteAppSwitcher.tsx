@@ -8,6 +8,7 @@ import { suiteApps, suiteNavigationCurrent, useSuiteNavigation, type SuiteNaviga
 import { appTargetLinksCurrent, resolveAppTargetLink, useAppTargetLinks, type AppTargetLinksScope } from '../appTargetLinks.js';
 import { useMessageLanguage } from '@mistriwork/kit/client/components/useMessageLanguage.js';
 import { DropMenu, DropItem, DropGroup } from '@mistriwork/ui/DropMenu.js';
+import { Icon } from '@mistriwork/kit/client/components/Icon.js';
 import { say } from '../copy/shell/components/SuiteAppSwitcher.js';
 import './SuiteNavigation.css';
 import { addHostListener, removeHostListener } from '@mistriwork/kit/client/shellHost.js';
@@ -214,7 +215,7 @@ function Switcher({
       triggerTitle={label}
       label={
         <>
-          {label} <span aria-hidden="true">▾</span>
+          {label} <Icon name="caret-down" size={12} />
         </>
       }
       popupClassName={`more-list suite-switcher-popup${isGrouped(config) ? ' suite-switcher-mega' : ''}`}

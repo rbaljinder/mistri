@@ -27,7 +27,7 @@
 .export-summary::-webkit-details-marker { display: none; }
 /* The phone's crumb bar says Export as its menu's mark (structure.css). */
 .export-more { display: none; }
-.export-summary::after { content: " ▾"; color: var(--ink-subtle); }
+.export-summary::after { content: ""; display: inline-block; flex: none; margin-inline-start: var(--space-2); vertical-align: -1px; width: 12px; height: 12px; background: var(--ink-subtle); mask: var(--ui-icon-chevron) center / contain no-repeat; }
 .export-summary[data-popup-open] { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft); }
 .export-summary:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 

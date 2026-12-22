@@ -61,6 +61,8 @@
     box-shadow: none;
     font: inherit;
     font-variant-numeric: tabular-nums;
+    /* On its row's line with the figures beside it, not centred as a pill is. */
+    vertical-align: baseline;
   }
   .tone.tone-figure::before {
     content: none;
@@ -1559,9 +1561,13 @@
        it painted below it and the strip took the click. */
     position: relative;
     z-index: 1;
+    /* The pull is one distance and a look's tabs are of many heights: the button hung on an underlined strip's rule
+       and stood over a ruled one's words. useTabFold.ts measures the chosen tab's words and brings the button to
+       their line; a translate, so nothing in the flow moves. */
+    translate: 0 var(--tab-bar-nudge, 0);
   }
-  .page-tabs:has(> .page-tabpanel:not([hidden]) > .page-section > .page-section-bar) > .page-tabstrip {
-    padding-inline-end: max(11rem, var(--tab-bar-reserve, 0px));
+  .page-tabs:has(> .page-tabpanels > .page-tabpanel:not([hidden]) > .page-section > .page-section-bar) > .page-tabstrip {
+    padding-inline-end: var(--tabstrip-end, max(11rem, var(--tab-bar-reserve, 0px)));
   }
 }
 

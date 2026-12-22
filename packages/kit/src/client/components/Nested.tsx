@@ -17,6 +17,7 @@ import { equalityFilter } from '../resourceRequests.js';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
 import type { Grid as GridComponent, GridData, Row } from './Grid.js';
 import { formatApprox, formatNumber } from '../locale.js';
+import { Icon } from './Icon.js';
 import { say } from '../copy/lists/components/Nested.js';
 
 /** Rows of a child table shown inline before it needs its own page. */
@@ -83,7 +84,7 @@ export function Expander({ open, onToggle }: { open: boolean; onToggle: () => vo
         onToggle();
       }}
     >
-      {open ? '▾' : '▸'}
+      <Icon name={open ? 'caret-down' : 'caret-right'} size={12} />
     </button>
   );
 }

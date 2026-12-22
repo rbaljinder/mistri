@@ -21,6 +21,7 @@ import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
 import { sessionIdentity, subscribeSessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { activeApp } from '../appState.js';
 import { choiceKey, choicesVersion, heldChoice, setChoiceEntry, subscribeChoices, writeChoice } from '../appChoices.js';
+import { Icon } from '@mistriwork/kit/client/components/Icon.js';
 import { say } from '../copy/shell/components/ChoiceControl.js';
 import './ChoiceControl.css';
 
@@ -142,7 +143,7 @@ export function ChoiceControl({ app, name, choice }: ChoiceControlProps) {
             </>
           )}
         </span>
-        <span aria-hidden="true">▾</span>
+        <Icon name="caret-down" size={12} />
       </button>
       {shown && (
         <Modal

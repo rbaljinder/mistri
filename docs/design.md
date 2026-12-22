@@ -977,6 +977,13 @@ every look, so the picture it keeps reads on whatever page shows it.
   it (`data-more`, `useStickyHead.ts`). With no scroll bar this is mandatory,
   not a flourish: a column must never be cut off without saying so. It is a
   mask, so it moves nothing and takes no room.
+- **A head stands on its values' edge, and a row's words on one line.** Left or
+  right, in every look: a head's inset is its cell's, said once, and a status
+  or a coloured figure in a row sits on the row's baseline; only a pill is
+  centred (`e2e/row-alignment.spec.ts`).
+- **A table on a band stands in from it.** A record's table whose look gives it
+  a surface or stripes its rows (`table: 'card'`, `'banded'`) insets its first
+  and last cells by 14px, as the list's room does; an open one starts flush:
 - **A table starts on its section's heading.** Inside a page or dashboard
   section the first cell has no leading padding, so its text and the rules
   under the rows both begin on the heading's line, as a room's own grid
@@ -1006,7 +1013,8 @@ every look, so the picture it keeps reads on whatever page shows it.
   Sort and one Clear all; the rail carries no second one.
 - Otherwise a list's filters are controls, not a form: one search box on the
   name column — the only field in the row, so the only 3:1 edge — then a quiet
-  "Status ▾" per filter the view declares, its name before a caret on a quiet
+  "Status" per filter the view declares, its name before a drawn caret (every
+  menu's, never a typed ▾, which is a triangle in some faces) on a quiet
   solid edge, opening the rail's picker for that column in a popover (a
   checklist, Min/Max, date presets; a reference is a typeahead). A + before
   the name on a dashed edge read as "add a building", or as a place left
@@ -1105,7 +1113,9 @@ every look, so the picture it keeps reads on whatever page shows it.
   edge; ⌘B does the same, and the menu's foot has no Collapse row), then
   where the reader is (the menu's group, then the room, said to the eye
   only), then what is the same in every room at its far end: a 32px search
-  field showing ⌘K, the bell with its unread count as a badge on its corner,
+  field showing ⌘K, the bell with its unread count as a badge on its corner
+  (like the settings key beside it, no box until it is pointed at: one of two
+  neighbours boxed reads as another kind of control),
   a key to the settings page, and the account as its disc. The settings key
   is a link to a page, not a second menu beside the account's. They stood in
   the sidebar, at its head and its foot, and the menu was three things. Each room's own head

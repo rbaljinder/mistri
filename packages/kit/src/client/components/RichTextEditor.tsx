@@ -31,6 +31,7 @@ import { Popover, PopoverContent } from '@ui-sdk/react/popover';
 import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion';
 import { MENTION_QUERY_WORDS, richTextHref, richTextPlain } from '@mistriwork/engine/shared/richText.js';
 import { DropItem, DropMenu } from '@mistriwork/ui/DropMenu.js';
+import { Icon } from './Icon.js';
 import { say } from '../copy/forms/components/RichTextEditor.js';
 import './RichTextEditor.css';
 import { popupContainer } from '../shellHost.js';
@@ -416,9 +417,7 @@ export function RichTextEditor({
           label={
             <>
               {style}
-              <span className="rich-tool-caret" aria-hidden="true">
-                ▾
-              </span>
+              <Icon name="caret-down" size={12} className="rich-tool-caret" />
             </>
           }
           popupClassName="page-actions-popup rich-menu"

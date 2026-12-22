@@ -725,7 +725,8 @@ th.sorted { color: var(--accent-ink); border-bottom-color: var(--accent); }
   min-height: 24px;
 }
 
-.th-arrow { color: var(--accent-ink); }
+.th-arrow { flex: none; color: var(--accent-ink); }
+.th-arrow.is-desc { transform: rotate(180deg); }
 /* Not disabled-looking, just not offered: the column reads normally, it simply
    does not respond to a click. Greying the label out would say the column
    itself is unavailable, which is not what is being said. */
@@ -1082,7 +1083,7 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
   color: var(--ink-muted); cursor: pointer; text-align: left;
 }
 
-.field-group-caret { font-size: var(--text-xs); color: var(--ink-subtle); }
+.field-group-caret { flex: none; color: var(--ink-subtle); }
 .field-group-count {
   margin-left: auto; font-variant-numeric: tabular-nums;
   color: var(--ink-subtle); font-size: var(--text-xs); letter-spacing: 0;

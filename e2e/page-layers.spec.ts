@@ -114,6 +114,36 @@ test.describe('A free-form page and what it draws around itself', () => {
           for (const box of drawn)
             expect(box.top, `${box.cls} starts at or below the strip's foot`).toBeGreaterThanOrEqual(strip.y + strip.height - 1);
         });
+
+    /* The pull is one distance and a look's tabs are of many heights, so the button hung on one look's rule and stood
+       over another's words; and the room it takes at the strip's end was never kept, the panels having gained a box of
+       their own between them and the strip. */
+    for (const look of ['workshop', 'lumen', 'mono', 'graphite', 'ledger'])
+      test(`${look}: a list's Add stands level with the chosen tab's words, on room the strip keeps for it`, async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.addInitScript((worn) => localStorage.setItem('mistri.visual-theme', worn), look);
+        await page.goto(`${own.origin}/things/1`);
+        await settled(page);
+        await expect(page.locator('html')).toHaveAttribute('data-visual-theme', look);
+        await expect(page.locator('.page-tabpanel:not([hidden]) .page-related-create button').first()).toBeVisible();
+        const read = () =>
+          page.evaluate(() => {
+            const strip = document.querySelector<HTMLElement>('.page-tabstrip')!;
+            const words = document.createRange();
+            words.selectNodeContents(strip.querySelector('[aria-selected="true"]')!);
+            const said = words.getBoundingClientRect();
+            const button = document.querySelector('.page-tabpanel:not([hidden]) .page-related-create button')!.getBoundingClientRect();
+            const style = getComputedStyle(strip);
+            const box = strip.getBoundingClientRect();
+            return {
+              off: Math.abs((said.top + said.bottom) / 2 - (button.top + button.bottom) / 2),
+              // Where a tab may still stand: the strip's content edge.
+              clear: button.left - (box.right - parseFloat(style.paddingInlineEnd)),
+            };
+          });
+        await expect.poll(async () => (await read()).off, 'level with the tab').toBeLessThanOrEqual(1.5);
+        expect((await read()).clear, 'the strip ends before the button').toBeGreaterThanOrEqual(0);
+      });
   });
 
   /* The same report's other two readings: a read-only list has no Add bar to pull up into the strip, and a phone pulls

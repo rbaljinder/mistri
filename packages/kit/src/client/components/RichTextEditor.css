@@ -80,7 +80,7 @@
   padding: 0 var(--space-2h);
 }
 .rich-tool-caret {
-  font-size: var(--text-xs);
+  flex: none;
   color: var(--ink-subtle);
 }
 .rich-tool-gap {

@@ -59,6 +59,28 @@ export function leastStrip(widths: readonly number[], more: number, gap: number,
 const SLACK = 0.5;
 
 /**
+ * Brings a list's verbs, which a desk draws on the strip's own line (structure.css), level with the chosen tab's words:
+ * the strip's height is the look's and the button's is the platform's, so no one distance fits both. Read with the last
+ * nudge taken off, so a second reading of the same page says the same.
+ */
+function centerBar(strip: HTMLElement, bar: HTMLElement): void {
+  const tab = strip.querySelector<HTMLElement>('[aria-selected="true"]');
+  const button = bar.querySelector<HTMLElement>('button');
+  if (!tab || !button) return;
+  const style = getComputedStyle(tab);
+  const px = (length: string) => parseFloat(length) || 0;
+  const words = viewportBox(tab);
+  const drawn = viewportBox(button);
+  // As applied, not as last said: a phone keeps the bar on a row of its own and moves nothing.
+  const held = px((getComputedStyle(bar).translate || '').split(' ')[1] ?? '');
+  const above = px(style.paddingTop) + px(style.borderTopWidth);
+  const below = px(style.paddingBottom) + px(style.borderBottomWidth);
+  const middle = (words.top + above + words.bottom - below) / 2;
+  const nudge = Math.round(middle - (drawn.top + drawn.bottom) / 2 + held);
+  if (`${nudge}px` !== bar.style.getPropertyValue('--tab-bar-nudge')) bar.style.setProperty('--tab-bar-nudge', `${nudge}px`);
+}
+
+/**
  * The fold of one strip. Its tabs wear `data-fold="<index>"` (a wrapper, where a tab has a button beside it), in a row
  * whose gap is the strip's, and its More wears `data-fold-more`; `active` is the chosen tab's index, `count` how many.
  * Returns the ref for the strip and the indices folded under More.
@@ -80,8 +102,9 @@ export function useTabFold(
     let frame = 0;
     const activeBar = () =>
       box.classList.contains('page-tabstrip')
-        ? (box.parentElement?.querySelector<HTMLElement>(':scope > .page-tabpanel:not([hidden]) > .page-section > .page-section-bar') ??
-          null)
+        ? (box.parentElement?.querySelector<HTMLElement>(
+            ':scope > .page-tabpanels > .page-tabpanel:not([hidden]) > .page-section > .page-section-bar',
+          ) ?? null)
         : null;
     /* `effect` is the layout effect, `observer` a ResizeObserver's callback, `frame` the next frame's start. */
     const measure = (from: 'effect' | 'observer' | 'frame') => {
@@ -100,6 +123,7 @@ export function useTabFold(
         if (barReserve) box.style.setProperty('--tab-bar-reserve', barReserve);
         else box.style.removeProperty('--tab-bar-reserve');
       }
+      if (bar) centerBar(box, bar);
       const style = getComputedStyle(box);
       /* Layout pixels throughout (the ruler's boxes, clientWidth, the computed gap), so the density zoom cancels out.
          Widths as drawn, fractions and all: offsetWidth rounds each tab, which overstated a row of six by 3px and moved
@@ -156,12 +180,25 @@ export function useTabFold(
     if (typeof ResizeObserver === 'undefined') return;
     const watch = new ResizeObserver(() => measure('observer'));
     watch.observe(box);
-    const bar = activeBar();
+    let bar = activeBar();
     if (bar) watch.observe(bar);
+    /* A panel's bar arrives with its rows, after the strip, and need change no size on its way in (the panels keep a
+       floor): it is looked for as the panels fill, and watching it reads it. */
+    const panels = box.classList.contains('page-tabstrip') ? box.parentElement?.querySelector(':scope > .page-tabpanels') : null;
+    const arrivals = new MutationObserver(() => {
+      const now = activeBar();
+      if (now === bar) return;
+      if (bar) watch.unobserve(bar);
+      bar = now;
+      if (now) watch.observe(now);
+      else measure('observer');
+    });
+    if (panels) arrivals.observe(panels, { childList: true, subtree: true });
     for (const item of box.querySelectorAll<HTMLElement>('[data-fold], [data-fold-more]')) watch.observe(item);
     return () => {
       cancelAnimationFrame(frame);
       watch.disconnect();
+      arrivals.disconnect();
     };
   }, [count, active, yielding]);
 

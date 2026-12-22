@@ -188,9 +188,19 @@
   }
   /* An open table's head stands on what the table stands on, and in the pane that is the surface: on the window's
      ground it was a band behind the head row in every look whose ground is not its surface. Opaque still, since
-     the rows scroll under it. */
+     the rows scroll under it. A look that tints its pane does so by the ground part (structure.css), Workshop's. A
+     hairline table on a record stands there too (in a room of its own its head keeps the look's band). */
+  :root[data-look-table='hairline'] body.app-sidebar-shell .content .page-list th:where(:not([data-slot], .nx-table *, .nx-csv-table *)),
   :root[data-look-table='open'] body.app-sidebar-shell .content th:where(:not([data-slot], .nx-table *, .nx-csv-table *)) {
-    background: var(--surface);
+    background: var(--part-ground-ground, var(--surface));
+  }
+  /* A row on a band stands in from the band's ends, as it does in a list's room: flush (page.css), the first word
+     touched the edge of its own stripe. */
+  :root[data-look-table='banded'] .page-list .table-wrap :is(th, td):where(:not([data-slot])):first-child {
+    padding-inline-start: var(--space-4h);
+  }
+  :root[data-look-table='banded'] .page-list .table-wrap :is(th, td):where(:not([data-slot])):last-child {
+    padding-inline-end: var(--space-4h);
   }
   /* `rules: 'hairline'`: a record's sections keep their rules, softened from the ink to the hairline. `double` keeps
      that and adds its own (ledgerLook.css). */
@@ -853,6 +863,11 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   :root:is([data-look-table='open'], [data-look-rules='double'][data-type-label~='upper']) .app-mode .applist-room :is(td, th):where(:not([data-slot], :first-child, :last-child)) {
     padding-inline-start: var(--space-2h);
   }
+  /* The cell keeps that step now, so a head's sort inside it gives up its own: with both, every head but the first
+     stood 10px in from the values under it. */
+  :root:is([data-type-label~='upper'], [data-look-table='open']) .app-mode .applist-room th:not(:first-child, :last-child, .align-right) .th-sort {
+    padding-inline-start: 0;
+  }
   /* A record's summary names its figures as a stat names its own, so the role reaches those names too: sentence
      case over a framed figure, under a strip in capitals on the list before it, read as two kinds of box. */
   :root[data-type-label~='face'] :where(body.app-mode) .page-field-summary .page-field > dt {
@@ -1102,8 +1117,16 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
        (lumenLook.css). */
     overflow: visible;
     border-radius: 0;
+    /* A word in a row of words sits on their line: centred as a pill is, it stood a pixel under them. The word sets
+       that line, and the dot is centred on it: first in the box, an empty dot lent the box its own foot. */
+    vertical-align: baseline;
+    align-items: baseline;
+  }
+  :root[data-look-status='dot'] :is(td, dd) .tone:not(.record-tag, .tone-neutral) > svg {
+    align-self: center;
   }
   :root[data-look-status='dot'] :is(td, dd) .tone:not(.record-tag, .tone-neutral)::before {
+    align-self: center;
     background: var(--tone-dot, currentColor);
   }
   :root[data-look-status='dot'] :is(td, dd) .tone-good {

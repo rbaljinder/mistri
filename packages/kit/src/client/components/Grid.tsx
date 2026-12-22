@@ -101,6 +101,7 @@ import { AvatarPhotos, avatarOwner } from './avatarPhotos.js';
 import { jsonValueOf, previewOf } from './jsonModel.js';
 import { shell } from '../shellMode.js';
 import type { CellDraw } from './gridCellModel.js';
+import { Icon } from './Icon.js';
 import { say } from '../copy/lists/components/Grid.js';
 import { TAGS_TYPE, tagChips } from '@mistriwork/engine/shared/tagLists.js';
 import { addHostListener, removeHostListener } from '../shellHost.js';
@@ -1193,7 +1194,7 @@ export function Grid({
                       void expandAll();
                     }}
                   >
-                    {anyClosed ? '▸' : '▾'}
+                    <Icon name={anyClosed ? 'caret-right' : 'caret-down'} size={12} />
                   </button>
                 )}
               </th>

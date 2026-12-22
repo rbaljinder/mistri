@@ -784,7 +784,7 @@ body.app-custom-gutter .topbar[data-header-width="content"] { --app-shell-outer-
 .workspace-tab .nav-icon { flex: none; width: 15px; height: 15px; color: inherit; }
 .workspace-more { flex: none; }
 /* The caret the Export button wears, so More reads as a menu and not a fourth workspace. */
-.workspace-more .workspace-tab::after { content: "▾"; color: var(--ink-subtle); }
+.workspace-more .workspace-tab::after { content: ""; flex: none; width: 12px; height: 12px; background: var(--ink-subtle); mask: var(--ui-icon-chevron) center / contain no-repeat; }
 /* At the top of a phone's drawer: a list, one row each, icon and label with the label wrapping whole, the current one
    marked in weight, and a rule before that workspace's entries. */
 .workspace-tabs-drawer { flex: none; padding: var(--space-3) var(--space-3) 0; border-bottom: 1px solid var(--line); padding-bottom: var(--space-3); box-sizing: border-box; }
