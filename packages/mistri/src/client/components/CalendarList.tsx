@@ -305,7 +305,7 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
       const key = keyOf(table, row) as Record<string, unknown> | null;
       return key ? bulkKey(table, key) : null;
     },
-    () => client.invalidateQueries({ queryKey: ['run', connection] }),
+    () => client.invalidateQueries({ queryKey: ['run', connection] }, { throwOnError: true }),
   );
   const drawnRows = optimistic.rows;
   const all = useMemo(() => {
@@ -535,8 +535,8 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
           [{ key: card.key, label: card.title, ...(expected ? { expected } : {}) }],
           isCurrent,
         );
-        if (!isCurrent()) return optimistic.undo(move);
         const outcome = result.outcomes[0];
+        if (!isCurrent()) return outcome.kind === 'applied' ? optimistic.saved(move) : optimistic.undo(move);
         if (outcome.kind === 'applied') {
           optimistic.saved(move);
           toast(said, 'ok');

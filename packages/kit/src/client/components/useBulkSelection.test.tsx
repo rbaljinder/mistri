@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { bridgeShell } from '../../../../../test/shellBridge.js';
 import { installShell, shell } from '../shellMode.js';
+import { Activity } from 'react';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -83,13 +84,19 @@ function Host({ keyed, actions }: { keyed: Picked[]; actions: AppAction[] }) {
 }
 function draw(keyed: Picked[], actions: AppAction[] = [close]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const tree = (list: Picked[]) => (
+  const tree = (list: Picked[], mode: 'visible' | 'hidden' = 'visible') => (
     <QueryClientProvider client={client}>
-      <Host keyed={list} actions={actions} />
+      <Activity mode={mode}>
+        <Host keyed={list} actions={actions} />
+      </Activity>
     </QueryClientProvider>
   );
   const view = render(tree(keyed));
-  return { redraw: (list: Picked[]) => view.rerender(tree(list)) };
+  return {
+    redraw: (list: Picked[]) => view.rerender(tree(list)),
+    /** The list in a page a host hides and shows again, its state kept. */
+    show: (mode: 'visible' | 'hidden') => view.rerender(tree(keyed, mode)),
+  };
 }
 const selection = () => screen.getByTestId('selection').textContent;
 const toolbar = () => screen.queryByRole('toolbar', { name: 'Selected records' });
@@ -294,4 +301,21 @@ test("bulk: 'each' with drawn inputs opens the command form once, then runs each
   expect(await screen.findByText(/Assign ticket: 2 applied/)).toBeTruthy();
   expect(screen.getByText(/Ticket 3: Locked\./)).toBeTruthy();
   mocks.identity = { epoch: 1, mode: 'anonymous', tenantRequired: false };
+});
+
+test('a run whose list is hidden stops, and is reported when the list is shown again', async () => {
+  const answers: Array<(value: unknown) => void> = [];
+  mocks.api.mockImplementation(() => new Promise((done) => void answers.push(done)));
+  const view = draw([1, 2].map(record));
+  await userEvent.click(screen.getByRole('button', { name: 'pick two' }));
+  await userEvent.click(within(toolbar()!).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(answers).toHaveLength(1));
+  view.show('hidden');
+  await act(async () => answers[0]({ affected: 1, applied: { status: 'closed' } }));
+  view.show('visible');
+  // What was written is said, what was not is said too, and the verbs are there to finish it.
+  expect(mocks.api).toHaveBeenCalledTimes(1);
+  expect(toolbar()).toHaveAttribute('aria-busy', 'false');
+  expect(within(toolbar()!).getByRole('button', { name: 'Close' })).toBeEnabled();
+  expect(screen.getByText(/1 applied/)).toBeInTheDocument();
 });

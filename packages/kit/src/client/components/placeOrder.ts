@@ -87,9 +87,9 @@ export async function savePlaces<Item>(
   let applied = 0;
   for (const [item, value] of writes) {
     const failed = await write(item, value);
+    if (!failed) applied++;
     if (!isCurrent()) return { applied, stale: true };
     if (failed) return { applied, failed, stale: false };
-    applied++;
   }
   return { applied, stale: false };
 }

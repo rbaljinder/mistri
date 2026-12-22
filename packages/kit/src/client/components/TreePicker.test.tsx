@@ -208,3 +208,42 @@ test('holds to the combobox pattern over its tree, and over its list of matches'
   await waitFor(() => expect(screen.queryAllByRole('option').length).toBeGreaterThan(1));
   expect(await checkPatterns(document.body, { act: (step) => act(step) })).toEqual([]);
 });
+
+test('a level asked for before the question changed never lands in the new question’s tree', async () => {
+  /* The reader opens the list, and the field it is narrowed by is changed while the tops are still being read. */
+  const held: Array<() => void> = [];
+  const slow: TreeAsk = async (path, body) => {
+    const text = String(body.q ?? body.text);
+    if (path === '/api/breakdown') return { rows: [] };
+    const name = text.includes('team = 1') ? 'First team' : 'Second team';
+    const answer = { rows: [{ id: text.includes('team = 1') ? 11 : 12, name, parent_id: null }] };
+    await new Promise<void>((done) => (text.includes('team = 1') ? held.push(done) : done()));
+    return answer;
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const tree = (where: string) => (
+    <QueryClientProvider client={client}>
+      <TreePicker
+        from="category"
+        by="id"
+        labelColumn="name"
+        parent="parent_id"
+        where={where}
+        ask={slow}
+        scope="demo"
+        value=""
+        ariaLabel="Category"
+        onChange={picked}
+      />
+    </QueryClientProvider>
+  );
+  const view = render(tree('team = 1'));
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Category' }), { key: 'ArrowDown' });
+  await waitFor(() => expect(held).toHaveLength(1));
+  view.rerender(tree('team = 2'));
+  expect(await screen.findByText('Second team')).toBeTruthy();
+  await act(async () => held[0]());
+  await act(async () => void (await new Promise((done) => setTimeout(done, 20))));
+  expect(screen.queryByText('First team')).toBeNull();
+  expect(screen.getByText('Second team')).toBeTruthy();
+});

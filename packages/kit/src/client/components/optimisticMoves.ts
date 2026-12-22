@@ -16,10 +16,14 @@
  * Moves run one after another (`enqueue`): one made while another is saving
  * waits its turn rather than being dropped, and reads the board as the moves
  * before it left it. When the last is done, `idle` is told once, for the one
- * read again that settles every move.
+ * read again that settles every move. A read that fails settles none: what was
+ * saved stays drawn over rows that are only older than it. Hidden by its host,
+ * a list keeps what it hears, and reads again once it is shown.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { useShown } from '@mistriwork/ui/shown.js';
+import { readShown } from './readAgain.js';
 
 type Values = Record<string, unknown>;
 type Phase = 'asking' | 'saving' | 'saved';
@@ -44,19 +48,11 @@ export function useOptimisticMoves<Row extends Record<string, unknown>>(
   const waiting = useRef(0);
   const latestIdle = useRef(idle);
   latestIdle.current = idle;
-  const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      clearTimeout(settleTimer.current);
-      settleTimer.current = undefined;
-    };
-  }, []);
+  /* The moves saved and still drawn: a read lets go of the ones saved before it began, and no other. */
+  const unread = useRef(new Set<number>());
+  const shown = useShown();
 
   const change = (edit: (next: Map<string, readonly Layer[]>) => void, now = false) => {
-    if (!mounted.current) return;
     const update = () =>
       setLayers((current) => {
         const next = new Map(current);
@@ -133,10 +129,14 @@ export function useOptimisticMoves<Row extends Record<string, unknown>>(
         for (const [id, values] of writes) next.set(id, [...(next.get(id) ?? []), { move, values, phase: 'saving' }]);
       }),
     /** The move's writes applied: it stays drawn until the rows read agree. */
-    saved: (move: number) => each(move, (layer) => ({ ...layer, phase: 'saved' })),
+    saved: (move: number) => {
+      unread.current.add(move);
+      each(move, (layer) => ({ ...layer, phase: 'saved' }));
+    },
     /** The move did not apply, or was cancelled: its records go back. */
     undo: (move: number) => each(move, () => null),
-    /** Run a move after those already waiting; when the last is done, `idle` reads the rows again, once. */
+    /** Run a move after those already waiting; when the last is done, `idle` reads the rows again, once. An `idle` that
+        rejects is a read that failed. */
     enqueue(task: () => Promise<void>) {
       waiting.current += 1;
       chain.current = chain.current
@@ -144,24 +144,28 @@ export function useOptimisticMoves<Row extends Record<string, unknown>>(
         .catch(() => undefined)
         .then(async () => {
           waiting.current -= 1;
-          if (waiting.current > 0 || !mounted.current) return;
-          await latestIdle.current?.();
+          if (waiting.current > 0) return;
+          let read = new Set<number>();
+          try {
+            await readShown(shown, () => {
+              read = new Set(unread.current);
+              return latestIdle.current?.();
+            });
+          } catch {
+            return;
+          }
           /* What the read said is the truth now: a saved move whose rows still disagree (a verb that put the record
              somewhere else) is let go, a frame after the read is drawn, so the drawing never goes back in between. */
-          if (waiting.current === 0 && mounted.current) {
-            clearTimeout(settleTimer.current);
-            settleTimer.current = setTimeout(() => {
-              settleTimer.current = undefined;
-              if (waiting.current !== 0 || !mounted.current) return;
-              change((next) => {
-                for (const [id, list] of next) {
-                  const kept = list.filter((layer) => layer.phase !== 'saved');
-                  if (kept.length) next.set(id, kept);
-                  else next.delete(id);
-                }
-              });
-            }, 32);
-          }
+          setTimeout(() => {
+            for (const move of read) unread.current.delete(move);
+            change((next) => {
+              for (const [id, list] of next) {
+                const kept = list.filter((layer) => !read.has(layer.move));
+                if (kept.length) next.set(id, kept);
+                else next.delete(id);
+              }
+            });
+          }, 32);
         });
     },
     /** Moves waiting their turn or being saved. */

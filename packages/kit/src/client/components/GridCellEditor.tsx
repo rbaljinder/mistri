@@ -40,6 +40,8 @@ import { shell } from '../shellMode.js';
 import { sessionIdentity } from '../sessionIdentity.js';
 import { appNow, defaultCurrency, formatLocale, formatTimezone } from '../locale.js';
 import { rowCurrency } from '@mistriwork/engine/shared/money.js';
+import { useShown } from '@mistriwork/ui/shown.js';
+import { readAgain, readShown } from './readAgain.js';
 import { MinorMoneyInput } from './MinorMoneyInput.js';
 import { Dropdown } from './Dropdown.js';
 import { RecordPicker } from './RecordPicker.js';
@@ -246,13 +248,21 @@ export function GridCellEdit({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<string | null>(stored);
   const [problem, setProblem] = useState('');
-  /* What the reader saved, drawn until the list's own answer carries it. */
-  const [shown, setShown] = useState<(Shown & { from: unknown }) | null>(null);
+  /* What the reader saved, drawn until the list has been read again: `from` is what the row said when it was, and
+     `saving` while its write is out, when a read is only of the row before it. */
+  const [shown, setShown] = useState<(Shown & { save: number; from: unknown; saving: boolean }) | null>(null);
+  const saves = useRef(0);
+  const undraw = (save: number) => setShown((current) => (current?.save === save ? null : current));
+  const rowNow = useRef(row);
+  rowNow.current = row;
+  const visible = useShown();
   const surface = useRef<HTMLDivElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const popupNode = useRef<HTMLElement | null>(null);
   const unresolved = useRef(false);
   const pickerOpen = useRef(false);
+  /* Which opening of the editor this is; none once it has closed. What waits a frame to send asks it first. */
+  const opening = useRef<object | null>(null);
   /* Where focus goes once the editor closes: back to the cell, unless Tab sent it on. */
   const refocus = useRef(false);
   const alive = useRef(true);
@@ -264,7 +274,7 @@ export function GridCellEdit({
   }, []);
   // A refetch that carries a new stored value is the answer; the optimistic drawing yields to it.
   useEffect(() => {
-    if (shown && shown.from !== row[column.name]) setShown(null);
+    if (shown && !shown.saving && shown.from !== row[column.name]) setShown(null);
   }, [row, column.name, shown]);
 
   useLayoutEffect(() => {
@@ -288,10 +298,12 @@ export function GridCellEdit({
     setDraft(said(shown ? shown.value : row[column.name]));
     setProblem('');
     unresolved.current = false;
+    opening.current = {};
     setEditing(true);
   };
   const close = (focusCell: boolean) => {
     refocus.current = focusCell;
+    opening.current = null;
     setProblem('');
     setEditing(false);
   };
@@ -321,21 +333,27 @@ export function GridCellEdit({
       return true;
     }
     // Drawn at once; put back below if the server says no.
-    setShown({ value, label: labelText, from: row[column.name] });
+    const save = ++saves.current;
+    setShown({ value, label: labelText, save, from: row[column.name], saving: true });
     close(focusCell);
-    void send(values, original, key);
+    void send(values, original, key, save);
     return true;
   };
-  const send = async (values: Record<string, string | null>, original: string | null, key: ReturnType<typeof wireKey>) => {
+  const send = async (values: Record<string, string | null>, original: string | null, key: ReturnType<typeof wireKey>, save: number) => {
     const connection = state.activeConnection ?? null;
     const identity = sessionIdentity();
     const outcome = await updateAttempts.run({ connection, table: table.id, key: recordKey }, values, () =>
       api('/api/update', { ...ownedBy(connection), table: table.id, key, values, expected: { [column.name]: original } }),
     );
     if (identity !== sessionIdentity()) return;
+    // A read that came while the write was out was of the row before it: only one from here on is news.
+    if (outcome.kind === 'applied' || outcome.kind === 'uncertain')
+      setShown((current) => (current?.save === save ? { ...current, from: rowNow.current[column.name], saving: false } : current));
     if (outcome.kind === 'applied') {
       void shell().undo.refresh();
-      void client.invalidateQueries({ queryKey: ['run', connection] });
+      /* The list read again is the truth, and may say what it said before: saved, and undone before it was read. A frame
+         after it is drawn, so the cell never goes back in between. */
+      void readShown(visible, () => readAgain(client, ['run', connection])).then(() => setTimeout(() => undraw(save), 32));
       void client.invalidateQueries({ queryKey: ['count', connection] });
       toast(
         say('saved', { label }),
@@ -353,7 +371,7 @@ export function GridCellEdit({
       return;
     }
     // A refusal is the stored value's to keep; an unconfirmed write may have landed, so it stays drawn.
-    if (outcome.kind !== 'uncertain' && alive.current) setShown(null);
+    if (outcome.kind !== 'uncertain') undraw(save);
     toast(outcome.message, 'error');
   };
 
@@ -442,8 +460,10 @@ export function GridCellEdit({
        Enter, since clearing may be the start of a new search. */
     if (column.references && next !== null && next !== '') unresolved.current = false;
     if (column.references ? next !== null && next !== '' : Boolean(column.allowed?.length || booleanChoices(column, row))) {
+      const mine = opening.current;
+      // Tab in that frame has sent it already, and Escape has taken it back.
       requestAnimationFrame(() => {
-        void commit(next, true, pickedLabel());
+        if (mine && opening.current === mine) void commit(next, true, pickedLabel());
       });
     }
   };

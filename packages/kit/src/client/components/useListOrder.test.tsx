@@ -113,7 +113,7 @@ test('Alt+↓ on a focused row puts it after the next, halfway between its new n
   expect(mocks.api).toHaveBeenCalledWith('/api/update', expect.objectContaining({ expected: { position: 1024 } }));
   await waitFor(() => expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent('Moved “First” to place 2 of 3'));
   expect(mocks.refresh).toHaveBeenCalled();
-  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['run', 'tick'] });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['run', 'tick'] }, { throwOnError: true });
   expect(button('First')).toHaveFocus();
   // A bare arrow is not a move.
   await userEvent.keyboard('{ArrowDown}');

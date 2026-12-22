@@ -333,3 +333,78 @@ test("a refusal about no field on screen is the form's one line, above the actio
   fireEvent.click(screen.getByRole('button', { name: 'Submit application' }));
   await waitFor(() => expect(screen.getByText('City: This answer was not accepted. Check it and try again.')).toBeVisible());
 });
+
+test('a step changed after its answer was lost is saved as changed, under the key first tried and then one of its own', async () => {
+  /* The server as it is: a key is one request's, and its receipt answers that request alone. */
+  const stored = new Map<string, string>();
+  let lost = true;
+  const saved: string[] = [];
+  fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+    if (url.endsWith('/resume')) return answer(200, { saved: [] });
+    const { input, submission } = JSON.parse(String(init.body)) as { input: unknown; submission: string };
+    const text = JSON.stringify(input);
+    if (stored.has(submission) && stored.get(submission) !== text)
+      return answer(409, { code: 'idempotency_conflict', message: 'This request key was already used with different input.' });
+    if (!stored.has(submission)) saved.push(text);
+    stored.set(submission, text);
+    if (lost) {
+      lost = false;
+      throw new TypeError('Failed to fetch');
+    }
+    return answer(200, { saved: url.split('/').pop() });
+  });
+  render(<SavedFormSurface form={form} appName="Ignition" />);
+  await waitFor(() => expect(screen.getByLabelText('First name (required)')).toBeInTheDocument());
+  fireEvent.change(screen.getByLabelText('First name (required)'), { target: { value: 'Ad' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  await waitFor(() => expect(lost).toBe(false));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled());
+  fireEvent.change(screen.getByLabelText('First name (required)'), { target: { value: 'Ada' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  await waitFor(() => expect(screen.getByLabelText('City (required)')).toBeInTheDocument());
+  expect(saved).toEqual(['{"first_name":"Ad"}', '{"first_name":"Ada"}']);
+});
+
+test('a first step whose answer was lost asks whether its application came, and is a new one when it did not', async () => {
+  /* As the server answers it: the one answer that makes an application carries its cookie, and a repeat of it never. */
+  let cookie = 0;
+  let made = 0;
+  let lose: 'answer' | 'body' | null = 'answer';
+  const receipts = new Set<string>();
+  fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+    if (url.endsWith('/resume')) return answer(200, { saved: cookie ? ['about-you'] : [] });
+    const { submission } = JSON.parse(String(init.body)) as { submission: string };
+    const step = url.split('/').pop();
+    if (step !== 'about-you' && !cookie) return answer(404, { code: 'not_found', message: 'gone' });
+    if (!receipts.has(submission)) {
+      receipts.add(submission);
+      if (!cookie) made++;
+      if (lose === 'answer') {
+        lose = null;
+        throw new TypeError('Failed to fetch');
+      }
+      cookie ||= made;
+      if (lose === 'body') {
+        lose = null;
+        throw new TypeError('Failed to fetch');
+      }
+    }
+    return answer(200, { saved: step });
+  });
+  for (const lost of ['answer', 'body'] as const) {
+    cookie = made = 0;
+    lose = lost;
+    receipts.clear();
+    const view = render(<SavedFormSurface form={form} appName="Ignition" />);
+    await waitFor(() => expect(screen.getByLabelText('First name (required)')).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('First name (required)'), { target: { value: 'Ada' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(lose).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(screen.getByLabelText('City (required)')).toBeInTheDocument());
+    // The application this browser holds is the one the next step is saved in, and none was made that was not needed.
+    expect([lost, cookie, made]).toEqual(lost === 'answer' ? ['answer', 2, 2] : ['body', 1, 1]);
+    view.unmount();
+  }
+});

@@ -5,7 +5,7 @@
  * that answers for the server about a record's `when`.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
@@ -46,6 +46,7 @@ vi.mock('../../../../kit/src/client/core.js', () => ({
 
 const { ActionBar } = await import('./Actions.js');
 const { updateAttempts } = await import('../../../../kit/src/client/updateAttempts.js');
+const { lockSessionIdentity } = await import('../../../../kit/src/client/sessionIdentity.js');
 const { pageBridge } = await import('../../../../kit/src/client/uiBridge.js');
 
 const actions: AppAction[] = [
@@ -535,4 +536,40 @@ describe("revoking a record's links", () => {
     expect(calls).toEqual([]);
     expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
   });
+});
+
+test('a verb whose row has gone by the time it is answered still has what it changed read again, and only for the same person', async () => {
+  for (const [who, times] of [
+    ['same', 1],
+    ['next', 0],
+  ] as const) {
+    calls.length = 0;
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    let reply!: (value: unknown) => void;
+    answers['/api/update'] = new Promise((done) => (reply = done));
+    const done = vi.fn();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <ActionBar
+          tableId="lead"
+          actions={actions}
+          recordKey={{ id: 127 }}
+          label="Margot Fontaine"
+          matches={async () => true}
+          onDone={done}
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Start working' }));
+    await waitFor(() => expect(calls.some((call) => call.path === '/api/update')).toBe(true));
+    // Scrolled out of a windowed list, or the record left.
+    view.unmount();
+    if (who === 'next') act(() => void lockSessionIdentity());
+    await act(async () => reply({ affected: 1, applied: { status: 'working' } }));
+    await act(async () => void (await new Promise((next) => setTimeout(next, 0))));
+    expect([who, invalidate.mock.calls.length > 0 ? 1 : 0]).toEqual([who, times]);
+    // The host it was asked from is not there to be told.
+    expect(done).not.toHaveBeenCalled();
+  }
 });
