@@ -423,6 +423,7 @@ export const CHARTS_EXPORTS = [
   'AreaChart',
   'BarChart',
   'BreakdownList',
+  'ComposedChart',
   'DonutChart',
   'FunnelChart',
   'FunnelSteps',
@@ -431,8 +432,11 @@ export const CHARTS_EXPORTS = [
   'MiniBars',
   'RadarChart',
   'RadialGauge',
+  'ScatterChart',
   'Sparkline',
   'StackedBarChart',
+  'exportChartCsv',
+  'exportChartSvg',
 ] as const;
 
 export const VIEWS_EXPORTS = [

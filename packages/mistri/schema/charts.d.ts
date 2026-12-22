@@ -4,6 +4,22 @@ import type { MouseEvent, ReactNode, Ref } from 'react';
 import { type EmptyStateSpec, type Tone } from './kit.js';
 
 export { type BreakdownItem, BreakdownList, type BreakdownListProps, type ControlSize, type EmptyStateSpec, type MiniBarDatum, MiniBars, type MiniBarsProps, Sparkline, type SparklineProps, type Tone } from './kit.js';
+/**
+ * Pure zero-React chart export helpers (`exportChartCsv`, `exportChartSvg`).
+ * Re-exported from `@mistriwork/ui/charts.js` so headless hosts and dashboards
+ * can export chart datasets or standalone SVG graphics cleanly.
+ */
+export interface ChartCsvColumn {
+    readonly key: string;
+    readonly label?: string;
+}
+/** Serialize tabular chart data into RFC 4180 CSV text. */
+export declare function exportChartCsv(data: ReadonlyArray<Readonly<Record<string, unknown>>>, columns: ReadonlyArray<ChartCsvColumn>): string;
+/**
+ * Serialize a rendered `<svg>` chart element into a standalone SVG XML document string,
+ * inlining computed `stroke`/`fill`/`color` values when CSS custom properties are present.
+ */
+export declare function exportChartSvg(svg: SVGSVGElement | null): string;
 /** A plotted value as read from a row: where it stands on the scale, and how it is said when a number cannot hold it. */
 interface ChartReading {
     /** The scale position, or `null` for a reading that is absent (missing, null, empty, or not a number). */
@@ -51,6 +67,14 @@ export interface ChartSeries {
     label: string;
     color?: string;
 }
+/** Reference threshold or target line overlaid on a cartesian chart. */
+export interface ChartReferenceLine {
+    readonly value: number;
+    readonly label?: string;
+    readonly axis?: 'x' | 'y';
+    readonly color?: string;
+    readonly dashed?: boolean;
+}
 /** Base props shared across cartesian SVG charts (`AreaChart`, `LineChart`, `BarChart`, `StackedBarChart`). */
 export interface CartesianChartBaseProps {
     data: ReadonlyArray<Record<string, string | number>>;
@@ -67,6 +91,12 @@ export interface CartesianChartBaseProps {
     missingLabel?: string;
     formatValue?: (v: number) => string;
     formatX?: (v: string | number) => string;
+    /** Optional target or threshold reference lines drawn across the plot area. */
+    referenceLines?: ReadonlyArray<ChartReferenceLine>;
+    /** Invoked when a user clicks a data point or column on the chart. */
+    onPointClick?: (datum: Record<string, string | number>, index: number, seriesKey?: string) => void;
+    /** Invoked when a user drags a horizontal brush range across the plot area. */
+    onRangeSelect?: (startIndex: number, endIndex: number, rows: ReadonlyArray<Record<string, string | number>>) => void;
     className?: string;
     ref?: Ref<HTMLDivElement>;
 }
@@ -89,10 +119,14 @@ export declare function LineChart(props: LineChartProps): import("react").JSX.El
 /** Props for the `BarChart` component. */
 export interface BarChartProps extends CartesianChartBaseProps {
     orientation?: 'vertical' | 'horizontal';
+    /** Invoked when a user clicks a bar or category group. */
+    onBarClick?: (datum: Record<string, string | number>, index: number, seriesKey: string) => void;
 }
 /** Props for the `StackedBarChart` component. */
 export interface StackedBarChartProps extends CartesianChartBaseProps {
     orientation?: 'vertical' | 'horizontal';
+    /** Invoked when a user clicks a stacked bar segment or category group. */
+    onBarClick?: (datum: Record<string, string | number>, index: number, seriesKey: string) => void;
 }
 /** Responsive grouped SVG bar chart supporting vertical and horizontal orientations, negative values, and accessible table output. */
 export declare function BarChart(props: BarChartProps): import("react").JSX.Element;
@@ -129,6 +163,8 @@ export interface DonutChartProps {
     formatValue?: (v: number) => string;
     activeIndex?: number | null;
     onActiveIndexChange?: (index: number | null) => void;
+    /** Invoked when a user clicks a donut slice or its legend row. */
+    onSliceClick?: (segment: DonutSegment, index: number) => void;
     words?: DonutChartWords;
     className?: string;
     ref?: Ref<HTMLDivElement>;
@@ -189,11 +225,19 @@ export interface HeatmapMatrixProps {
     intensityLabel?: string;
     lowLabel?: string;
     peakLabel?: string;
+    /** Invoked when a user activates a heatmap cell by click or keyboard. */
+    onCellClick?: (cell: {
+        readonly rowIndex: number;
+        readonly colIndex: number;
+        readonly rowLabel: string;
+        readonly colLabel: string;
+        readonly value: number;
+    }) => void;
     className?: string;
     ref?: Ref<HTMLDivElement>;
 }
 /** Two-dimensional keyboard-navigable intensity heatmap grid with legend scale. */
-export declare function HeatmapMatrix({ rows, columns, values, locale, formatValue: explicitFormatValue, formatScaleValue, min: explicitMin, max: explicitMax, showValues, showScale, cellHeight, ariaLabel, valueLabel, intensityLabel, lowLabel, peakLabel, className, ref, }: HeatmapMatrixProps): import("react").JSX.Element;
+export declare function HeatmapMatrix({ rows, columns, values, locale, formatValue: explicitFormatValue, formatScaleValue, min: explicitMin, max: explicitMax, showValues, showScale, cellHeight, ariaLabel, valueLabel, intensityLabel, lowLabel, peakLabel, onCellClick, className, ref, }: HeatmapMatrixProps): import("react").JSX.Element;
 /** Axis descriptor in a `RadarChart`. */
 export interface RadarAxis {
     label: string;
@@ -266,6 +310,55 @@ export interface RadialGaugeProps {
 }
 /** Circular 180° or 270° SVG arc gauge with threshold tones and reduced-motion compliance. */
 export declare function RadialGauge({ value, min, max, arc, size, thickness, label, sublabel, tone: explicitTone, thresholds, invertThresholds, showEndpoints, locale, formatValue, ariaLabel, className, ref, }: RadialGaugeProps): import("react").JSX.Element;
+/** Responsive SVG scatter/bubble chart and composed bar+line chart using existing Mistri chart tokens. */
+export interface ScatterPoint {
+    readonly x: number;
+    readonly y: number;
+    readonly size?: number;
+    readonly label?: string;
+    readonly series?: string;
+    readonly color?: string;
+    readonly raw?: Record<string, unknown>;
+}
+export interface ScatterChartProps {
+    readonly data: ReadonlyArray<ScatterPoint>;
+    readonly height?: number;
+    readonly showGrid?: boolean;
+    readonly xLabel?: string;
+    readonly yLabel?: string;
+    readonly locale?: string;
+    readonly ariaLabel?: string;
+    readonly formatX?: (v: number) => string;
+    readonly formatY?: (v: number) => string;
+    readonly onPointClick?: (point: ScatterPoint, index: number) => void;
+    readonly className?: string;
+    readonly ref?: Ref<HTMLDivElement>;
+}
+/** Responsive SVG scatter & bubble chart with hover/focus readout, click drill-down, and accessible table. */
+export declare function ScatterChart({ data, height, showGrid, xLabel, yLabel, locale, ariaLabel, formatX: explicitFormatX, formatY: explicitFormatY, onPointClick, className, ref: externalRef, }: ScatterChartProps): import("react").JSX.Element;
+export interface ComposedSeries extends ChartSeries {
+    /** Render this series as bars or a smooth/linear line overlay (default `'bar'`). */
+    readonly type?: 'bar' | 'line';
+}
+export interface ComposedChartProps {
+    readonly data: ReadonlyArray<Record<string, string | number>>;
+    readonly xKey: string;
+    readonly series: ReadonlyArray<ComposedSeries>;
+    readonly height?: number;
+    readonly showGrid?: boolean;
+    readonly showLegend?: boolean;
+    readonly locale?: string;
+    readonly ariaLabel?: string;
+    readonly seriesLabel?: string;
+    readonly formatValue?: (v: number) => string;
+    readonly formatX?: (v: string | number) => string;
+    readonly referenceLines?: ReadonlyArray<ChartReferenceLine>;
+    readonly onPointClick?: (datum: Record<string, string | number>, index: number, seriesKey?: string) => void;
+    readonly className?: string;
+    readonly ref?: Ref<HTMLDivElement>;
+}
+/** Composed cartesian SVG chart combining bar and line series on a shared axis with reference lines and click drill-down. */
+export declare function ComposedChart({ data, xKey, series, height, showGrid, showLegend, locale, ariaLabel, seriesLabel, formatValue: explicitFormatValue, formatX, referenceLines, onPointClick, className, ref: externalRef, }: ComposedChartProps): import("react").JSX.Element;
 /**
  * Presentational stage-conversion funnel (`FunnelSteps`): renders ordered stages against the first
  * stage's length, optional side-road stages (`optional`), basis share readouts, and interactive
