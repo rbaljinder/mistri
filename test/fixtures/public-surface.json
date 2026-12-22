@@ -1290,6 +1290,7 @@
         "app: choose.*.from",
         "app: choose.*.label",
         "app: choose.*.required",
+        "app: comments",
         "app: connection",
         "app: derived",
         "app: derived[].alias",
