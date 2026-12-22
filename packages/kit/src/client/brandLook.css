@@ -186,12 +186,6 @@
     letter-spacing: var(--type-figure-tracking, -0.012em);
     line-height: 1.2;
   }
-  /* Where a figure and a section stand on the page itself (Atelier), a record's steps do too: they were its one box. */
-  :root[data-look-stat='plain'][data-look-section='open'] .app-mode .page-main .workflow-status {
-    padding: 0;
-    border: 0;
-    background: none;
-  }
   /* Open on the page there is no box to fit: the record's figures are set at the figure's own size, under a
      quiet label, so the large serif numerals anchor the row. */
   :root[data-look-stat='plain'] .page-field-summary .page-field > dt {

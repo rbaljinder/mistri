@@ -671,6 +671,12 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     box-shadow: none;
     background: var(--surface);
   }
+  /* Where a figure and a section stand on the page itself (Atelier), a record's steps do too: they were its one box. */
+  :root[data-look-stat='plain'][data-look-section='open'] .app-mode .page-main .workflow-status {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
   /* A record's summary in an App wears the frame its dashboard's figures do, a figure to a box: loose on the page
      under the workflow they were three small values, read as fields and not as what the record is worth. */
   :root[data-look-stat='framed'] body.app-mode:not(.public-visitor) .page-field-grid.page-field-summary {
@@ -695,10 +701,12 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   /* type.roles.figure: a stat's figure. Its tabular figures stay (themeType.ts adds tnum to what a theme says). Over
      the stat recipes' own figure (lumenLook.css's divided and icon, later in `look` and as specific): a role is said,
      a recipe's figure is the look's default. */
-  html:root[data-type-figure~='face'] .home-card .home-card-value {
+  /* A step's count is a figure too, at its own size: in the figure's face and weight, so a breakdown under a strip
+     of figures is set in one hand (a serif 46 over a bold sans 3 read as two pages). */
+  html:root[data-type-figure~='face'] :is(.home-card .home-card-value, .dash-step-figure) {
     font-family: var(--type-figure-font);
   }
-  html:root[data-type-figure~='weight'] .home-card .home-card-value {
+  html:root[data-type-figure~='weight'] :is(.home-card .home-card-value, .dash-step-figure) {
     font-weight: var(--type-figure-weight);
   }
   html:root[data-type-figure~='size'] .home-card .home-card-value {
@@ -713,24 +721,14 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   html:root[data-type-figure~='features'] .home-card .home-card-value {
     font-feature-settings: var(--type-figure-features);
   }
-  /* A step's count is a figure too, at its own size: in the figure's face and weight, so a breakdown under a strip
-     of figures is set in one hand (a serif 46 over a bold sans 3 read as two pages). */
-  html:root[data-type-figure~='face'] .dash-step-figure {
-    font-family: var(--type-figure-font);
-  }
-  html:root[data-type-figure~='weight'] .dash-step-figure {
-    font-weight: var(--type-figure-weight);
-  }
   /* By night the ink is white, and three white frames on black outweighed
    everything under them: the frame steps back to a poised hairline there. */
   @media (prefers-color-scheme: dark) {
-    :root[data-look-stat='framed']:not([data-theme='light']) .dash-strip .home-card:nth-child(n),
-    :root[data-look-stat='framed']:not([data-theme='light']) body.app-mode:not(.public-visitor) .page-field-summary > .page-field {
+    :root[data-look-stat='framed']:not([data-theme='light']) :is(.dash-strip .home-card:nth-child(n), body.app-mode:not(.public-visitor) .page-field-summary > .page-field) {
       border-color: color-mix(in srgb, var(--ink) 32%, var(--surface));
     }
   }
-  :root[data-look-stat='framed'][data-theme='dark'] .dash-strip .home-card:nth-child(n),
-  :root[data-look-stat='framed'][data-theme='dark'] body.app-mode:not(.public-visitor) .page-field-summary > .page-field {
+  :root[data-look-stat='framed'][data-theme='dark'] :is(.dash-strip .home-card:nth-child(n), body.app-mode:not(.public-visitor) .page-field-summary > .page-field) {
     border-color: color-mix(in srgb, var(--ink) 32%, var(--surface));
   }
   /* The sidebar's current room is inverted too, as the bar's is: Mono marks
