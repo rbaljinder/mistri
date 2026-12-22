@@ -674,3 +674,26 @@ test("a tenant's font is preloaded in the head beside its @font-face, the interf
     '',
   );
 });
+
+test('branding.themes accepts ids registered in ui.customThemes alongside built-in names', () => {
+  const custom = compileAppTheme({ id: 'pulse', label: 'Pulse', extends: 'graphite', brand: '#f43f5e' }, 'ui.customThemes[0]', new Set());
+  const declaration = parseBrandingDeclaration(
+    { allow: ['preset'], editors: ['admin'], themes: ['pulse', 'graphite'] },
+    { ui: { theme: { preset: 'pulse' }, customThemes: [custom] } as never, auth: tenantAuth },
+    'test',
+  );
+  assert.deepEqual(
+    declaration.themes.map((t) => t.id),
+    ['pulse', 'graphite'],
+  );
+  assert.equal(declaration.themes[0], custom);
+  assert.throws(
+    () =>
+      parseBrandingDeclaration(
+        { allow: ['preset'], editors: ['admin'], themes: ['unknown-theme', 'graphite'] },
+        { ui: { theme: { preset: 'pulse' }, customThemes: [custom] } as never, auth: tenantAuth },
+        'test',
+      ),
+    /is not a built-in theme or one of ui\.customThemes/,
+  );
+});

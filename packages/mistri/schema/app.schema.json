@@ -208,7 +208,7 @@
           "minItems": 1,
           "maxItems": 20,
           "items": { "anyOf": [{ "type": "string", "minLength": 1 }, { "$ref": "theme.schema.json" }] },
-          "description": "The themes a tenant starts from (defineTheme results or built-in names); the first is the default. Absent: the App's own look."
+          "description": "The themes a tenant starts from (defineTheme results, built-in names, or ids from ui.customThemes); the first is the default. Absent: the App's own look."
         }
       }
     },

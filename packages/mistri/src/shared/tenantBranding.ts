@@ -93,8 +93,8 @@ export function parseBrandingDeclaration(raw: unknown, app: { ui: AppUi; auth?: 
     themes = raw.themes.map((spec: unknown, index: number) => {
       const here = `${at}.themes[${index}]`;
       if (typeof spec === 'string') {
-        const preset = themePreset(spec);
-        if (!preset) throw new Error(`${here} "${spec}" is not a built-in theme.`);
+        const preset = custom.find((theme) => theme.id === spec) ?? themePreset(spec);
+        if (!preset) throw new Error(`${here} "${spec}" is not a built-in theme or one of ui.customThemes.`);
         return preset;
       }
       if (!isPlain(spec) || spec.kind !== 'theme')
