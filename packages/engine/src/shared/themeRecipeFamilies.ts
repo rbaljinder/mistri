@@ -19,8 +19,8 @@ type Families = {
 };
 
 export const RECIPE_FAMILIES = {
-  /* How a block is held. Each row is a built-in look's own pairing: `open` is Workshop's, `ruled` Atelier's, `card`
-     Graphite's (its steps apart), `panel` Sage's and `tile` Bloom's. */
+  /* How a block is held. Each row is a built-in look's own pairing: `open` is Workshop's, `ruled` Atelier's and
+     Ledger's (their figures apart), `card` Graphite's (its steps apart), `panel` Sage's and `tile` Bloom's. */
   blocks: {
     open: { section: 'open', fields: 'open', stat: 'divided', table: 'open', steps: 'strip' },
     ruled: { section: 'open', fields: 'rail', stat: 'ruled', table: 'hairline', steps: 'strip' },

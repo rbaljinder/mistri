@@ -1279,11 +1279,12 @@
   /* A record's figures (`presentation: 'summary'`) follow the same rule on a phone, and in a room as narrow as one (a
    peek, a split's detail): two to a row, an odd run's first taking the row as its lead. Every look stacks a record's fields one to a
    row there (visualThemes.css), right for a form's fields and wrong for four short figures — Amount, Probability,
-   Weighted, Closes stood a column a screen tall over the record. */
+   Weighted, Closes stood a column a screen tall over the record. Cells ruled off one another (`--summary-gap`) meet
+   here too: a rule drawn across a gap is a broken one. */
   @media (max-width: 760px) {
     body.app-mode .page-field-grid.page-field-summary {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-4) var(--field-gap);
+      gap: var(--summary-gap, var(--space-4) var(--field-gap));
     }
     body.app-mode .page-field-summary > .page-field:first-child:nth-last-child(odd) {
       grid-column: 1 / -1;
@@ -1292,7 +1293,7 @@
   @container record-host (max-width: 600px) {
     .page-field-grid.page-field-summary {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-4) var(--space-5);
+      gap: var(--summary-gap, var(--space-4) var(--space-5));
     }
     .page-field-summary > .page-field:first-child:nth-last-child(odd) {
       grid-column: 1 / -1;

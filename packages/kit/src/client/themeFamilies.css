@@ -42,20 +42,12 @@
   border-color: var(--ink);
   box-shadow: var(--shadow-control);
 }
-:root[data-look-rules='double'] .cards-profile .cards-facts {
-  border-block-start: var(--space-1h) double var(--line-strong);
-  font-family: var(--figures, var(--mono));
-}
 :root[data-look-fields='rail'] .cards-profile {
   border-inline-start: var(--space-1h) solid var(--line-strong);
   border-block-color: transparent;
 }
 :root[data-look-stat='icon'] .cards-profile .cards-avatar {
   box-shadow: 0 0 0 4px var(--accent-soft);
-}
-:root[data-look-bar='dark'][data-look-section='card'] .cards-profile {
-  background: linear-gradient(120deg, var(--raised), var(--surface) 65%);
-  border-color: var(--line-strong);
 }
 :root[data-look-section='panel'][data-look-bar='plain'] .cards-profile:not(:has(.cards-foot)),
 :root[data-look-header='hero'] .cards-profile:not(:has(.cards-foot)) {
@@ -832,11 +824,15 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
      (--type-record-title, --heading-weight, --type-display). Capitals take the caps tracking unless the role says a
      tracking of its own. */
   /* label: the short names things are filed under. `.table-wrap thead th`, not `th`: the shared layer sets an App's
-     heads in the sans at that weight, and a row's own head in the body is a value, not a label. */
-  :root[data-type-label~='face'] :is(.home-card-label, .table-wrap thead th, .tab, :where(body.app-mode) .page-tab) {
+     heads in the sans at that weight, and a row's own head in the body is a value, not a label. A record's summary
+     names its figures as a stat names its own, so the role reaches those names too: sentence case over a framed
+     figure, under a strip in capitals on the list before it, read as two kinds of box. */
+  :root[data-type-label~='face'] :is(.home-card-label, .table-wrap thead th, .tab, :where(body.app-mode) .page-tab),
+  :root[data-type-label~='face'] :where(body.app-mode) .page-field-summary .page-field > dt {
     font-family: var(--type-label-font);
   }
-  :root[data-type-label~='upper'] :is(.home-card-label, .table-wrap thead th, .tab, :where(body.app-mode) .page-tab) {
+  :root[data-type-label~='upper'] :is(.home-card-label, .table-wrap thead th, .tab, :where(body.app-mode) .page-tab),
+  :root[data-type-label~='upper'] :where(body.app-mode) .page-field-summary .page-field > dt {
     text-transform: uppercase;
     letter-spacing: var(--type-label-tracking, var(--track-caps));
     font-size: var(--text-xs);
@@ -858,25 +854,15 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   :root:is([data-type-label~='upper'], [data-look-table='open']) .app-mode .applist-room :is(td, th):where(:not([data-slot], :first-child, :last-child)) {
     padding-inline-start: var(--space-3);
   }
-  /* A look that is both (a ledger: capitals over cells in the figures' face) or sets its words a size up over an
-     open table keeps one step less again: its ten columns were still a few pixels short of a name. */
-  :root:is([data-look-table='open'], [data-look-rules='double'][data-type-label~='upper']) .app-mode .applist-room :is(td, th):where(:not([data-slot], :first-child, :last-child)) {
+  /* A look that sets its words a size up over an open table keeps one step less again: its ten columns were still a
+     few pixels short of a name. */
+  :root[data-look-table='open'] .app-mode .applist-room :is(td, th):where(:not([data-slot], :first-child, :last-child)) {
     padding-inline-start: var(--space-2h);
   }
   /* The cell keeps that step now, so a head's sort inside it gives up its own: with both, every head but the first
      stood 10px in from the values under it. */
   :root:is([data-type-label~='upper'], [data-look-table='open']) .app-mode .applist-room th:not(:first-child, :last-child, .align-right) .th-sort {
     padding-inline-start: 0;
-  }
-  /* A record's summary names its figures as a stat names its own, so the role reaches those names too: sentence
-     case over a framed figure, under a strip in capitals on the list before it, read as two kinds of box. */
-  :root[data-type-label~='face'] :where(body.app-mode) .page-field-summary .page-field > dt {
-    font-family: var(--type-label-font);
-  }
-  :root[data-type-label~='upper'] :where(body.app-mode) .page-field-summary .page-field > dt {
-    text-transform: uppercase;
-    letter-spacing: var(--type-label-tracking, var(--track-caps));
-    font-size: var(--text-xs);
   }
   /* Small capitals on a stat's label and a column's heads: tracked capitals at label size, which reads as small
      capitals in any face, shipped or not. Asked of the face itself (`all-small-caps`), a face with none drew some
@@ -1060,7 +1046,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   /* data's reach. `reach: 'figures'` keeps the face to figures, keys and dates — a table's and a field's — and a
      name, a status or a sentence is read in the interface face (columns.js identifierLike says which text is a
      key). One element more than the looks' own table and field rules, as both stand in `look`. */
-  html:root[data-type-data~='figures'] .app-mode :is(table, .page-field > dd, .ref-jump) {
+  html:root[data-type-data~='figures'] .app-mode :is(table, .page-field > dd, .ref-jump, .dash-target, .dash-count, .chart-unit) {
     font-family: var(--sans);
   }
 
@@ -1602,37 +1588,36 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
    a phone, a lone first one a row of its own), and the focus ring stands inside the cell for the same edge. A cell
    has no mark and its label the whole width: beside a mark, a label in tracked capitals ("Vacant or turning over")
    wrapped where its neighbours' did not and set its figure a line under theirs. A figure is never broken
-   (docs/design.md, Truncation), a monospace one is a step smaller on a phone (structure.css), and a note stands at
-   the cell's foot, where its neighbour's trend is. */
-:root[data-look-section='card'][data-look-stat='panel'] .dash-strip {
-  --stat-mark-room: 0px;
-  --stat-figure-phone: var(--text-xl);
-}
-:root[data-look-section='card'][data-look-stat='panel'] .dash-strip .home-cards {
-  gap: 0;
-  overflow: hidden;
-  background: var(--surface);
-  border: var(--panel-border-width, 1px) solid var(--line);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-}
-:root[data-look-section='card'][data-look-stat='panel'] .dash-strip .home-card:nth-child(n) {
-  background: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow:
-    -1px 0 0 var(--line),
-    0 -1px 0 var(--line);
-  outline-offset: -2px;
-}
-:root[data-look-section='card'][data-look-stat='panel'] .dash-strip .home-card-label .dash-section-icon {
-  display: none;
-}
-:root[data-look-section='card'][data-look-stat='panel'] .dash-strip .home-card-value {
-  white-space: nowrap;
-}
-:root[data-look-section='card'][data-look-stat='panel'] .dash-strip .home-card > .dash-fixed {
-  margin-top: auto;
+   (docs/design.md, Truncation), and a note stands at the cell's foot, where its neighbour's trend is. */
+:root[data-look-section='card'][data-look-stat='panel'] {
+  /* The figures a record leads with are the same card and the same cells. */
+  & :is(.dash-strip .home-cards, .app-mode:not(.public-visitor) .page-field-grid.page-field-summary:not(.pane-shell *)) {
+    --stat-mark-room: 0px;
+    --summary-gap: 0px;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+    background: var(--surface);
+    border: var(--panel-border-width, 1px) solid var(--line);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+    > :is(.home-card:nth-child(n), .page-field) {
+      background: none;
+      border: 0;
+      border-radius: 0;
+      box-shadow: -1px -1px 0 0 var(--line);
+      outline-offset: -2px;
+    }
+  }
+  & .dash-strip .home-card-label .dash-section-icon {
+    display: none;
+  }
+  & .dash-strip .home-card-value {
+    white-space: nowrap;
+  }
+  & .dash-strip .home-card > .dash-fixed {
+    margin-top: auto;
+  }
 }
 
 /* Tinted steps in a section panel (Bloom's): the panel's sheet draws steps as cells parted by hairlines, which is

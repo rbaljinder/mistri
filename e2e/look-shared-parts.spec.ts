@@ -116,6 +116,22 @@ test("a queue's status stands on its name's line", async ({ page }) => {
   }
 });
 
+test('a link in a record is a target a pointer can hit', async ({ page }) => {
+  await page.goto(COMPASS);
+  for (const look of LOOKS) {
+    await wearing(page, look, '/leads/127');
+    const links = page.locator('.content :is(.page-field, .page-card, .page-properties) :is(a.value-link, button.ref-jump)');
+    await expect(links.first()).toBeVisible();
+    const small = await links.evaluateAll((all) =>
+      all
+        .map((link) => [link.textContent!.trim(), link.getBoundingClientRect().height] as const)
+        .filter(([, height]) => height > 0 && height < 23.9)
+        .map(([name, height]) => `${name} ${height}`),
+    );
+    expect(small, look).toEqual([]);
+  }
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

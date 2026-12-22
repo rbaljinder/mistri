@@ -24,7 +24,7 @@ const GABARITO = `Gabarito, "Gabarito Fallback", ${ONEST}`;
 const GEIST_HEADING = `"Geist Mono", "Geist Mono Fallback", ${INTER}`;
 const GEIST_CODE = `"Geist Mono", "Geist Mono Fallback", ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
 const BARLOW_CONDENSED = `"Barlow Semi Condensed", "Barlow Semi Condensed Fallback", Barlow, "Arial Narrow", sans-serif`;
-/** Ledger's figures and labels: IBM Plex Mono, shipped with Ledger's sheet (ledgerLook.css) and fetched only by a page
+/** Ledger's figures: IBM Plex Mono, shipped with Ledger's sheet (ledgerLook.css) and fetched only by a page
     wearing it; the metric-matched fallback stands in until it arrives. */
 const PLEX_MONO = `'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, Menlo, monospace`;
 /** A data column's figures in every built-in look (`fonts.figures`, drawn as `--figures`, themeFamilies.css): Plex Mono, with
@@ -464,20 +464,16 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     recipes: { blocks: 'open', current: 'inverted', stat: 'framed', steps: 'flat', bar: 'ruled', links: 'underline', pane: 'edge' },
   },
   {
-    // A bookkeeper's desk, ported from a field report's theme (it extended
-    // Lumen; here it stands alone): every figure, id, date and label in a
-    // monospace (IBM Plex Mono) so numbers line up down a page, with prose and
-    // titles left in Inter. Green-tinted paper under a faint graph-paper
-    // ground, field groups and dashboard sections as square ruled boxes in the
-    // strong line, a table's column heads closed with a double rule as a
-    // ledger closes a total (ledgerLook.css), and one deep ledger green for
-    // the book's cover (the menu), the primary verb and links, with a gilt
-    // mark for the current entry. By night the cover goes near-black green and
-    // the same green is lifted to a mint that reads on it. A palette moves the
-    // hue the reader's marks are drawn in (accent, links, the ring, the rules,
-    // the first series) and leaves the paper and the cover the book's own.
-    // Written over Lumen, as the report's theme was: Lumen's Inter for prose and titles, its hairline rule and its
-    // compact cut stand, and the book says its own corners, its monospace, its paper and where its blocks differ.
+    // A bookkeeper's desk, ported from a field report's theme (it extended Lumen; here it stands alone). What makes it
+    // a ledger is four things and no more: figures in a monospace (IBM Plex Mono) so they line up down a column, rows
+    // on a band so an amount is followed across, a double rule under a column's heads and a page's figures as a ledger
+    // closes a total (ledgerLook.css), and the book's cover, a deep green menu with a gilt mark for the current entry.
+    // Everything read is Inter in sentence case: names, statuses, headings and heads. It had them all in the
+    // monospace, over graph paper, in boxes ruled in the strong line, and a page of names was read as a printout.
+    // By night the cover goes near-black green and the same green is lifted to a mint that reads on it. A palette
+    // moves the hue the reader's marks are drawn in (accent, links, the ring, the rules, the first series) and leaves
+    // the paper and the cover the book's own. Written over Lumen: its Inter, its headings, its hairline rule and its
+    // compact cut stand, and the book says its corners, its figures, its paper and where its blocks differ.
     over: 'lumen',
     id: 'ledger',
     label: 'Ledger',
@@ -487,6 +483,8 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         ground: '#eef2ec',
         surface: '#fcfdfb',
         raised: '#eaf0ea',
+        /* A step off the paper, not the raised ground: a stripe is a guide for the eye, not a thing. */
+        band: '#f3f7f3',
         ink: '#0f1a14',
         inkMuted: '#44524a',
         inkSubtle: '#52605a',
@@ -513,6 +511,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         ground: '#0b1310',
         surface: '#111c17',
         raised: '#18251f',
+        band: '#15211b',
         ink: '#e3ece6',
         inkMuted: '#afc0b6',
         inkSubtle: '#93a59a',
@@ -546,23 +545,21 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       roles: {
         title: { size: '26px', tracking: '-0.01em' },
         heading: { size: '20px', weight: 600 },
-        section: { face: 'data', size: '12px', weight: 500, case: 'upper', tracking: '0.08em' },
-        label: { face: 'data', weight: 500, case: 'upper', tracking: '0.04em' },
-        data: { features: ['tnum', 'zero'] },
-        figure: { face: 'data', size: '30px', weight: 500, tracking: '-0.02em', features: ['tnum', 'zero'] },
+        // The monospace is for what is counted or filed: an amount, a date, an id. A name beside it is read in Inter.
+        data: { reach: 'figures', features: ['tnum', 'zero'] },
+        figure: { face: 'data', size: '28px', weight: 500, tracking: '-0.03em', features: ['tnum', 'zero'] },
         nav: { face: 'ui', weight: 400 },
       },
     },
-    surface: { ground: { kind: 'grid' } },
     // Tight between its boxes: a bookkeeper's page holds more rows of figures to the screen than a reader's does.
     rhythm: 'tight',
     recipes: {
-      // Ruled boxes on the paper; the figures apart, one divided strip, and a breakdown's steps one strip too.
-      blocks: 'panel',
+      // A page is ruled, not boxed: sections open under a rule, the figures one strip closed as a total is, and a
+      // record's side groups captioned between hairlines.
+      blocks: 'ruled',
       stat: 'divided',
       // A ledger's rows are banded, every other one on the raised ground, so an amount is followed across a wide page.
       table: 'banded',
-      steps: 'strip',
       // The current one inverted, as a filled window is; the cover's entry on a wash of the gilt, tabs on a rule.
       current: 'inverted',
       nav: 'wash',
@@ -672,14 +669,15 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     },
   },
   {
-    // An instrument. Cool greys under a white page, a near-black menu beside it by day and by night, labels and
-    // section names in tracked monospace capitals, tabs in a sunken track with the chosen one lifted out of it,
-    // rows that tint under the pointer and statuses as dotted pills. One signal colour, cyan unless a palette says
-    // another: on the page at the depth that reads as text, on the dark menu at its bright night depth. Tight and
-    // compact, for people who are in it all day: operations, finance, support. The monospace is the machine's own,
-    // and it is for labels and readings (a dashboard's figures, a record's leading ones): a table's dates, amounts
-    // and counts are the sans with digits a column wide, so a row is read in one face. Its greys are its own under
-    // every palette, and its one primary is the ink.
+    // An instrument. White cards on a cool grey page beside a near-black menu, by day and by night, so what holds the
+    // work is the lightest thing on the screen. One signal lamp, teal unless a palette says another, and nothing else
+    // lit: it is a link, the current entry's marker, the current step, the focus ring and the first series, on the
+    // page at the depth that reads as text and on the dark menu at its bright night depth. A status is a dot and its
+    // word, a lane its name, a series a line. It had tinted pills, solid lane tags, a stripe on every card and a
+    // gradient under every chart as well, and with five things lit none of them was a signal. Tight and compact, for
+    // people who are in it all day: operations, finance, support. The machine's monospace is for engraved labels
+    // alone (a column's head, a figure's name); titles, sections and figures are the sans, its digits a column wide.
+    // Its greys are its own under every palette, and its one primary is the ink.
     id: 'graphite',
     label: 'Graphite',
     defaultPalette: 'teal',
@@ -725,14 +723,16 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       font: { ui: SANS, data: SANS, heading: SANS, code: SYSTEM_MONO },
       roles: {
         title: { weight: 600, tracking: '-0.015em' },
-        section: { face: 'code', size: '12px', weight: 600, case: 'upper', tracking: '0.06em' },
+        section: { size: '14px', weight: 600, tracking: '-0.005em' },
         // Tracked a little, not much: a column's head is a label too, and at 0.06em seven of them took the room a
         // phone number needs to stay on one line.
         label: { face: 'code', size: '11px', weight: 500, case: 'upper', tracking: '0.06em' },
         data: { features: ['tnum'] },
-        figure: { face: 'code', weight: 500, tracking: '-0.02em', features: ['tnum', 'zero'] },
+        figure: { size: '26px', weight: 600, tracking: '-0.025em', features: ['tnum'] },
       },
     },
+    // The pane is the page's own grey, so a card has something to stand on (partsLook.css).
+    parts: { ground: { ground: 'ground' } },
     density: 'compact',
     rhythm: 'tight',
     recipes: {
@@ -740,19 +740,18 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       // list with its rows tinting under the pointer. A breakdown's steps apart, one strip of figures.
       blocks: 'card',
       steps: 'strip',
-      // A record's tabs are keys lifted out of a track; the menu's entry a slot, the window a filled segment.
+      // What is chosen is a key lifted out of its track, a tab and a window alike; the menu's entry is a slot.
       current: 'lifted',
       nav: 'slot',
-      windows: 'segmented',
       // The bar is the menu's ground, near-black by day: its search and its keys are drawn on it, not as the page's.
       bar: 'dark',
-      status: 'pill-dot',
-      board: 'strip',
-      chart: 'gradient',
+      status: 'dot',
+      board: 'plain',
+      chart: 'line',
       rules: 'hairline',
-      workflow: 'pills',
+      workflow: 'markers',
       banner: 'plain',
-      lanes: 'tag',
+      lanes: 'plain',
       filters: 'solid',
       formStep: 'ruled',
     },

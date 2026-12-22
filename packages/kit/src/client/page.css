@@ -1430,6 +1430,10 @@
    ink, as a named reference is (Value.tsx, ValueLink): it breaks anywhere,
    since an email address has no spaces to wrap at. */
   .value-link {
+    /* A pointer's target is 24px (docs/design.md, Access) and a line of text is 19: the rest is padding given back as
+       margin, so the target grows and the line does not move. A card's name does the same (below). */
+    padding-block: var(--space-2);
+    margin-block: calc(-1 * var(--space-2));
     color: var(--link);
     text-decoration: none;
     overflow-wrap: anywhere;
@@ -2495,7 +2499,8 @@
   /* The card's links are words, not chips: the reference pill is the Workbench's. */
   button.ref-jump:is(.page-card-name, .page-card-more) {
     display: inline;
-    padding: 0;
+    padding: var(--space-2) 0;
+    margin-block: calc(-1 * var(--space-2));
     border: 0;
     border-radius: 0;
     background: none;
@@ -2522,6 +2527,7 @@
     align-items: center;
     gap: var(--space-2h);
     min-height: 32px;
+    margin-block: 0;
     border-radius: var(--radius);
     color: var(--link);
     font: 500 var(--text-sm) var(--sans);

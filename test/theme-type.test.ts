@@ -235,7 +235,7 @@ test('the data role reaches every value, or only figures, keys and dates; a head
   assert.doesNotMatch(css, /\.page-head-facts[^{]*\{\s*font-family: var\(--(?:mono|figures)\)/);
   assert.match(
     css,
-    /html:root\[data-type-data~='figures'\] \.app-mode :is\(table, \.page-field > dd, \.ref-jump\) \{\s*font-family: var\(--sans\)/,
+    /html:root\[data-type-data~='figures'\] \.app-mode :is\(table, \.page-field > dd, \.ref-jump, \.dash-target, \.dash-count, \.chart-unit\) \{\s*font-family: var\(--sans\)/,
   );
   assert.match(
     css,

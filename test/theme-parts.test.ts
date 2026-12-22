@@ -25,14 +25,14 @@ const checked = (compiled: ReturnType<typeof theme>) => checkThemeWithFixes(comp
 const refuse = (extra: Record<string, unknown>, pattern: RegExp) => assert.throws(() => theme(extra), pattern);
 
 /* Workshop's menu grain is the one nav pattern a built-in wears (docs/design.md, Workshop's exceptions): the look is
-   the field report's, and its ink menu reads as a printed sheet only with it; Ledger's faint graph paper behind the
-   page and Signal's dot-matrix drafting field are the ground patterns; Workshop, Parlor, Signal and Porcelain declare
-   ground/nav.group parts. Nothing else reaches the parts or the surfaces. */
-test('the built-in looks say none of it: no band or icon weight, no part but Workshop/Parlor/Signal/Porcelain ground and nav.group, and no pattern but Workshop grain, Ledger grid and Signal dots', () => {
+   the field report's, and its ink menu reads as a printed sheet only with it; Signal's dot-matrix drafting field is the
+   one ground pattern; Workshop, Parlor, Signal, Porcelain and Graphite declare ground/nav.group parts; Ledger says its band. Nothing else reaches the parts or the surfaces. */
+test("the built-in looks say none of it: no icon weight, no band but Ledger's, no part but Workshop/Parlor/Signal/Porcelain/Graphite ground and nav.group, and no pattern but Workshop grain and Signal dots", () => {
   for (const look of THEME_PRESETS) {
     const { attributes, sheets } = recipeAttributes(look);
     const grained = look.id === 'workshop';
-    const graphed = look.id === 'ledger';
+    const banded = look.id === 'ledger';
+    const pane = look.id === 'graphite';
     const dotted = look.id === 'signal';
     const parlor = look.id === 'parlor';
     const porcelain = look.id === 'porcelain';
@@ -42,7 +42,7 @@ test('the built-in looks say none of it: no band or icon weight, no part but Wor
         ? 'ground:ground nav.group:ink'
         : parlor
           ? 'ground:ground nav.group:ink nav.group:weight nav.group:case'
-          : dotted
+          : dotted || pane
             ? 'ground:ground'
             : porcelain
               ? 'ground:ground nav.group:ink nav.group:weight'
@@ -50,11 +50,11 @@ test('the built-in looks say none of it: no band or icon weight, no part but Wor
       `${look.id} data-parts`,
     );
     assert.equal(attributes['data-icons'], undefined, `${look.id} data-icons`);
-    assert.equal(attributes['data-surface-ground'], graphed ? 'grid 1' : dotted ? 'dots 2' : undefined, `${look.id} data-surface-ground`);
+    assert.equal(attributes['data-surface-ground'], dotted ? 'dots 2' : undefined, `${look.id} data-surface-ground`);
     assert.equal(attributes['data-surface-nav'], grained ? 'grain 1' : undefined, `${look.id} data-surface-nav`);
-    assert.equal(sheets.includes('parts'), grained || parlor || dotted || porcelain, `${look.id} parts sheet`);
-    assert.equal(sheets.includes('surfaces'), grained || graphed || dotted, `${look.id} surfaces sheet`);
-    assert.equal(look.light.band, undefined);
+    assert.equal(sheets.includes('parts'), grained || parlor || dotted || porcelain || pane, `${look.id} parts sheet`);
+    assert.equal(sheets.includes('surfaces'), grained || dotted, `${look.id} surfaces sheet`);
+    assert.equal(look.light.band !== undefined, banded, `${look.id} band`);
   }
 });
 

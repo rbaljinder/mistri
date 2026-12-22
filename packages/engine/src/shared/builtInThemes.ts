@@ -542,8 +542,8 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
   {
     "id": "ledger",
     "label": "Ledger",
-    "light": p("#eef2ec #fcfdfb #eaf0ea #d3ddd5 #7f8f85 #748479 #0f1a14 #44524a #52605a #0f4d36 #e0ece4 #0f5a3f #3f8a6c #ffffff #0f4d36 #127a40 #a65308 #c52a2a #2d4fd6 #103d2c #e6efe9 #a9c2b4 #1d4d3b #e4cf8f #1c5640 #ffffff #0f6b4a #9a6cf7 #0e9a6c #d97706 #e0428a #0e8fb0 #a3510b #94a3b8 #0f4d36 #0f4d36 1px 1 #0f4d36"),
-    "dark": p("#0b1310 #111c17 #18251f #1c2a23 #587064 #66806f #e3ece6 #afc0b6 #93a59a #7cc4a0 #183026 #8fd1ae #5fa585 #0b1310 #8fd1ae #4ade80 #fbbf24 #f87171 #91a8ff #08100c #dfe9e3 #9fb3a7 #18261f #e0cd94 #163a2b #ffffff #5fbf92 #9a78ec #12a678 #c88317 #e0559b #1597b9 #d26b3b #6b7694 #6fb592 #6fb592 1px 1 #7cc4a0"),
+    "light": p("#eef2ec #fcfdfb #eaf0ea #d3ddd5 #7f8f85 #748479 #0f1a14 #44524a #52605a #0f4d36 #e0ece4 #0f5a3f #3f8a6c #ffffff #0f4d36 #127a40 #a65308 #c52a2a #2d4fd6 #103d2c #e6efe9 #a9c2b4 #1d4d3b #e4cf8f #1c5640 #ffffff #0f6b4a #9a6cf7 #0e9a6c #d97706 #e0428a #0e8fb0 #a3510b #94a3b8 #0f4d36 #0f4d36 1px 1 #0f4d36 2 #f3f7f3"),
+    "dark": p("#0b1310 #111c17 #18251f #1c2a23 #587064 #66806f #e3ece6 #afc0b6 #93a59a #7cc4a0 #183026 #8fd1ae #5fa585 #0b1310 #8fd1ae #4ade80 #fbbf24 #f87171 #91a8ff #08100c #dfe9e3 #9fb3a7 #18261f #e0cd94 #163a2b #ffffff #5fbf92 #9a78ec #12a678 #c88317 #e0559b #1597b9 #d26b3b #6b7694 #6fb592 #6fb592 1px 1 #7cc4a0 2 #15211b"),
     "palettes": [
       {
         "id": "crimson",
@@ -652,8 +652,8 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
       "tabs": "rule",
       "windows": "segmented",
       "stat": "divided",
-      "section": "panel",
-      "fields": "panel",
+      "section": "open",
+      "fields": "rail",
       "table": "banded",
       "status": "quiet",
       "board": "ruled",
@@ -688,11 +688,9 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
           "tracking": "-0.018em"
         },
         "section": {
-          "size": "12px",
-          "weight": 500,
-          "tracking": "0.08em",
-          "face": "data",
-          "case": "upper"
+          "size": "15px",
+          "weight": 600,
+          "tracking": "-0.01em"
         },
         "body": {
           "features": [
@@ -702,22 +700,17 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
             "cv11"
           ]
         },
-        "label": {
-          "face": "data",
-          "weight": 500,
-          "case": "upper",
-          "tracking": "0.04em"
-        },
         "data": {
           "features": [
             "tnum",
             "zero"
-          ]
+          ],
+          "reach": "figures"
         },
         "figure": {
-          "size": "30px",
+          "size": "28px",
           "weight": 500,
-          "tracking": "-0.02em",
+          "tracking": "-0.03em",
           "features": [
             "tnum",
             "zero"
@@ -732,12 +725,6 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
     },
     "density": "compact",
     "rhythm": "tight",
-    "surface": {
-      "ground": {
-        "kind": "grid",
-        "strength": 1
-      }
-    },
     "base": "ledger"
   },
   {
@@ -1018,22 +1005,22 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
       "nav": "slot",
       "bar": "dark",
       "tabs": "lifted",
-      "windows": "segmented",
+      "windows": "lifted",
       "stat": "panel",
       "section": "card",
       "fields": "card",
       "table": "card",
-      "status": "pill-dot",
-      "board": "strip",
-      "chart": "gradient",
+      "status": "dot",
+      "board": "plain",
+      "chart": "line",
       "buttons": "accent",
       "links": "plain",
       "rules": "hairline",
       "avatar": "plain",
-      "workflow": "pills",
+      "workflow": "markers",
       "banner": "plain",
       "steps": "strip",
-      "lanes": "tag",
+      "lanes": "plain",
       "header": "plain",
       "pane": "inset",
       "filters": "solid",
@@ -1050,11 +1037,9 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
           "tracking": "-0.015em"
         },
         "section": {
-          "face": "code",
-          "size": "12px",
+          "size": "14px",
           "weight": 600,
-          "case": "upper",
-          "tracking": "0.06em"
+          "tracking": "-0.005em"
         },
         "label": {
           "face": "code",
@@ -1069,18 +1054,22 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
           ]
         },
         "figure": {
-          "face": "code",
-          "weight": 500,
-          "tracking": "-0.02em",
+          "size": "26px",
+          "weight": 600,
+          "tracking": "-0.025em",
           "features": [
-            "tnum",
-            "zero"
+            "tnum"
           ]
         }
       }
     },
     "density": "compact",
     "rhythm": "tight",
+    "parts": {
+      "ground": {
+        "ground": "ground"
+      }
+    },
     "base": "graphite"
   }
 ];

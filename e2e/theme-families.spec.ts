@@ -336,12 +336,13 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
         expect(shape.boxedTones).toEqual([]);
       } else if (id === 'graphite') {
         /* Graphite's (docs/design.md): the list is one of its cards (`blocks: 'card'`), an edge round the surface's
-       own fill, its heads over a hairline, and a status a dot in a pill, the neutral ones too. */
+       own fill, its heads over a hairline, and a status a dot and its word: the hue is its one lit thing. */
         expect(shape.box!.border).toBe('1px');
         expect(shape.box!.fill).not.toBe('rgba(0, 0, 0, 0)');
         expect(shape.rule).toBeGreaterThan(0.5);
         expect(shape.rule).toBeLessThan(1.5);
-        expect(shape.boxedTones.length).toBeGreaterThanOrEqual(shape.meaningfulTones);
+        expect(shape.boxedNeutral).toEqual([]);
+        expect(shape.boxedTones).toEqual([]);
       } else if (id === 'gallery') {
         /* Gallery's: open table on warm linen paper with a hairline head rule and meaningful tinted status pills. */
         expect(shape.box).toEqual({ border: '0px', shadow: 'none', fill: 'rgba(0, 0, 0, 0)' });

@@ -15,6 +15,8 @@
   }
   :root[data-look-bar='dark'] body.app-sidebar-shell .layout > .pane-bar {
     --surface: var(--nav-ground);
+    /* Over the page's own ground, where a theme names one: the bar kept it, a light bar under the menu's light ink. */
+    --part-ground-ground: var(--nav-ground);
     --raised: color-mix(in srgb, var(--nav-ink) 8%, var(--nav-ground));
     --ground: var(--raised);
     --field-fill: var(--raised);
@@ -174,6 +176,10 @@
      band row darkens by the ink, since the hover's own ground may be the band's. Only a list's or grid's table
      (`.table-wrap`): the calendar's weeks are a table too, and striping them reads as a mistake. A status or tag whose
      theme gives it an opaque ground keeps that ground on the band (`theme-band` says so). */
+  /* The band parts the rows: a hairline under each as well was two guides for one eye. */
+  :root[data-look-table='banded'] .app-mode .table-wrap tbody tr td {
+    border-bottom-color: transparent;
+  }
   :root[data-look-table='banded'] .table-wrap tbody tr:nth-child(even) td {
     background: var(--band, var(--raised));
   }

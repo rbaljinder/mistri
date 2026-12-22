@@ -236,8 +236,7 @@ ink darker than its hairlines and still quieter than its text.
   a browser fetches it only when a cell is drawn in it, so a page with no data column asks for nothing. A theme
   whose data face reaches figures (`type.data.reach: 'figures'`) names its own and wins. Bloom, Atelier and
   Graphite name no figures face, so theirs follow their text face, digits a column wide: nothing in Bloom is an
-  instrument, a printed table is set in its text, and Graphite's monospace is for its labels and its readings (a
-  dashboard's figures, a record's leading ones), so a row of its table is read in one face.
+  instrument, a printed table is set in its text, and Graphite's monospace is for its labels alone, so its figures and a row of its table are read in one face.
   A look's sans is the system's own, and its identity comes from scale,
   weight and tracking — except Workshop's and Lumen's. Workshop is set in
   Barlow, its labels in the semibold, and its titles, a stat's figures and the
@@ -702,35 +701,36 @@ case with the open group on the soft tint a list's chosen tab wears. Nothing her
 open to another look or to an App's tokens.
 
 **How the looks lay a page out.** Beyond their dress, the looks differ in how a page is held: Sage is airy panels,
-Ledger a tight sheet whose tables are banded, Atelier open with no boxes, Graphite tight cards with raised head bands,
+Ledger a tight open sheet whose rows are banded and whose figures close with a double rule, Atelier open with no boxes, Graphite tight white cards on a grey pane,
 Bloom airy tiles under a floating menu, Mono frames, Lumen one open sheet where only what is picked or moved is boxed, Workshop one ruled strip on an open page. A look's
 `rhythm` and its `blocks` say it; `test/theme-spec.test.ts` holds each look to its own.
 
-**Ledger's exceptions.** Ledger is a bookkeeper's desk, ported as it is
-from a field report's theme (it began as a Lumen with a stylesheet): green-tinted
-paper under a faint graph-paper ground (the `grid` pattern, where the list
-refuses beige palettes and the other looks leave the ground plain), every
-figure, id, date and label in a monospace (IBM Plex Mono, shipped with the
-look's own sheet; titles and prose stay in Inter, so only what is counted or
-filed is set in it), and a dark green cover for the menu and the bar with a
+**Ledger's exceptions.** Ledger is a bookkeeper's desk, ported from a field
+report's theme (it began as a Lumen with a stylesheet). Four things make it a
+ledger, and it has no others. *Figures in a monospace*: an amount, a date and an
+id in a column, and a stat's figure, are IBM Plex Mono (shipped with the look's
+own sheet) so they line up down a page; a name, a status, a heading, a column's
+head and a phrase beside a figure ("8 in all") are Inter in sentence case.
+*Rows on a band*: every other row stands on `band`, a step off the paper and
+fainter than the raised ground, so an amount is followed across, and no hairline
+is drawn under it as well. *A double rule* (`rules: 'double'`, the one recipe
+Ledger adds: `rules.head` at 3px, in `ledgerLook.css`) under a table's heads,
+under its totals and under a dashboard's figures, which stand in one open strip
+parted by hairlines, the first on the page's edge: as a ledger closes a total,
+so nothing that is not one wears it. *The book's cover*: a dark green menu with a
 gilt mark for the current entry. In a side-placed App the pane's bar is that
-cover too: it is given the menu's ground and ink under the page's own role
-names (`ledgerLook.css`), so the trail, the search's well and the keys follow
-without a rule each. A list's and a record's tabs are words to choose
-between, so they stay the text face in sentence case where the label role
-would set them in the book's capitals. Its structure is the menu's, one value
-apiece: field groups, dashboard sections and stat cards are square boxes
-ruled in the strong line (`fields: 'panel'`, `section: 'panel'`), a table's
-heads close with a double rule, as a ledger closes a total (`rules:
-'double'`, the one recipe Ledger adds: the head's rule color at 3px, and
-the boxes' edge, in `ledgerLook.css`), statuses are a dot and their word,
-corners are 0 and 2px, and nothing floats. One hue — a deep ledger green,
-the **Emerald** palette as the book draws it — is the accent's fill and its
-words, links, the ring, the rules and the first series; by night the cover
-goes near-black green and the hue a mint that reads on it. A palette moves
-that hue and leaves the paper and the cover the book's own. A form's one
-primary action is Lumen's, the ink. Nothing here is open to another look
-or to an App's tokens.
+cover too: it is given the menu's ground and ink under the page's own role names
+(`brandLook.css`), so the trail, the search's well and the keys follow without a
+rule each. The paper is tinted green (where the list refuses beige palettes) and
+plain. Sections lie open under a rule and a record's side groups are captioned
+between hairlines (`blocks: 'ruled'`), corners are 0 and 2px, and nothing floats.
+It had graph paper under everything, names, labels and headings in the monospace
+and a box in the strong line round every section, and a page of names read as a
+printout. One hue — a deep ledger green, the **Emerald** palette as the book
+draws it — is the accent's fill and its words, links, the ring, the rules and the
+first series; by night the cover goes near-black green and the hue a mint that
+reads on it. A palette moves that hue and leaves the paper and the cover the
+book's own. Nothing here is open to another look or to an App's tokens.
 
 **Atelier's, Graphite's and Bloom's exceptions.** Three looks that differ in
 what things are, not only in colour, each the menu's values and nothing else.
@@ -751,19 +751,25 @@ list); and a date, a
 telephone number and an amount in a table are the text's own face with their
 digits a column wide, since it names no figures face (Bloom names none either).
 A palette is the page's second ink: the paper stays warm under every one, and
-what is chosen sits on that hue's wash over it. Graphite is an instrument: a near-black menu by day
-and by night beside cool-grey cards, labels in tracked monospace capitals (the
-machine's monospace: column heads, a figure's label, a card's field names),
-tabs as keys in a sunken track (`tabs: 'lifted'`) that say what they open in
-sentence case, rows that tint under the pointer. A list's heads stand on a
-band a step off the card, a row's height; a strip of figures is one card ruled
-into cells, and so are the figures a record leads with, set as the dashboard's
-are a size down; a queue and a phone's summaries are the list's card too. Its
-one primary is the ink, on the page and in a dialog; the bar is the menu's
-ground (`bar: 'dark'`), so its search and its keys are drawn on that ground.
-Its greys are its own under every palette: the hue is one signal lamp (a
-link, the current entry's marker, the focus ring, the first series), and a
-status keeps its own colour. Bloom is everything as a tile on a ground in the palette's faintest tint (grey
+what is chosen sits on that hue's wash over it. Graphite is an instrument: white cards on a cool-grey pane
+(`parts.ground`, the page's own ground) beside a near-black menu, by day and by
+night, so what holds the work is the lightest thing on the screen. It has one
+signal lamp, the hue, and a thing is lit only when it is that lamp: a link, the
+current entry's marker, the current step of a workflow, the focus ring, the first
+series. A status is a dot and its word, a lane its name on a faint tray, a chart a
+line; tinted pills, solid lane tags, a stripe on every card and a gradient under
+every series were five more lights, and none of them was a signal. The machine's
+monospace is for what an instrument engraves, in tracked capitals: a column's
+head, a figure's label, a card's field names. A title, a section's name and every
+figure are the sans, digits a column wide. What is chosen is a key lifted out of
+its sunken track, a record's tab and a dashboard's window alike (`current:
+'lifted'`), and says what it opens in sentence case; rows tint under the pointer.
+A list's heads stand on a band a step off the card, a row's height; a strip of
+figures is one card ruled into cells, and so are the figures a record leads with,
+at a desk and on a phone; a queue and a phone's summaries are the list's card too.
+Its one primary is the ink, on the page and in a dialog; the bar is the menu's
+ground (`bar: 'dark'`), so its trail, its search and its keys are drawn on that
+ground. Its greys are its own under every palette. Bloom is everything as a tile on a ground in the palette's faintest tint (grey
 under Slate, its default; lavender under Violet, which its colours are written in):
 the menu a card standing off the window's edge (`nav: 'float'`), a dashboard's
 figures and a record's as wells in the page's tint (`stat: 'bento'`: a white
@@ -837,8 +843,8 @@ ring and the lead chart hue), each checked for contrast and chart separation
 light and dark like Cobalt.
 
 *What Lumen used to wear stays on the menu.* `section`, `fields` and `table:
-'card'`, `stat: 'icon'`, `status: 'pill-dot'`, `chart: 'gradient'` and `board:
-'strip'` are Graphite's in part, and any App theme's to pick; each is one value,
+'card'` are Graphite's; `stat: 'icon'`, `status: 'pill-dot'`, `chart: 'gradient'` and
+`board: 'strip'` are any App theme's to pick; each is one value,
 so the departure travels as a whole or not at all. Under them a section and a
 field group stand in a bordered card, a figure is led by its icon in a tinted
 circle, a toned status is its dot and its word on a tint of its tone, and a series is a line
@@ -2440,6 +2446,8 @@ found not to hold.
   ("People 48"), so the name holds the words shown (WCAG 2.5.3).
 - **Targets are 24px square at least** where they sit among others (a
   card's ⋯, a step of the breadcrumb trail), and 44px where this file asks (the landing's calls to action).
+  A line of text is 19px, so a value that is a link (an address, a number, a named record in a record's fields or a
+  card's) takes the rest as padding and gives it back as margin: the target grows and the line does not move.
   On a coarse pointer a row's own small controls — the grip, a checklist's
   box, a card's ⋯, a chip's × — take a 44px hit area without growing what
   they draw (structure.css), and so do the chrome's: the trail's steps, a
@@ -2492,7 +2500,7 @@ verb, links, the current tab's rule, the menu's marker, the ring and the
 first series, with no tint; Lumen the accent, its tint, links, the ring, the menu's
 mark and the first series; Mono and Sage the same on their own neutral
 tint for what is chosen; Ledger Lumen's reach, and the rules (the double
-rule under a table's heads) in the hue, the cover staying the book's green; Atelier Mono's reach with the
+rule under a table's heads and a page's figures) in the hue, the cover staying the book's green; Atelier Mono's reach with the
 primary left the ink and what is chosen on the hue's own wash over its paper; Graphite Lumen's, with the dark menu's marker at the hue's night depth; Bloom Lumen's and
 the primary's fill. Where a look needs a palette at another depth
 (Workshop's own deeper orange ring, each look's own ink for Ink) the

@@ -1,8 +1,8 @@
 /* Ledger, the look of a bookkeeper's desk (themeLooks.ts): fetched when a worn theme picks `rules: 'double'`, as
    Workshop's sheet is for its keyed buttons (visualTheme.ts, LOOK_SHEETS), so not in the first stylesheet every other
-   look shares. Its recipes are in Lumen's, the brand sheet, Sage's and the surfaces' (a faint graph-paper ground). */
+   look shares. Its recipes are in Lumen's, the brand sheet and Sage's. */
 /* IBM Plex Mono, Latin subset (SIL Open Font License; its text in fonts/IBMPlexMono-OFL.txt and dist/client/fonts/): the
-   regular and medium for every figure, id, date and label. Declared here so only a page wearing Ledger asks for it. The
+   regular and medium for a figure, an id and a date in a column. Declared here so only a page wearing Ledger asks for it. The
    stack falls back to the platform's monospace, which is what a monospace line is set in until the face arrives; `swap`,
    as Lumen's Inter, because the page is held until this sheet is in. */
 @font-face {
@@ -27,21 +27,40 @@
     background: var(--part-table-head-ground, var(--surface));
     border-bottom: 3px double var(--rules-head);
   }
-  /* A list's tabs are words to choose between, not a column's head: the text face in sentence case, where the
-     label role would set them in the book's capitals. */
-  :root[data-look-rules='double'][data-type-label~='upper'] :is(.tab, :where(body.app-mode) .page-tab) {
-    font-family: var(--sans);
-    text-transform: none;
-    letter-spacing: 0;
+  /* A list's totals are what the rule is for: ruled over once and closed twice. */
+  :root[data-look-rules='double'] .app-mode .grid-totals td {
+    border-top-color: var(--rules-head);
+    border-bottom: 3px double var(--rules-head);
   }
-  /* A field group, a dashboard section and a stat card are ruled boxes in the strong line, not the hairline. */
-  :root[data-look-rules='double'] .app-mode :is(.page-fields, .page-section, .home-card) {
-    border-color: var(--line-strong);
+  /* A page's figures are totals too: one open strip, its cells parted by hairlines, closed by the same rule. */
+  :root[data-look-rules='double'] .app-mode .dash-strip .home-cards {
+    /* Ten characters of a monospace stand whole in half a phone (structure.css). */
+    --stat-figure-phone: var(--text-xl);
+    gap: 0;
+    overflow: hidden;
+    border-bottom: 3px double var(--rules-head);
   }
-  /* A ledger sets every cell in the figures' face, a tenth wider a letter than the text's: a ten-column list at a
-     desk cut its residents' names by a letter or two. Its list cells are set at the platform's size, not the book's
-     own a step up, and the names are whole. A record's own tables keep the book's size. */
-  :root[data-look-rules='double'] .app-mode .applist-room td {
-    font-size: calc(var(--text-base) / var(--type-k, 1));
+  /* A cell's hairlines are drawn at its left and its top and cut off at the strip's edge, however the cells wrap. */
+  :root[data-look-rules='double'] .app-mode .dash-strip .home-card:nth-child(n) {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: -1px -1px 0 0 var(--line);
+    outline-offset: -2px;
   }
+  /* The first word of the strip stands on the page's edge, under the title. */
+  :root[data-look-rules='double'] .app-mode .dash-strip .home-card:first-child {
+    padding-inline-start: 0;
+  }
+  @media (max-width: 760px) {
+    :root[data-look-rules='double'] .app-mode .dash-strip .home-cards:has(> :last-child:nth-child(even)) > .home-card:nth-child(odd),
+    :root[data-look-rules='double'] .app-mode .dash-strip .home-cards:has(> :last-child:nth-child(odd)) > .home-card:nth-child(even) {
+      padding-inline-start: 0;
+    }
+  }
+}
+/* A profile card's facts are filed under a double rule. Outside the layers, as the card's own rules are. */
+:root[data-look-rules='double'] .cards-profile .cards-facts {
+  border-block-start: var(--space-1h) double var(--line-strong);
+  font-family: var(--figures, var(--mono));
 }

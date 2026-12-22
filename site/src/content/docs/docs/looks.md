@@ -51,9 +51,9 @@ Lintel's leases in each look. Every component in every look is in the [component
 </figure>
 <figure>
 
-![Lintel's leases in Ledger: green-tinted paper on faint graph paper under a dark green menu, figures and column heads in a monospace, the column heads closed with a double rule.](../../../assets/looks/ledger.webp)
+![Lintel's leases in Ledger: green-tinted paper under a dark green menu, names in a sans and dates and amounts in a monospace, every other row on a faint band, the column heads closed with a double rule.](../../../assets/looks/ledger.webp)
 
-<figcaption><strong>Ledger</strong> — a bookkeeper's desk: green-tinted paper on faint graph paper, a dark green cover for the menu, figures, ids and labels in a monospace, field groups and sections as ruled boxes, a double rule under every table's column heads, and one deep ledger green. Opt in with <code>preset: 'ledger'</code>.</figcaption>
+<figcaption><strong>Ledger</strong> — a bookkeeper's desk: green-tinted paper, a dark green cover for the menu, amounts, dates and ids in a monospace with everything read in a sans, rows on a faint band, sections open on the page, a double rule under a table's column heads and a dashboard's figures, and one deep ledger green. Opt in with <code>preset: 'ledger'</code>.</figcaption>
 </figure>
 <figure>
 
@@ -63,9 +63,9 @@ Lintel's leases in each look. Every component in every look is in the [component
 </figure>
 <figure>
 
-![Lintel's leases in Graphite: a near-black menu beside a cool gray page, the tabs as keys in a sunken track with the current one lifted, the list a white card with column heads in monospace capitals on a band, statuses as dotted pills.](../../../assets/looks/graphite.webp)
+![Lintel's leases in Graphite: a near-black menu beside a cool gray page, the tabs as keys in a sunken track with the current one lifted, the list a white card with column heads in monospace capitals on a band, statuses as a dot and a word.](../../../assets/looks/graphite.webp)
 
-<figcaption><strong>Graphite</strong> — an instrument: cool grays under a white page, a near-black menu by day and by night, labels in tracked monospace capitals, tabs as keys in a sunken track, a list's heads on a band over rows that tint under the pointer, figures as the cells of one card and statuses as dotted pills; one primary, the ink, and one cyan signal unless a palette is named. Tight and compact, for people in it all day. Opt in with <code>preset: 'graphite'</code>.</figcaption>
+<figcaption><strong>Graphite</strong> — an instrument: white cards on a cool gray page, a near-black menu by day and by night, column heads and figure names in tracked monospace capitals and everything else in a sans, tabs as keys in a sunken track, a list's heads on a band over rows that tint under the pointer, figures as the cells of one card and statuses as a dot and a word; one primary, the ink, and one teal signal unless a palette is named, with nothing else lit. Tight and compact, for people in it all day. Opt in with <code>preset: 'graphite'</code>.</figcaption>
 </figure>
 <figure>
 
@@ -108,22 +108,22 @@ Each part's treatment in each look, as `mistri theme show <look>` prints it. A t
 | `nav` | `slot` | `pill` | `inverted` | `wash` | `quiet` | `slot` | `quiet` | `pill` | `slot` | `slot` | `quiet` |
 | `bar` | `ruled` | `airy` | `ruled` | `dark` | `plain` | `dark` | `plain` | `soft` | `ruled` | `plain` | `airy` |
 | `tabs` | `rule` | `underline` | `inverted` | `rule` | `rule` | `lifted` | `rule` | `pill` | `rule` | `underline` | `underline` |
-| `windows` | `segmented` | `lifted` | `segmented` | `segmented` | `tint` | `segmented` | `lifted` | `lifted` | `segmented` | `tint` | `tint` |
+| `windows` | `segmented` | `lifted` | `segmented` | `segmented` | `tint` | `lifted` | `lifted` | `lifted` | `segmented` | `tint` | `tint` |
 | `stat` | `divided` | `divided` | `framed` | `divided` | `plain` | `panel` | `plain` | `panel` | `divided` | `divided` | `divided` |
-| `section` | `open` | `open` | `open` | `panel` | `open` | `card` | `panel` | `panel` | `card` | `open` | `card` |
-| `fields` | `open` | `rail` | `open` | `panel` | `rail` | `card` | `panel` | `card` | `card` | `card` | `card` |
+| `section` | `open` | `open` | `open` | `open` | `open` | `card` | `panel` | `panel` | `card` | `open` | `card` |
+| `fields` | `open` | `rail` | `open` | `rail` | `rail` | `card` | `panel` | `card` | `card` | `card` | `card` |
 | `table` | `open` | `quiet` | `open` | `banded` | `open` | `card` | `open` | `card` | `card` | `hairline` | `hairline` |
-| `status` | `dot` | `quiet` | `dot` | `quiet` | `quiet` | `pill-dot` | `pill` | `pill` | `dot` | `quiet` | `pill` |
-| `board` | `ruled` | `plain` | `ruled` | `ruled` | `ruled` | `strip` | `ruled` | `soft` | `ruled` | `strip` | `strip` |
-| `chart` | `plain` | `line` | `plain` | `plain` | `line` | `gradient` | `line` | `wash` | `line` | `line` | `line` |
+| `status` | `dot` | `quiet` | `dot` | `quiet` | `quiet` | `dot` | `pill` | `pill` | `dot` | `quiet` | `pill` |
+| `board` | `ruled` | `plain` | `ruled` | `ruled` | `ruled` | `plain` | `ruled` | `soft` | `ruled` | `strip` | `strip` |
+| `chart` | `plain` | `line` | `plain` | `plain` | `line` | `line` | `line` | `wash` | `line` | `line` | `line` |
 | `buttons` | `keyed` | `raised` | `accent` | `accent` | `accent` | `accent` | `accent` | `accent` | `accent` | `accent` | `raised` |
 | `links` | `plain` | `plain` | `underline` | `plain` | `name` | `plain` | `name` | `plain` | `plain` | `plain` | `plain` |
 | `rules` | `hairline` | `hairline` | `ink` | `double` | `ink` | `hairline` | `hairline` | `hairline` | `hairline` | `hairline` | `hairline` |
 | `avatar` | `plain` | `round` | `plain` | `plain` | `plain` | `plain` | `plain` | `round` | `plain` | `round` | `round` |
-| `workflow` | `markers` | `markers` | `markers` | `markers` | `markers` | `pills` | `markers` | `pills` | `segments` | `markers` | `markers` |
+| `workflow` | `markers` | `markers` | `markers` | `markers` | `markers` | `markers` | `markers` | `pills` | `segments` | `markers` | `markers` |
 | `banner` | `plain` | `plain` | `tint` | `plain` | `plain` | `plain` | `plain` | `tint` | `plain` | `plain` | `plain` |
 | `steps` | `strip` | `strip` | `flat` | `strip` | `strip` | `strip` | `tinted` | `tinted` | `strip` | `strip` | `strip` |
-| `lanes` | `tag` | `tint` | `tint` | `plain` | `plain` | `tag` | `plain` | `tint` | `tag` | `plain` | `plain` |
+| `lanes` | `tag` | `tint` | `tint` | `plain` | `plain` | `plain` | `plain` | `tint` | `tag` | `plain` | `plain` |
 | `header` | `band` | `plain` | `plain` | `plain` | `plain` | `plain` | `plain` | `hero` | `plain` | `plain` | `plain` |
 | `pane` | `inset` | `inset` | `edge` | `inset` | `inset` | `inset` | `inset` | `inset` | `edge` | `edge` | `inset` |
 | `filters` | `quiet` | `quiet` | `solid` | `solid` | `quiet` | `solid` | `quiet` | `quiet` | `solid` | `quiet` | `quiet` |
@@ -140,9 +140,9 @@ The type roles each look says (`type.roles`, [Theme recipes](/docs/theme-recipes
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `title` | condensed, 28px, 700 | 26px, 600, -0.022em | 30px, 700 | 26px, 600, -0.01em | serif, 30px, 400, -0.01em | 600, -0.015em | serif, 34px, 500, -0.02em | Gabarito, 34px, 700, -0.02em | Geist Mono, 34px, 400, -0.03em | 28px, 600, -0.025em | serif, 34px, 400, -0.02em |
 | `heading` | condensed, 23px, 700 | 21px, 600, -0.018em | | 20px, 600, -0.018em | serif, 26px, 400, -0.01em | | serif, 26px, 500, -0.015em | Gabarito, 26px, 700, -0.015em | Geist Mono, 21px, 400, -0.025em | 20px, 600, -0.02em | serif, 26px, 400, -0.015em |
-| `section` | 15px, 600 | 15px, 600, -0.01em | | `data`, 12px, 500, `upper` | 12px, 600, `upper`, 0.09em | `mono`, 12px, 600, `upper` | 12px, 600, `upper`, 0.08em | 17px, 600, -0.01em | Geist Mono, 14px, 500, -0.01em | 14px, 600, -0.01em | 12px, 600, `upper`, 0.09em |
-| `label` | 12px, 600 | | `mono`, `upper` | `data`, 500, `upper` | `small-caps`, 0.05em | `mono`, 11px, 500, `upper` | | 12.5px, 500 | `code`, 11.5px, 500, `upper`, 0.06em | 11px, 500, `upper`, 0.05em | 11px, 500, `upper`, 0.07em |
-| `figure` | condensed, 38px, 700, `tnum` | 26px, 600, -0.025em, `tnum` | `mono`, 700 | `data`, 30px, 500, `tnum` | serif, 34px, 400, -0.01em, `lnum` | `mono`, 500, `tnum` | serif, 34px, 500, -0.015em, `lnum` | Gabarito, 32px, 700, -0.025em, `tnum` | Geist Mono, 30px, 400, -0.03em, `tnum` | 28px, 600, -0.025em, `tnum` | serif, 34px, 400, -0.015em, `lnum` |
+| `section` | 15px, 600 | 15px, 600, -0.01em | | 15px, 600, -0.01em | 12px, 600, `upper`, 0.09em | 14px, 600 | 12px, 600, `upper`, 0.08em | 17px, 600, -0.01em | Geist Mono, 14px, 500, -0.01em | 14px, 600, -0.01em | 12px, 600, `upper`, 0.09em |
+| `label` | 12px, 600 | | `mono`, `upper` | | `small-caps`, 0.05em | `mono`, 11px, 500, `upper` | | 12.5px, 500 | `code`, 11.5px, 500, `upper`, 0.06em | 11px, 500, `upper`, 0.05em | 11px, 500, `upper`, 0.07em |
+| `figure` | condensed, 38px, 700, `tnum` | 26px, 600, -0.025em, `tnum` | `mono`, 700 | `data`, 28px, 500, -0.03em, `tnum` | serif, 34px, 400, -0.01em, `lnum` | 26px, 600, -0.025em, `tnum` | serif, 34px, 500, -0.015em, `lnum` | Gabarito, 32px, 700, -0.025em, `tnum` | Geist Mono, 30px, 400, -0.03em, `tnum` | 28px, 600, -0.025em, `tnum` | serif, 34px, 400, -0.015em, `lnum` |
 | `nav` | 500 | | `mono`, `upper` | 400 | | | | 500 | `code`, 400 | 500 | 500 |
 
 ## When to use it, and when not

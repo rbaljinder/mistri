@@ -226,7 +226,7 @@
    opens. The pill stays the Workbench's, where a bare key needs its table
    said beside it; a bare key here keeps that small table word. */
 :root[data-visual-theme] :is(:is(.page-field, .page-sheet-row, .page-properties, .page-card-fact) dd, .page-fact) button.ref-jump {
-  padding: 0; border: 0; border-radius: 0; background: none;
+  padding: var(--space-2) 0; margin-block: calc(-1 * var(--space-2)); border: 0; border-radius: 0; background: none;
   font: inherit; color: var(--link); text-align: left;
 }
 

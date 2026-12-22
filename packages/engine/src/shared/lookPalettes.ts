@@ -391,7 +391,7 @@ function ledSeries(series: readonly string[], lead: string): string[] {
  *   is chosen; its primary stays the ink.
  * - Graphite: Lumen's reach, and the dark menu's marker in the hue's night depth by day as by night.
  * - Bloom: Lumen's reach and the primary verb's fill.
- * - Ledger: Lumen's reach and the primary verb's fill, and the hue's ink and the rules (a table's double-ruled heads, a box's top rule) in it;
+ * - Ledger: Lumen's reach and the primary verb's fill, and the hue's ink and the rules (the double rule under a table's heads and a dashboard's figures) in it;
  *   the paper and the cover stay the book's own green, with the gilt mark for the current entry.
  */
 /** OKLab back to a hex colour, clipped to what a screen draws. */
