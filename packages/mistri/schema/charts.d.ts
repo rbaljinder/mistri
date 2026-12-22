@@ -66,6 +66,8 @@ export interface ChartSeries {
     key: string;
     label: string;
     color?: string;
+    /** Which vertical axis plots this series (`'left'` by default; `'right'` adds a secondary right-hand Y-axis in `ComposedChart` and `LineChart`). */
+    axis?: 'left' | 'right';
 }
 /** Reference threshold or target line overlaid on a cartesian chart. */
 export interface ChartReferenceLine {
@@ -90,6 +92,10 @@ export interface CartesianChartBaseProps {
     /** Said in the tooltip and the screen-reader table where a row has no reading for a series. Defaults to "No data". */
     missingLabel?: string;
     formatValue?: (v: number) => string;
+    /** Optional formatter for the secondary right-hand Y-axis (used when at least one series sets `axis: 'right'`). */
+    formatRightValue?: (v: number) => string;
+    /** Optional unit suffix for default right-hand Y-axis labels (e.g. `'ms'`, `'%'`) when `formatRightValue` is omitted. */
+    rightUnit?: string;
     formatX?: (v: string | number) => string;
     /** Optional target or threshold reference lines drawn across the plot area. */
     referenceLines?: ReadonlyArray<ChartReferenceLine>;
@@ -351,14 +357,18 @@ export interface ComposedChartProps {
     readonly ariaLabel?: string;
     readonly seriesLabel?: string;
     readonly formatValue?: (v: number) => string;
+    /** Optional formatter for the secondary right-hand Y-axis (used when at least one series sets `axis: 'right'`). */
+    readonly formatRightValue?: (v: number) => string;
+    /** Optional unit suffix for default right-hand Y-axis labels (e.g. `'ms'`, `'%'`) when `formatRightValue` is omitted. */
+    readonly rightUnit?: string;
     readonly formatX?: (v: string | number) => string;
     readonly referenceLines?: ReadonlyArray<ChartReferenceLine>;
     readonly onPointClick?: (datum: Record<string, string | number>, index: number, seriesKey?: string) => void;
     readonly className?: string;
     readonly ref?: Ref<HTMLDivElement>;
 }
-/** Composed cartesian SVG chart combining bar and line series on a shared axis with reference lines and click drill-down. */
-export declare function ComposedChart({ data, xKey, series, height, showGrid, showLegend, locale, ariaLabel, seriesLabel, formatValue: explicitFormatValue, formatX, referenceLines, onPointClick, className, ref: externalRef, }: ComposedChartProps): import("react").JSX.Element;
+/** Composed cartesian SVG chart combining bar and line series with optional dual Y-axes, reference lines, and click drill-down. */
+export declare function ComposedChart({ data, xKey, series, height, showGrid, showLegend, locale, ariaLabel, seriesLabel, formatValue: explicitFormatValue, formatRightValue: explicitFormatRightValue, rightUnit, formatX, referenceLines, onPointClick, className, ref: externalRef, }: ComposedChartProps): import("react").JSX.Element;
 /**
  * Presentational stage-conversion funnel (`FunnelSteps`): renders ordered stages against the first
  * stage's length, optional side-road stages (`optional`), basis share readouts, and interactive

@@ -128,6 +128,14 @@ export const GRADE_CODES = {
     severity: 'warning',
     fix: "format multi-million money figures compactly (display: { col: { format: 'money', compact: true } } or metric figure: 'compact') with exact values on hover",
   },
+  'truncated-label': {
+    severity: 'warning',
+    fix: 'column headers and chart center labels should read whole: show fewer columns (show: […]), use a shorter label, or widen the chart',
+  },
+  'orphan-kpi': {
+    severity: 'warning',
+    fix: 'avoid a lone KPI card stretching across a row: use 3, 4, or 5 metrics that balance evenly across the strip, or set explicit widths',
+  },
 } as const satisfies Record<string, { severity: Severity; fix: string }>;
 export type GradeCode = keyof typeof GRADE_CODES;
 
@@ -426,6 +434,25 @@ export function judge(
     found.push(judged('header-wrap', `the record's name "${probe.title.text}" takes ${probe.title.lines} lines`));
   if (probe.duplicateHeadings?.length && window.width === 1280 && !window.dark) {
     found.push(judged('duplicate-heading', `the heading "${probe.duplicateHeadings[0]}" appears more than once on screen`));
+  }
+  if (probe.truncatedHeaders?.length && window.width > PHONE && !window.dark) {
+    found.push(
+      judged(
+        'truncated-label',
+        `${count(probe.truncatedHeaders.length, 'header or chart label')} truncated: ${some(probe.truncatedHeaders, (what) => what)}`,
+      ),
+    );
+  }
+  if (probe.orphanCards?.length && window.width > PHONE && !window.dark) {
+    found.push(
+      judged(
+        'orphan-kpi',
+        some(
+          probe.orphanCards,
+          (entry) => `${entry.where} (${entry.count} cards) wraps a lone ${entry.width}px card below ${entry.siblingWidth}px siblings`,
+        ),
+      ),
+    );
   }
   return found;
 }

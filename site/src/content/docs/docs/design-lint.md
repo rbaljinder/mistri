@@ -40,6 +40,7 @@ makes the picture sharper without changing the layout.
 | `aside-metrics` | 3 or more metric cards beside an aside wrap | a `fields([...])` of rollups |
 | `lone-metric` | A strip of metrics wraps its last onto a row alone: three share a row, two beside a dashboard's aside in the side menu's shell (at `width: 'third'` too), and in a layout's area as many as it holds | a multiple of the row, or `width: 'half'`; beside the side menu, no aside |
 | `board-reference` | A list board's `category` names a reference, which a card tags with its stored key (its `lines` and `footer` say the name) | a category of the record's own; the reference among the card's lines |
+| `crowded-list-columns` | A standard list view shows more than 7 columns under `sizing: 'fit'`, crowding headers into truncation | keep 4–7 columns in `show` (name, status and key figures first), move the rest to the record page, or set `sizing: 'scroll'` |
 | `rail-columns` | A list beside its filter rail (`filterBar: 'rail'`) has more columns than a desk holds there (about 627px beside the side menu, 855 under the top menu, less a row menu); the rest are left out | `show:` the ones that fit, first, or drop `filterBar: 'rail'` |
 | `dashboard-columns` | A dashboard's `rows` at half, a third or two thirds of the page (or in an area of that width) shows more columns than fit there; the rest are left out | `show:` the ones that fit, or `width: 'full'` (an area of more columns) |
 | `area-too-narrow` | A `rows`, embedded list or `matrix` stands alone in a one-column area of `areas` three or four columns wide, where a list is names, not a table | give the area two columns of the template, or put a breakdown or a metric there |
@@ -66,6 +67,8 @@ makes the picture sharper without changing the layout.
 | `home-without-work` | The home dashboard of an App whose records move through states lists none of them | `rows('Needs you', '<resource>', { query, show, limit })` under the figures |
 | `calendar-address` | Records are addressed under a calendar or board | `view: 'the-grid'` on the resource |
 | `default-shell` | No look, no logo, a flat menu or table icons | `ui.theme`, `ui.logo`, `navGroup`, `icon:` |
+| `crowded-nav` | Primary navigation opens with more than 18 visible entries, creating a scrolling sidebar wall | keep primary navigation to at most 16 entries across 3–4 groups, fold secondary groups (`{ folded: true }`), and consolidate overlapping views |
+| `command-form-in-nav` | Three or more non-public command forms are mounted directly in the sidebar | launch create and action forms from list actions or the command palette, keeping navigation focused on destinations |
 | `unbranded` | The App wears a built-in look in the look's own color: no accent, no palette, no theme of its own | `ui: { theme: { preset: 'lumen', accent: '#…' } }`, or `defineTheme({ extends: 'lumen', brand: '#…' })` in `ui.customThemes`, whose brand also turns the shell's neutrals |
 | `repeated-query` | The same query written in two places or more over one resource | `segments: { open: 'status is open' }`, then `'open'` in each place; `--fix` lifts one whose name reads off its condition |
 | `list-shows-key` | A list's columns show the number the database handed out (`id`), which no reader quotes | leave it out of `show`; a record is opened by its name. A key the App dresses as the name (`recordLabel: 'SO-{id}'`) is quoted, and says nothing |
@@ -129,6 +132,8 @@ npx @mistriwork/mistri grade --config mistri.json --theme all --palette all --as
 | `heavy-theme` | The theme's own faces and logo pass 200 KB on a cold visit (warning) | fewer weights, a variable face, a smaller or SVG logo |
 | `duplicate-heading` | Two visible page headings (`h1`, `.page-title`, `.applist-title`) repeat the same title on one screen at 1280 (warning) | show each title once, or hide the redundant heading when the chrome already names the room |
 | `raw-large-figure` | A visible table column or KPI card prints a raw multi-million money string (`$10,000,000+`) without compact notation (warning) | add `compact: true` on the column's money display rule or `figure: 'compact'` on the dashboard metric |
+| `truncated-label` | A table column header (`.th-label`) or donut chart center label (`.nx-donut-label`) is ellipsized or clipped at a desk width (warning) | show fewer columns (`show:`), use a shorter label, or widen the chart |
+| `orphan-kpi` | A trailing KPI card in a dashboard strip wraps onto a row by itself and stretches far wider than its siblings at a desk width (warning) | use 3, 4, or 5 metrics that balance evenly across the strip, or set explicit widths |
 
 ## What it does not check
 

@@ -235,6 +235,10 @@ export interface CartesianChartBaseProps {
   /** Said in the tooltip and the screen-reader table where a row has no reading for a series. Defaults to "No data". */
   missingLabel?: string;
   formatValue?: (v: number) => string;
+  /** Optional formatter for the secondary right-hand Y-axis (used when at least one series sets `axis: 'right'`). */
+  formatRightValue?: (v: number) => string;
+  /** Optional unit suffix for default right-hand Y-axis labels (e.g. `'ms'`, `'%'`) when `formatRightValue` is omitted. */
+  rightUnit?: string;
   formatX?: (v: string | number) => string;
   /** Optional target or threshold reference lines drawn across the plot area. */
   referenceLines?: ReadonlyArray<ChartReferenceLine>;
@@ -284,6 +288,8 @@ function CartesianLineOrArea({
   totalLabel = 'Total',
   missingLabel = 'No data',
   formatValue: explicitFormatValue,
+  formatRightValue: explicitFormatRightValue,
+  rightUnit,
   formatX = String,
   referenceLines,
   onPointClick,
@@ -292,6 +298,17 @@ function CartesianLineOrArea({
   ref: externalRef,
 }: AreaChartProps & { mode: 'area' | 'line' }) {
   const formatValue = useMemo(() => explicitFormatValue ?? ((v: number) => formatChartNumber(v, locale)), [explicitFormatValue, locale]);
+  const formatRightValue = useMemo(
+    () =>
+      explicitFormatRightValue ??
+      (rightUnit
+        ? (v: number) => {
+            const num = formatChartNumber(v, locale);
+            return rightUnit === '%' ? `${num}%` : `${num} ${rightUnit}`;
+          }
+        : formatValue),
+    [explicitFormatRightValue, rightUnit, locale, formatValue],
+  );
   const uid = safeSvgId(useId());
   const { ref, width } = useContainerWidth(560);
   const setHostRef = useCallback(
@@ -319,6 +336,16 @@ function CartesianLineOrArea({
     () => series.map((s, idx) => ({ ...s, color: chartColorAt(idx, s.color) })).filter((s) => !hiddenKeys.has(s.key)),
     [series, hiddenKeys],
   );
+  const allowRightAxis = !(mode === 'area' && stacked);
+  const leftSeries = useMemo(
+    () => (allowRightAxis ? visibleSeries.filter((s) => (s.axis ?? 'left') === 'left') : visibleSeries),
+    [allowRightAxis, visibleSeries],
+  );
+  const rightSeries = useMemo(
+    () => (allowRightAxis ? visibleSeries.filter((s) => s.axis === 'right') : []),
+    [allowRightAxis, visibleSeries],
+  );
+  const hasRightAxis = rightSeries.length > 0;
 
   /* The value scale is worked out before the plot's box: the left gutter is as wide as the scale's own labels
      (chartShared.tsx), and the box is what is left. */
@@ -327,7 +354,8 @@ function CartesianLineOrArea({
 
     /* Stacked, the figures are each row's sums above and below the zero line; otherwise every reading. An absent
        reading is in neither. */
-    const readings = data.map((row) => visibleSeries.map((s) => readChartValue(row[s.key]).value));
+    const target = leftSeries.length > 0 ? leftSeries : visibleSeries;
+    const readings = data.map((row) => target.map((s) => readChartValue(row[s.key]).value));
     const figures =
       mode === 'area' && stacked
         ? stackExtent(readings)
@@ -339,14 +367,31 @@ function CartesianLineOrArea({
     const refVals = (referenceLines ?? []).filter((r) => (r.axis ?? 'y') === 'y' && Number.isFinite(r.value)).map((r) => r.value);
     const scale = valueScale(figures, { intervals: 4, also: refVals });
     return { yTicks: scale.levels, yMin: scale.min, yMax: scale.max, ySpan: scale.span };
-  }, [data, visibleSeries, mode, stacked, referenceLines]);
+  }, [data, leftSeries, visibleSeries, mode, stacked, referenceLines]);
+
+  const rightYScale = useMemo(() => {
+    if (data.length === 0 || !hasRightAxis) return null;
+    const vals: number[] = [];
+    for (const row of data) {
+      for (const s of rightSeries) {
+        const v = readChartValue(row[s.key]).value;
+        if (v !== null) vals.push(v);
+      }
+    }
+    const scale = valueScale(extentOf(vals, 0, 0), { intervals: 4 });
+    return { yTicks: scale.levels, yMin: scale.min, yMax: scale.max, ySpan: scale.span };
+  }, [data, hasRightAxis, rightSeries]);
 
   const valueGutter = useMemo(
     () => pageValueGutter(yScale?.yTicks ?? [0, 5, 10], formatValue, width, locale),
     [yScale, formatValue, width, locale],
   );
+  const rightValueGutter = useMemo(
+    () => (rightYScale ? pageValueGutter(rightYScale.yTicks, formatRightValue, width, locale) : null),
+    [rightYScale, formatRightValue, width, locale],
+  );
   const padLeft = valueGutter.pad;
-  const padRight = 16;
+  const padRight = rightValueGutter ? rightValueGutter.pad : 16;
   const padTop = 14;
   const padBottom = 28;
   const plotW = Math.max(40, width - padLeft - padRight);
@@ -370,12 +415,17 @@ function CartesianLineOrArea({
     const xPositions = data.map((_, i) => pointAlong(i, data.length, padLeft, plotW));
 
     const yAt = (v: number) => padTop + plotH - ((v - yMin) / ySpan) * plotH;
+    const yRightAt = (v: number) => (rightYScale ? padTop + plotH - ((v - rightYScale.yMin) / rightYScale.ySpan) * plotH : yAt(v));
     const zeroY = yAt(0);
+    const rightZeroY = rightYScale ? yRightAt(0) : zeroY;
     const hasZeroTick = yTicks.some((t) => Math.abs(t) < 1e-9);
     const posRunning = Array.from({ length: data.length }, () => 0);
     const negRunning = Array.from({ length: data.length }, () => 0);
 
     const paths: SeriesPath[] = visibleSeries.map((s) => {
+      const useRight = allowRightAxis && s.axis === 'right' && rightYScale !== null;
+      const yOf = useRight ? yRightAt : yAt;
+      const baseZeroY = useRight ? rightZeroY : zeroY;
       /* A row with no reading for this series is a hole in it: the stroke stops at the point before and starts
          again at the point after. Plotted as 0 it drew a dive to the baseline that no one measured. In a stack the
          hole adds nothing to the running total, so the series above keep their own heights. */
@@ -394,8 +444,8 @@ function CartesianLineOrArea({
           base = running[idx]!;
           running[idx] = base + val;
         }
-        topPoints.push({ x: xPositions[idx]!, y: yAt(base + val) });
-        basePoints.push({ x: xPositions[idx]!, y: yAt(base) });
+        topPoints.push({ x: xPositions[idx]!, y: yOf(base + val) });
+        basePoints.push({ x: xPositions[idx]!, y: yOf(base) });
       });
 
       const lines: string[] = [];
@@ -422,7 +472,7 @@ function CartesianLineOrArea({
             } else {
               const first = runTop[0]!;
               const last = runTop[runTop.length - 1]!;
-              areas.push(areaUnder(line, first.x, last.x, zeroY));
+              areas.push(areaUnder(line, first.x, last.x, baseZeroY));
             }
           }
         }
@@ -433,7 +483,7 @@ function CartesianLineOrArea({
     });
 
     return { yMin, yMax, ySpan, yTicks, zeroY, hasZeroTick, paths, xPositions };
-  }, [data, visibleSeries, yScale, mode, stacked, padLeft, plotW, plotH, curve]);
+  }, [data, visibleSeries, yScale, rightYScale, allowRightAxis, mode, stacked, padLeft, plotW, plotH, curve]);
 
   const indexForClientX = (svg: SVGSVGElement, clientX: number): number => {
     if (data.length <= 1) return 0;
@@ -483,12 +533,13 @@ function CartesianLineOrArea({
   );
 
   const { focused, stepProps } = useChartStepping(data.length, setHoverIdx);
-  const sayReading = (reading: ChartReading) =>
-    reading.value === null
-      ? missingLabel
-      : reading.exact !== undefined
-        ? formatExactNumeric(reading.exact, locale)
-        : formatValue(reading.value);
+  const sayReading = (reading: ChartReading, s?: ChartSeries) => {
+    const useRight = allowRightAxis && s?.axis === 'right' && hasRightAxis;
+    if (reading.value === null) return missingLabel;
+    if (useRight && (explicitFormatRightValue || rightUnit)) return formatRightValue(reading.value);
+    if (reading.exact !== undefined) return formatExactNumeric(reading.exact, locale);
+    return useRight ? formatRightValue(reading.value) : formatValue(reading.value);
+  };
 
   const hoverX = hoverIdx !== null ? geometry.xPositions[hoverIdx] : undefined;
   const hoverRow = hoverIdx !== null ? data[hoverIdx] : undefined;
@@ -551,12 +602,31 @@ function CartesianLineOrArea({
                     strokeDasharray={Math.abs(tick) < 1e-9 ? undefined : '3 3'}
                   />
                 )}
-                <text x={padLeft - 8} y={y + 3.5} textAnchor="end" className="nx-chart-axis-text">
-                  {valueGutter.say(tick)}
-                </text>
+                {leftSeries.length > 0 || !hasRightAxis ? (
+                  <text x={padLeft - 8} y={y + 3.5} textAnchor="end" className="nx-chart-axis-text" data-axis="left">
+                    {valueGutter.say(tick)}
+                  </text>
+                ) : null}
               </g>
             );
           })}
+          {rightYScale && rightValueGutter
+            ? rightYScale.yTicks.map((tick) => {
+                const y = padTop + plotH - ((tick - rightYScale.yMin) / rightYScale.ySpan) * plotH;
+                return (
+                  <text
+                    key={`r-${tick}`}
+                    x={padLeft + plotW + 8}
+                    y={y + 3.5}
+                    textAnchor="start"
+                    className="nx-chart-axis-text"
+                    data-axis="right"
+                  >
+                    {rightValueGutter.say(tick)}
+                  </text>
+                );
+              })
+            : null}
 
           {/* Reference Lines */}
           {referenceLines?.map((line, i) => {
@@ -724,7 +794,7 @@ function CartesianLineOrArea({
       </div>
       <ChartAccessibleTable
         headers={[xKey, ...visibleSeries.map((s) => s.label)]}
-        rows={data.map((row) => [formatX(row[xKey] ?? ''), ...visibleSeries.map((s) => sayReading(readChartValue(row[s.key])))])}
+        rows={data.map((row) => [formatX(row[xKey] ?? ''), ...visibleSeries.map((s) => sayReading(readChartValue(row[s.key]), s))])}
       />
     </div>
   );

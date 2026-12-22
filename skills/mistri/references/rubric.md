@@ -70,6 +70,7 @@ The checks are `mistri docs build-with-an-agent`'s; a test keeps them identical.
   App's name.
 - At most seven top-level entries; groups named by the work; a section used
   rarely starts folded.
+- Primary navigation stays concise (at most 16 visible entries across 3–4 groups), with create forms launched from list actions or the command palette rather than listed in the sidebar.
 - Every entry has an icon of what it lists; counts beside the lists.
 - Home is the page a person starts the day on.
 - The folded rail and the phone menu still reach every entry.
@@ -78,6 +79,7 @@ The checks are `mistri docs build-with-an-agent`'s; a test keeps them identical.
 - The look was chosen on purpose (one of the eleven built-in looks — Workshop,
   Lumen, Mono, Ledger, Atelier, Graphite, Gallery, Parlor, Signal, Porcelain, Storefront — or a theme of
   the App's own), and a theme of its own passes `mistri check`.
+- The brand's own accent and mark (`ui.logo`) are configured, and custom pages compose `@mistriwork/mistri/page` and chart primitives (`StatCard`, `Figure`, `Sparkline`) rather than unstyled inline-CSS boxes.
 - Home is a dashboard a person starts the day on.
 - Status, money, people and dates are drawn (a tone, a currency, an avatar, a
   relative date); no raw code, id or timestamp is printed anywhere.
