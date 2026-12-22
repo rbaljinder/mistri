@@ -8,14 +8,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AppDeckList } from '@mistriwork/engine/shared/listPresentations.js';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
-import { api, keyOf, openRecord, render, toast } from '@mistriwork/kit/client/core.js';
+import { api, keyOf, openRecord, toast } from '@mistriwork/kit/client/core.js';
 import { recordKey as wireKey } from '@mistriwork/kit/client/resourceRequests.js';
 import { addHostListener, shellRoot } from '@mistriwork/kit/client/shellHost.js';
 import type { TrailList } from '@mistriwork/kit/client/recordTrail.js';
+import { queryClient } from '@mistriwork/kit/client/components/mount.js';
 import { listColumn, namedCell } from '@mistriwork/kit/client/components/listColumn.js';
 import { Value } from '@mistriwork/kit/client/components/Value.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Icon } from '@mistriwork/ui/Icon.js';
+import { refreshAfterWrites } from '../commandRefresh.js';
 import { say } from '../copy/lists/components/DeckView.js';
 import './DeckView.css';
 
@@ -53,12 +55,29 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
     return [...rows].sort((a, b) => Number(a[col] ?? 0) - Number(b[col] ?? 0));
   }, [rows, spec.order]);
 
-  const [index, setIndex] = useState(0);
+  /* The slide on show is a slide, not a place in the list: the deck is live, and one put in or moved by someone else
+     would otherwise change what stands under the reader, and under the words they are typing. The place is what is
+     left to go by once the slide itself is gone. */
+  const [at, setAt] = useState<{ index: number; slide: string | null }>({ index: 0, slide: null });
+  const slideOf = (row: Record<string, unknown> | undefined): string | null => {
+    const key = row ? keyOf(table, row) : null;
+    return key ? JSON.stringify(key) : null;
+  };
+  const placeOf = (on: { index: number; slide: string | null }): number => {
+    const found = on.slide === null ? -1 : orderedRows.findIndex((row) => slideOf(row) === on.slide);
+    return found >= 0 ? found : Math.max(0, Math.min(on.index, orderedRows.length - 1));
+  };
+  const show = (place: (now: number) => number) =>
+    setAt((on) => {
+      const index = Math.max(0, Math.min(orderedRows.length - 1, place(placeOf(on))));
+      return { index, slide: slideOf(orderedRows[index]) };
+    });
   const [presenting, setPresenting] = useState(false);
   const [presenterMode, setPresenterMode] = useState(false);
   const [blackout, setBlackout] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  const [editing, setEditing] = useState(false);
+  /* The slide being edited, as it stood when its boxes were filled: what is saved is what the person changed of it. */
+  const [edited, setEdited] = useState<Record<string, unknown> | null>(null);
   const [saving, setSaving] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftSubtitle, setDraftSubtitle] = useState('');
@@ -77,8 +96,9 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
     };
   }, []);
 
-  const safeIndex = Math.min(index, Math.max(0, orderedRows.length - 1));
+  const safeIndex = placeOf(at);
   const current = orderedRows[safeIndex];
+  const editing = edited !== null && slideOf(edited) === slideOf(current);
   const nextSlide = safeIndex + 1 < orderedRows.length ? orderedRows[safeIndex + 1] : undefined;
 
   const isWritableCol = (colName?: string): boolean => {
@@ -114,18 +134,20 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      // The words typed are this slide's: it is left by saving them, or by Cancel, never by a key pressed off its boxes.
+      if (editing) return;
       if (event.key === 'ArrowRight' || event.key === 'PageDown' || (event.key === ' ' && (presenting || presenterMode))) {
         event.preventDefault();
-        setIndex((i) => Math.min(orderedRows.length - 1, i + 1));
+        show((i) => i + 1);
       } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
         event.preventDefault();
-        setIndex((i) => Math.max(0, i - 1));
+        show((i) => i - 1);
       } else if (event.key === 'Home') {
         event.preventDefault();
-        setIndex(0);
+        show(() => 0);
       } else if (event.key === 'End') {
         event.preventDefault();
-        setIndex(orderedRows.length - 1);
+        show(() => orderedRows.length - 1);
       } else if (event.key.toLowerCase() === 'b' && presenting) {
         event.preventDefault();
         setBlackout((on) => !on);
@@ -138,7 +160,7 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
         }
       }
     });
-  }, [orderedRows.length, presenting, presenterMode, blackout]);
+  }, [orderedRows, presenting, presenterMode, blackout, editing]);
 
   if (!current) {
     return <p className="deck-empty">{say('emptyDeck')}</p>;
@@ -155,13 +177,24 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
     .map((line) => line.trim())
     .filter(Boolean);
 
-  const persistPatch = async (key: Record<string, unknown>, patch: Record<string, string | number | boolean | null>) => {
-    if (onUpdateSlide) {
-      await onUpdateSlide(key, patch);
-    } else {
-      await api('/api/update', { table: table.id, key: wireKey(key), values: patch });
-      render();
+  /* `from` is the row the change was made to: another person's change to the same column since is refused in the
+     server's words, never written over. */
+  const persistPatch = async (
+    key: Record<string, unknown>,
+    patch: Record<string, string | number | boolean | null>,
+    from: Record<string, unknown>,
+  ) => {
+    if (onUpdateSlide) await onUpdateSlide(key, patch);
+    else {
+      const expected = Object.fromEntries(
+        Object.keys(patch).map((name) => [name, (from[name] ?? null) as string | number | boolean | null]),
+      );
+      await api('/api/update', { table: table.id, key: wireKey(key), values: patch, expected });
     }
+  };
+  /* The deck's rows are asked for again where it stands. Painting the page starts the room over, at the first slide. */
+  const readAgain = () => {
+    if (!onUpdateSlide) void refreshAfterWrites(queryClient, [table.id]);
   };
 
   const startEditing = () => {
@@ -169,24 +202,28 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
     setDraftSubtitle(subtitle != null ? String(subtitle) : '');
     setDraftBody(body);
     setDraftNotes(notes);
-    setEditing(true);
+    setAt({ index: safeIndex, slide: slideOf(current) });
+    setEdited(current);
   };
 
   const saveEdit = async () => {
-    if (!slideKey || saving) return;
+    if (!slideKey || !edited || saving) return;
+    const was = (name: string | undefined) => (name ? String(edited[name] ?? '') : '');
+    const wasNamed = (name: string) => String(namedCell(table, name, edited, referenceLabels).value ?? '');
     const patch: Record<string, string | number | boolean | null> = {};
-    if (isWritableCol(spec.title) && draftTitle !== slideTitle) patch[spec.title] = draftTitle;
-    if (spec.subtitle && isWritableCol(spec.subtitle) && draftSubtitle !== String(subtitle ?? '')) patch[spec.subtitle] = draftSubtitle;
-    if (spec.body && isWritableCol(spec.body) && draftBody !== body) patch[spec.body] = draftBody;
-    if (spec.notes && isWritableCol(spec.notes) && draftNotes !== notes) patch[spec.notes] = draftNotes;
+    if (isWritableCol(spec.title) && draftTitle !== wasNamed(spec.title)) patch[spec.title] = draftTitle;
+    if (spec.subtitle && isWritableCol(spec.subtitle) && draftSubtitle !== wasNamed(spec.subtitle)) patch[spec.subtitle] = draftSubtitle;
+    if (spec.body && isWritableCol(spec.body) && draftBody !== was(spec.body)) patch[spec.body] = draftBody;
+    if (spec.notes && isWritableCol(spec.notes) && draftNotes !== was(spec.notes)) patch[spec.notes] = draftNotes;
     if (!Object.keys(patch).length) {
-      setEditing(false);
+      setEdited(null);
       return;
     }
     setSaving(true);
     try {
-      await persistPatch(slideKey, patch);
-      setEditing(false);
+      await persistPatch(slideKey, patch, edited);
+      setEdited(null);
+      readAgain();
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error));
     } finally {
@@ -207,12 +244,15 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
     const nextOther = otherOrder === curOrder ? safeIndex + 1 : curOrder;
     setSaving(true);
     try {
-      await persistPatch(slideKey, { [spec.order]: nextCur });
-      await persistPatch(otherKey, { [spec.order]: nextOther });
-      setIndex(targetIndex);
+      // The slide moved is the one still on show, wherever the rows put it once they are back.
+      setAt({ index: safeIndex, slide: slideOf(current) });
+      await persistPatch(slideKey, { [spec.order]: nextCur }, current);
+      await persistPatch(otherKey, { [spec.order]: nextOther }, other);
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error));
     } finally {
+      // Read again though the second half was refused: the first is in the table.
+      readAgain();
       setSaving(false);
     }
   };
@@ -318,8 +358,8 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
             ariaLabel={say('prevSlide')}
             disabled={safeIndex === 0}
             onClick={() => {
-              setEditing(false);
-              setIndex((i) => Math.max(0, i - 1));
+              setEdited(null);
+              show((i) => i - 1);
             }}
           >
             <Icon name="arrow-left" size={14} />
@@ -330,8 +370,8 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
             ariaLabel={say('nextSlide')}
             disabled={safeIndex >= orderedRows.length - 1}
             onClick={() => {
-              setEditing(false);
-              setIndex((i) => Math.min(orderedRows.length - 1, i + 1));
+              setEdited(null);
+              show((i) => i + 1);
             }}
           >
             <Icon name="arrow-right" size={14} />
@@ -369,7 +409,7 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
             </Button>
           )}
           {editing && (
-            <Button size="sm" variant="ghost" disabled={saving} onClick={() => setEditing(false)}>
+            <Button size="sm" variant="ghost" disabled={saving} onClick={() => setEdited(null)}>
               {say('cancel')}
             </Button>
           )}
@@ -393,7 +433,7 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
                   setPresenterMode(next);
                   if (next) {
                     setPresenting(false);
-                    setEditing(false);
+                    setEdited(null);
                     setElapsed(0);
                   }
                 }}
@@ -409,7 +449,7 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
                   setBlackout(false);
                   if (next) {
                     setPresenterMode(false);
-                    setEditing(false);
+                    setEdited(null);
                   }
                 }}
               >
@@ -432,8 +472,8 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
                   className="deck-thumb-btn"
                   aria-current={idx === safeIndex ? 'true' : undefined}
                   onClick={() => {
-                    setEditing(false);
-                    setIndex(idx);
+                    setEdited(null);
+                    show(() => idx);
                   }}
                 >
                   <span className="deck-thumb-num">{String(idx + 1).padStart(2, '0')}</span>

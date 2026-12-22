@@ -210,3 +210,49 @@ it('separates stored formula expressions from evaluated results, copies as value
   fireEvent.keyDown(screen.getByRole('grid'), { key: 'ArrowDown', shiftKey: true });
   expect(onRangeChange).toHaveBeenLastCalledWith({ anchor: { row: 0, col: 2 }, focus: { row: 1, col: 2 } }, ['r1', 'r2']);
 });
+
+it('keeps an undo or a redo the host refused, to be tried again, and never steps past it', async () => {
+  type Row = { id: string; n: number };
+  let rows: Row[] = [{ id: 'a', n: 1 }];
+  let refuse = false;
+  const draw = () => (
+    <RangeGrid
+      label="Undo"
+      rows={rows}
+      columns={[{ id: 'n', label: 'N', value: (r: Row) => r.n, parse: Number }]}
+      getId={(r) => r.id}
+      onCommit={async (changes) => {
+        if (refuse) throw Error('The host is away.');
+        rows = rows.map((r) => ({ ...r, n: changes[0].value as number }));
+      }}
+    />
+  );
+  const view = render(draw());
+  const press = async (key: string, more = {}) => {
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole('grid'), { key, ctrlKey: true, ...more });
+    });
+    view.rerender(draw());
+  };
+  for (const value of ['2', '3']) {
+    fireEvent.click(screen.getByText('Edit cell'));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value } });
+    await act(async () => {
+      fireEvent.click(screen.getByText('Save cell'));
+    });
+    view.rerender(draw());
+  }
+  refuse = true;
+  await press('z');
+  expect(screen.getByText('The host is away.')).toBeTruthy();
+  expect(rows[0].n).toBe(3);
+  refuse = false;
+  // The step refused is the next one undone: 3 goes back to 2, and only then to 1.
+  await press('z');
+  expect(rows[0].n).toBe(2);
+  refuse = true;
+  await press('y');
+  refuse = false;
+  await press('y');
+  expect(rows[0].n).toBe(3);
+});

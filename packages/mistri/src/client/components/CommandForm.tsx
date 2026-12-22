@@ -18,6 +18,7 @@ import type { AppCommandField } from '../../shared/command.js';
 import { sessionIdentity, subscribeSessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import {
   CommandFields,
+  filesStillGoing,
   asksDraftLogic,
   blankCommandValues,
   draftLogic,
@@ -598,6 +599,12 @@ export function CommandForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (!current() || operation || !ready || prepared.isFetching) return;
+        // Run now, the command would take every file but the one on its way.
+        const going = filesStillGoing(id);
+        if (going) {
+          setProblem(going);
+          return;
+        }
         const found = commandProblems(fields, values, record?.questions, judging);
         if (Object.keys(found).length > 0) {
           setBeside(found);
@@ -641,7 +648,7 @@ export function CommandForm({
           {...(beside ? { problems: beside } : {})}
           bound={record ? (record.choices ?? {}) : waitingPickers(action.command.input)}
           {...(record?.questions ? { questions: record.questions } : {})}
-          onChange={(next, path) => {
+          onChange={(next, path, lay) => {
             for (const field of action.command.input)
               if (JSON.stringify(next[field.name]) !== JSON.stringify(values[field.name])) touched.current.add(field.name);
             if (touched.current.size > 0 && !dirty) setDirty(true);
@@ -660,7 +667,7 @@ export function CommandForm({
               }
               setBeside(Object.keys(remaining).length ? remaining : undefined);
             }
-            setValues(next);
+            setValues(lay);
           }}
         />
       </fieldset>

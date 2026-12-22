@@ -102,7 +102,7 @@ function fitted(field: AppCommandField, value: unknown): CommandValue | undefine
 export function useListFills(
   fields: readonly AppCommandField[],
   values: CommandValues,
-  change: (next: CommandValues, path: string) => void,
+  change: (lay: (now: CommandValues) => CommandValues, path: string) => void,
   pathOf: (name: string) => string,
 ) {
   const edits = useRef(new Set<string>());
@@ -121,7 +121,7 @@ export function useListFills(
           fills,
           onFill: (picked, mode) => {
             const now = latest.current.values;
-            const next: CommandValues = { ...now };
+            const taken: CommandValues = {};
             let first: string | undefined;
             for (const target of fields) {
               if (!Object.hasOwn(picked, target.name) || edits.current.has(target.name)) continue;
@@ -131,10 +131,12 @@ export function useListFills(
               // A box unticked is the blank a yes-or-no starts as, not an answer.
               if (mode === 'open' && given(held) && !(target.type === 'boolean' && held === false)) continue;
               if (held === value) continue;
-              next[target.name] = value;
+              taken[target.name] = value;
               first ??= target.name;
             }
-            if (first !== undefined) latest.current.change(next, latest.current.pathOf(first));
+            /* Laid over the answers rather than handed on as the whole of them: two choices that fill at once are
+               each reading the same draw, and the second would put the first one's fills back. */
+            if (first !== undefined) latest.current.change((at) => ({ ...at, ...taken }), latest.current.pathOf(first));
           },
         };
       },

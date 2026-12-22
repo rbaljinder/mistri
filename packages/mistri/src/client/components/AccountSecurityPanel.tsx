@@ -4,7 +4,7 @@
  * - Passkeys (list / register / remove, when `passkey` is enabled)
  * - Active Sessions (list / mark current / revoke individual / revoke all other)
  */
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Field } from '@mistriwork/ui/Field.js';
 import { Badge } from '@mistriwork/ui/HeroBlocks.js';
@@ -183,7 +183,11 @@ export function AccountSecurityPanel({ twoFactor = false, twoFactorEnabled = fal
   const [passkeyBusy, setPasskeyBusy] = useState<string | null>(null);
   const [passkeyFeedback, setPasskeyFeedback] = useState<{ text: string; alert: boolean } | null>(null);
 
+  /* A list read later is the newer one, whichever answers first: one asked before a passkey was added would take it off. */
+  const passkeyRead = useRef(0);
   const loadPasskeys = useCallback(async (signal?: AbortSignal) => {
+    const mine = ++passkeyRead.current;
+    const old = () => signal?.aborted || passkeyRead.current !== mine;
     try {
       const res = await fetchServer('/api/auth/passkey/list-user-passkeys', {
         method: 'GET',
@@ -192,11 +196,11 @@ export function AccountSecurityPanel({ twoFactor = false, twoFactorEnabled = fal
         signal: signal ?? AbortSignal.timeout(15_000),
       });
       const parsed = res.ok ? parsePasskeys(await res.json()) : undefined;
-      if (signal?.aborted) return;
+      if (old()) return;
       if (parsed) setPasskeys(parsed);
       else setPasskeyFeedback({ text: say('passkeysLoadFailed'), alert: true });
     } catch {
-      if (!signal?.aborted) setPasskeyFeedback({ text: say('passkeysLoadFailed'), alert: true });
+      if (!old()) setPasskeyFeedback({ text: say('passkeysLoadFailed'), alert: true });
     }
   }, []);
 

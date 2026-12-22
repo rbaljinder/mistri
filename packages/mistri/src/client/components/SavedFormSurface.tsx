@@ -25,6 +25,7 @@ import {
   commandProblems,
   prefilledCommandValues,
   type CommandValues,
+  type Lay,
 } from './CommandFields.js';
 import { PHONE_QUERY, useMediaQuery } from '@mistriwork/kit/client/components/useMediaQuery.js';
 import { MultiStepForm } from '@mistriwork/kit/client/components/MultiStepForm.js';
@@ -360,8 +361,8 @@ export function SavedFormSurface({
     }));
     return Object.keys(found).length === 0;
   };
-  const change = (next: CommandValues, path: string) => {
-    setValues(next);
+  const change = (lay: Lay<CommandValues>, path: string) => {
+    setValues(lay);
     setProblems((before) =>
       Object.fromEntries(
         Object.entries(before).filter(
@@ -582,7 +583,7 @@ export function SavedFormSurface({
       disabled={false}
       identityEpoch={0}
       isCurrent={() => true}
-      onChange={change}
+      onChange={(_, path, lay) => change(lay, path)}
       inputs={form.inputs}
     />
   );

@@ -132,3 +132,34 @@ test('a move answered while its list is hidden is settled when the list is shown
   await tick();
   expect(idle).toHaveBeenCalledTimes(2);
 });
+
+test('a list left a moment after its read leaves nothing running, and one hidden then still lets go once shown', async () => {
+  const hidden = (shown: boolean) => (
+    <Activity mode={shown ? 'visible' : 'hidden'}>
+      <Host rows={rows} idle={async () => undefined} />
+    </Activity>
+  );
+  const settle = async () => {
+    move('a', 'done', (token) => hook.saved(token));
+    // The read has answered and the frame after it has not come.
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
+    expect(drawn()[0]).toBe('a:done');
+  };
+  vi.useFakeTimers();
+  try {
+    const view = render(hidden(true));
+    await settle();
+    view.rerender(hidden(false));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    view.rerender(hidden(true));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    expect(drawn()[0]).toBe('a:new');
+    await settle();
+    const before = vi.getTimerCount();
+    view.unmount();
+    expect(vi.getTimerCount()).toBeLessThan(before);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -434,6 +434,8 @@ export function SignaturePad({
     }
   });
   const empty = typed === null ? strokes.length === 0 : !typed.trim();
+  /* What is drawn while the drawing is being kept is not in the picture kept, and would go with it: the pad waits. */
+  const off = disabled || state === 'keeping';
 
   /* The whole drawing is laid again from its strokes on every change: an undo is a stroke left out. */
   useEffect(() => {
@@ -522,7 +524,7 @@ export function SignaturePad({
           aria-label={appWord('mistri.form.signHere', say('signHere', { label }), { label })}
           aria-invalid={invalid || undefined}
           onPointerDown={(event) => {
-            if (disabled) return;
+            if (off) return;
             event.currentTarget.setPointerCapture?.(event.pointerId);
             drawing.current = [at(event)];
             redraw((n) => n + 1);
@@ -554,7 +556,7 @@ export function SignaturePad({
             placeholder={appWord('mistri.form.typeYourName', say('typeYourName'))}
             aria-label={appWord('mistri.form.typedSignature', say('typedSignature', { label }), { label })}
             aria-invalid={invalid || undefined}
-            disabled={disabled}
+            disabled={off}
             onChange={(event) => setTyped(event.target.value)}
           />
           <canvas ref={canvas} className="signature-input-pad" aria-hidden="true" />
@@ -563,24 +565,24 @@ export function SignaturePad({
       <span className="signature-input-tools">
         {typed === null && (
           <>
-            <Button variant="ghost" disabled={disabled || !strokes.length} onClick={() => setStrokes((all) => all.slice(0, -1))}>
+            <Button variant="ghost" disabled={off || !strokes.length} onClick={() => setStrokes((all) => all.slice(0, -1))}>
               {appWord('mistri.form.undo', say('undoStroke'))}
             </Button>
-            <Button variant="ghost" disabled={disabled || !strokes.length} onClick={() => setStrokes([])}>
+            <Button variant="ghost" disabled={off || !strokes.length} onClick={() => setStrokes([])}>
               {appWord('mistri.form.clear', say('clearSignature'))}
             </Button>
           </>
         )}
-        <Button variant="ghost" disabled={disabled} onClick={() => setTyped(typed === null ? '' : null)}>
+        <Button variant="ghost" disabled={off} onClick={() => setTyped(typed === null ? '' : null)}>
           {typed === null ? appWord('mistri.form.typeInstead', say('typeInstead')) : appWord('mistri.form.drawInstead', say('drawInstead'))}
         </Button>
-        <Button className="signature-input-keep" disabled={disabled || empty || !keeper || state === 'keeping'} onClick={() => void keep()}>
+        <Button className="signature-input-keep" disabled={off || empty || !keeper} onClick={() => void keep()}>
           {state === 'keeping'
             ? appWord('mistri.form.keepingSignature', say('keepingSignature'))
             : appWord('mistri.form.useSignature', say('useSignature'))}
         </Button>
         {value !== null && value !== '' && (
-          <Button variant="ghost" onClick={() => setSigning(false)}>
+          <Button variant="ghost" disabled={off} onClick={() => setSigning(false)}>
             {appWord('mistri.form.keepPrevious', say('keepPrevious'))}
           </Button>
         )}

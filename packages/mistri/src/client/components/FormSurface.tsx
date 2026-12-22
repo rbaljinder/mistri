@@ -20,6 +20,8 @@ import type { CommandInputValue } from '../commandState.js';
 import type { DraftRule } from '../../shared/commandDraft.js';
 import {
   CommandFields,
+  filesStillGoing,
+  goingWords,
   CommandLive,
   asksDraftLogic,
   builtInInputName,
@@ -32,6 +34,7 @@ import {
   prefilledCommandValues,
   type CommandQuestions,
   type CommandValues,
+  type Lay,
 } from './CommandFields.js';
 import { commandFieldAt } from '../../shared/commandInput.js';
 import { COMMAND_REFUSAL_MESSAGES, type CommandRefusalCode } from '../../shared/commandRefusals.js';
@@ -568,10 +571,12 @@ export function FormSurface({
     return Object.keys(found).length === 0;
   };
 
-  const change = (next: CommandValues, path: string) => {
+  const change = (lay: Lay<CommandValues>, path: string) => {
     if (attempt?.locked) return;
     if (unsentLabel) setTouched(true);
-    setValues(next);
+    setValues(lay);
+    // The file waited for is here.
+    setFailure((before) => (before === goingWords() ? '' : before));
     // A changed field, or a group whose rows moved, drops what was said about it and everything under it.
     setProblems((before) => {
       const prefixDot = `${path}.`;
@@ -598,6 +603,12 @@ export function FormSurface({
     if (pending || attempt?.locked) return;
     setFailure('');
     setOutcome(undefined);
+    // What was sent now would go without the file on its way, and nobody would be told.
+    const going = filesStillGoing(id);
+    if (going) {
+      setFailure(going);
+      return;
+    }
     let input: CommandInputValue;
     try {
       input = commandInput(fields, values, questions, form.rules ? { rules: form.rules } : {});
@@ -769,7 +780,7 @@ export function FormSurface({
       disabled={pending || attempt?.locked}
       identityEpoch={identityEpoch}
       isCurrent={() => true}
-      onChange={change}
+      onChange={(_, path, lay) => change(lay, path)}
       presentation={intake ? 'intake' : 'stepper'}
       whole={{ fields, values }}
       inputs={form.inputs}
@@ -804,7 +815,7 @@ export function FormSurface({
                   disabled={pending}
                   ariaLabel={appWord('mistri.form.changeNamed', say('change', { label: field.label }), { label: field.label })}
                   onClick={() => {
-                    change({ ...values, [name]: '' }, name);
+                    change((now) => ({ ...now, [name]: '' }), name);
                     setAsked((before) => new Set(before).add(name));
                   }}
                 >
@@ -993,7 +1004,7 @@ export function FormSurface({
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            if (!pending && !attempt?.locked && !form.steps && check(drawn)) void complete();
+            if (!pending && !attempt?.locked && !form.steps && (filesStillGoing(id) || check(drawn))) void complete();
           }}
         >
           {steps ? (

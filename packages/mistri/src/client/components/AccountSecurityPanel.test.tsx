@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { AccountSecurityPanel } from './AccountSecurityPanel.js';
 
@@ -181,5 +181,25 @@ describe('AccountSecurityPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove passkey MacBook Touch ID' }));
     expect(await screen.findByText('Passkey removed.')).toBeInTheDocument();
     expect(screen.queryByText('MacBook Touch ID')).toBeNull();
+  });
+
+  test('a first read of the passkeys that answers late does not draw over the list read after one was added', async () => {
+    const before = [{ id: 'pk-1', name: 'MacBook Touch ID' }];
+    const after = [...before, { id: 'pk-2', name: 'YubiKey' }];
+    let late!: () => void;
+    let reads = 0;
+    vi.doMock('./webAuthnHelper.js', () => ({ registerPasskey: vi.fn(async () => {}) }));
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === '/api/auth/list-sessions') return jsonReply([]);
+      if (url !== '/api/auth/passkey/list-user-passkeys') return jsonReply({});
+      if (++reads > 1) return jsonReply(after);
+      return new Promise<Response>((done) => (late = () => done(jsonReply(before))));
+    });
+    render(<AccountSecurityPanel passkey />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add passkey' }));
+    expect(await screen.findByText('YubiKey')).toBeInTheDocument();
+    await act(async () => late());
+    expect(screen.getByText('YubiKey')).toBeInTheDocument();
+    vi.doUnmock('./webAuthnHelper.js');
   });
 });

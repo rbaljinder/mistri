@@ -5,6 +5,8 @@
  * sent with. Kept apart from the drop area, so a review knows the names
  * without loading it. A held id this page did not send has no entry.
  */
+import { createContext } from 'react';
+
 export interface HeldFileInfo {
   name: string;
   type: string;
@@ -27,3 +29,25 @@ export function forgetHeldFile(id: string): void {
   if (info?.url) URL.revokeObjectURL(info.url);
   held.delete(id);
 }
+
+/* The files on their way, by the form they are for (its fields' `idPrefix`). Said here rather than by the input that
+   sends them, which a step gone on from takes down while its file is still going. */
+const going = new Map<string, Set<object>>();
+
+/** A file of `form` sets out; what is answered is called once it has arrived, been refused or been cancelled. */
+export function fileGoing(form: string): () => void {
+  const file = {};
+  const files = going.get(form) ?? new Set();
+  going.set(form, files.add(file));
+  return () => {
+    files.delete(file);
+    if (!files.size && going.get(form) === files) going.delete(form);
+  };
+}
+
+/** Whether a file of `form` is still on its way: sent now, the form would go without it. */
+export const filesGoing = (form: string): boolean => going.has(form);
+
+/** A repeating group's row takes the files still going for it, so taking the row away cancels them. */
+export type RowFiles = Set<() => void>;
+export const RowFilesContext = createContext<readonly RowFiles[]>([]);

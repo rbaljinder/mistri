@@ -253,6 +253,13 @@ export function GridCellEdit({
   const [shown, setShown] = useState<(Shown & { save: number; from: unknown; saving: boolean }) | null>(null);
   const saves = useRef(0);
   const undraw = (save: number) => setShown((current) => (current?.save === save ? null : current));
+  /* The save the list has been read after, let go of a frame later; the timer goes with the cell. */
+  const [read, setRead] = useState(0);
+  useEffect(() => {
+    if (!read) return;
+    const frame = setTimeout(() => undraw(read), 32);
+    return () => clearTimeout(frame);
+  }, [read]);
   const rowNow = useRef(row);
   rowNow.current = row;
   const visible = useShown();
@@ -353,7 +360,7 @@ export function GridCellEdit({
       void shell().undo.refresh();
       /* The list read again is the truth, and may say what it said before: saved, and undone before it was read. A frame
          after it is drawn, so the cell never goes back in between. */
-      void readShown(visible, () => readAgain(client, ['run', connection])).then(() => setTimeout(() => undraw(save), 32));
+      void readShown(visible, () => readAgain(client, ['run', connection])).then(() => setRead(save));
       void client.invalidateQueries({ queryKey: ['count', connection] });
       toast(
         say('saved', { label }),

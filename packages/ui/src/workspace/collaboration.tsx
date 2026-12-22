@@ -71,27 +71,42 @@ export function usePresence(
   send.current = publish;
   const [offline, setOffline] = useState(false);
   const enabled = !!publish;
+  /* What this reader is doing now, and whether a word of it is on its way. One word at a time, the last thing meant
+     said last: two on their way at once may be taken in either order, and the one before would stand. */
+  const meant = useRef<{ record: string; editing: boolean } | null>(null);
+  const speaking = useRef(false);
   useEffect(() => {
-    if (record === null || !enabled) return;
-    let stopped = false,
-      running = false;
+    if (!record || !enabled) return;
+    const wait = Math.max(interval, 1000);
+    const mine = { record, editing };
+    meant.current = mine;
     async function update() {
-      if (stopped || running || document.hidden || !record) return;
-      running = true;
+      if (speaking.current || document.hidden) return;
+      speaking.current = true;
       try {
-        await send.current?.(record, editing);
-        if (!stopped) setOffline(false);
-      } catch {
-        if (!stopped) setOffline(true);
+        for (let said; meant.current && meant.current !== said && !document.hidden;) {
+          said = meant.current;
+          let giveUp: ReturnType<typeof setTimeout> | undefined;
+          const heard = await Promise.race([
+            // A host that never answers holds back one word, not every word after it.
+            new Promise<boolean>((done) => (giveUp = setTimeout(done, wait, false))),
+            (async () => send.current?.(said.record, said.editing))().then(
+              () => true,
+              () => false,
+            ),
+          ]);
+          clearTimeout(giveUp);
+          if (meant.current) setOffline(!heard);
+        }
       } finally {
-        running = false;
+        speaking.current = false;
       }
     }
     void update();
-    const timer = setInterval(update, Math.max(interval, 1000));
+    const timer = setInterval(update, wait);
     document.addEventListener('visibilitychange', update);
     return () => {
-      stopped = true;
+      if (meant.current === mine) meant.current = null;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', update);
     };

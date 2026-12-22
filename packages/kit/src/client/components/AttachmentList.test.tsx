@@ -4,7 +4,7 @@
  * before a byte is read, and a drop or a pick sending each file in turn.
  */
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AttachmentList, fileToBase64 } from './AttachmentList.js';
 import { previewKind } from './filePreviewModel.js';
 
@@ -75,6 +75,49 @@ test('rename edits the name in its row and says why the server refused', async (
   fireEvent.submit(box.closest('form')!);
   await vi.waitFor(() => expect(screen.queryByLabelText('File name')).toBeNull());
   expect(rename).toHaveBeenLastCalledWith('steps.txt');
+});
+
+test('a rename still being saved when it is put away does not close the one opened since', async () => {
+  let answer!: (why: string | null) => void;
+  const slow = vi.fn(() => new Promise<string | null>((done) => (answer = done)));
+  render(
+    <AttachmentList
+      items={[
+        { ...items[0], rename: slow },
+        { ...items[1], rename: vi.fn(async () => null) },
+      ]}
+      emptyText=""
+    />,
+  );
+  const open = async (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name: `More for ${name}` }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    return screen.findByLabelText('File name');
+  };
+  const first = await open('repro-steps.txt');
+  fireEvent.change(first, { target: { value: 'steps.txt' } });
+  fireEvent.submit(first.closest('form')!);
+  fireEvent.keyDown(first, { key: 'Escape' });
+  const second = await open('layout');
+  fireEvent.change(second, { target: { value: 'floor plan' } });
+  await act(async () => answer(null));
+  expect(screen.getByLabelText('File name')).toHaveValue('floor plan');
+});
+
+test('a rename refused after it was put away is still said', async () => {
+  let answer!: (why: string | null) => void;
+  const rename = vi.fn(() => new Promise<string | null>((done) => (answer = done)));
+  render(<AttachmentList items={[{ ...items[0], rename }]} emptyText="" />);
+  fireEvent.click(screen.getByRole('button', { name: 'More for repro-steps.txt' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+  const box = await screen.findByLabelText('File name');
+  fireEvent.change(box, { target: { value: 'taken.txt' } });
+  fireEvent.submit(box.closest('form')!);
+  fireEvent.keyDown(box, { key: 'Escape' });
+  const host = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'toast' }));
+  await act(async () => answer('That name is taken.'));
+  expect(host).toHaveTextContent('That name is taken.');
+  host.remove();
 });
 
 test('remove asks first, says Undo cannot bring the file back, and Keep sends nothing', async () => {

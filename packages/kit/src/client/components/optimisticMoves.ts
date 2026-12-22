@@ -62,6 +62,30 @@ export function useOptimisticMoves<Row extends Record<string, unknown>>(
     if (now) flushSync(update);
     else update();
   };
+  /* The moves a read has settled, and the frame they wait for. The timer goes with the list: hidden, the moves keep and
+     are let go once it is shown again; left for good, nothing is left running. */
+  const letGo = useRef(new Set<number>());
+  const frame = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const settle = useRef(() => {});
+  settle.current = () => {
+    clearTimeout(frame.current);
+    frame.current = setTimeout(() => {
+      const read = letGo.current;
+      letGo.current = new Set();
+      for (const move of read) unread.current.delete(move);
+      change((next) => {
+        for (const [id, list] of next) {
+          const kept = list.filter((layer) => !read.has(layer.move));
+          if (kept.length) next.set(id, kept);
+          else next.delete(id);
+        }
+      });
+    }, 32);
+  };
+  useEffect(() => {
+    if (letGo.current.size) settle.current();
+    return () => clearTimeout(frame.current);
+  }, []);
   const each = (move: number, edit: (layer: Layer) => Layer | null) =>
     change((next) => {
       for (const [id, list] of next) {
@@ -156,16 +180,8 @@ export function useOptimisticMoves<Row extends Record<string, unknown>>(
           }
           /* What the read said is the truth now: a saved move whose rows still disagree (a verb that put the record
              somewhere else) is let go, a frame after the read is drawn, so the drawing never goes back in between. */
-          setTimeout(() => {
-            for (const move of read) unread.current.delete(move);
-            change((next) => {
-              for (const [id, list] of next) {
-                const kept = list.filter((layer) => !read.has(layer.move));
-                if (kept.length) next.set(id, kept);
-                else next.delete(id);
-              }
-            });
-          }, 32);
+          for (const move of read) letGo.current.add(move);
+          if (!shown()) settle.current();
         });
     },
     /** Moves waiting their turn or being saved. */
