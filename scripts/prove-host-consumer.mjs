@@ -131,17 +131,39 @@ import { CommandPalette as RootCommandPalette } from '@mistriwork/ui';
 import { CommandPalette as EntryCommandPalette } from '@mistriwork/ui/CommandPalette.js';
 import { CommandPalette as MenusCommandPalette } from '@mistriwork/ui/primitives/menus.js';
 import { CardGridView, DataTable } from '@mistriwork/mistri/views';
-import { DeckStage, Discussion, RangeGrid, type GridRange } from '@mistriwork/ui/workspace.js';
+import {
+  DeckStage,
+  Discussion,
+  ProposalReviewList,
+  RangeGrid,
+  classifyActionError,
+  useConfirmedAction,
+  type GridRange,
+  type ProposalItem,
+} from '@mistriwork/ui/workspace.js';
 import {
   CollaborativeRichText,
   RichTextEditor,
   useDraftSession,
+  type RichTextReviewAdapter,
+  type RichTextSelectionAnchor,
 } from '@mistriwork/kit/editor.js';
 import { RichTextEditor as DirectRichTextEditor } from '@mistriwork/kit/client/components/RichTextEditor.js';
 
 export function HostSuite() {
   const session = useDraftSession({ endpoint: '/api/draft/1' });
   const range: GridRange = { anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } };
+  const confirm = useConfirmedAction<ProposalItem, { ok: boolean }>({
+    run: async () => ({ ok: true }),
+  });
+  const review: RichTextReviewAdapter = {
+    canEdit: false,
+    canSuggest: true,
+    canReview: true,
+    documentRevision: 'rev-1',
+    onPropose: (_anchor: RichTextSelectionAnchor) => {},
+  };
+  const err = classifyActionError({ status: 409, message: 'Stale revision' });
   return (
     <div>
       <RootCommandPalette open={false} groups={[]} />
@@ -176,6 +198,23 @@ export function HostSuite() {
         ]}
       />
       <Discussion composerOnly names={['Ada']} onSend={async () => {}} />
+      <ProposalReviewList
+        canReview
+        items={[
+          {
+            id: 'p1',
+            status: 'pending',
+            original: 'Old',
+            replacement: 'New',
+            proposer: 'Ada',
+            createdAt: 'now',
+            error: err.message,
+          },
+        ]}
+        onAccept={(item) => {
+          void confirm.run(item);
+        }}
+      />
       <DeckStage
         slides={[{ id: 's1', title: 'Cover', notes: 'Hello' }]}
         getId={(s) => s.id}
@@ -186,9 +225,9 @@ export function HostSuite() {
         notes="Hello"
         onNotesChange={() => {}}
       />
-      <RichTextEditor label="Body" value="" onChange={() => {}} />
+      <RichTextEditor label="Body" value="" onChange={() => {}} review={review} />
       <DirectRichTextEditor label="Direct" value="" onChange={() => {}} />
-      <CollaborativeRichText session={session} label="Shared" />
+      <CollaborativeRichText session={session} label="Shared" review={review} />
     </div>
   );
 }
@@ -198,21 +237,31 @@ export function HostSuite() {
   writeFileSync(
     join(project, 'src', 'rich-only.tsx'),
     `import '@mistriwork/ui/core.css';
-import { RichTextEditor, cleanPastedHtml } from '@mistriwork/kit/rich-text.js';
+import {
+  RichTextEditor,
+  cleanPastedHtml,
+  type RichTextReviewAdapter,
+} from '@mistriwork/kit/rich-text.js';
 
 export function RichOnly() {
-  return <RichTextEditor label="Notes" value={cleanPastedHtml('<p>Hello</p>')} onChange={() => {}} />;
+  const review: RichTextReviewAdapter = { canEdit: false, canSuggest: true, onPropose: () => {} };
+  return <RichTextEditor label="Notes" value={cleanPastedHtml('<p>Hello</p>')} onChange={() => {}} review={review} />;
 }
 `,
   );
 
   writeFileSync(
     join(project, 'src', 'collab-only.tsx'),
-    `import { CollaborativeRichText, useDraftSession } from '@mistriwork/kit/collab.js';
+    `import {
+  CollaborativeRichText,
+  useDraftSession,
+  type RichTextReviewAdapter,
+} from '@mistriwork/kit/collab.js';
 
 export function CollabOnly() {
   const session = useDraftSession({ endpoint: '/api/draft/2' });
-  return <CollaborativeRichText session={session} label="Collab" />;
+  const review: RichTextReviewAdapter = { canEdit: false, canSuggest: true, onPropose: () => {} };
+  return <CollaborativeRichText session={session} label="Collab" review={review} />;
 }
 `,
   );

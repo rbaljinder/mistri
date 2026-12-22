@@ -77,10 +77,36 @@ interface SlashState {
 }
 
 interface SelectionBubble {
-  readonly text: string;
+  readonly anchor: RichTextSelectionAnchor;
+  readonly rect: DOMRect;
+}
+
+/** Stable text anchor describing a selected range in a rich-text document for host-owned proposals or comments. */
+export interface RichTextSelectionAnchor {
   readonly from: number;
   readonly to: number;
-  readonly rect: DOMRect;
+  readonly quote: string;
+  readonly prefix: string;
+  readonly suffix: string;
+  readonly documentRevision?: string;
+}
+
+/** Host-supplied capability adapter separating direct editing from anchored change proposals and review. */
+export interface RichTextReviewAdapter {
+  /** Whether the active user may mutate document content directly (defaults to `!disabled`). */
+  readonly canEdit?: boolean;
+  /** Whether the active user may propose anchored text changes without mutating the document. */
+  readonly canSuggest?: boolean;
+  /** Whether the active user may accept or reject proposals (exposed as `data-can-review` for host styling/testing). */
+  readonly canReview?: boolean;
+  /** Optional host document revision attached to emitted selection anchors for conditional persistence. */
+  readonly documentRevision?: string;
+  /** Optional label for the selection bubble proposal trigger (defaults to "Suggest change"). */
+  readonly suggestLabel?: string;
+  /** Invoked when the user triggers a change proposal for the current selection anchor. */
+  readonly onPropose?: (anchor: RichTextSelectionAnchor) => void;
+  /** Invoked whenever the non-empty selection anchor changes or collapses (`null`). */
+  readonly onSelectionAnchorChange?: (anchor: RichTextSelectionAnchor | null) => void;
 }
 
 /** Someone an @ can name: the handle stored, and the name shown in the list; a group (a team) is told as its members. */
@@ -121,12 +147,23 @@ export interface RichTextEditorProps {
   bubbleMenu?: boolean;
   /** Optional handler invoked from the selection bubble toolbar to anchor a passage comment on selected text. */
   onAnchorComment?: (selection: { text: string; from: number; to: number }) => void;
+  /** Optional host review adapter separating direct editing from anchored change proposals and review. */
+  review?: RichTextReviewAdapter;
   /** Render live word and character counts below the document body. */
   showWordCount?: boolean;
   /** Render a Markdown export button in the footer bar. */
   allowExport?: boolean;
   /** Optional callback receiving exported GFM Markdown (defaults to copying to clipboard). */
   onExportMarkdown?: (markdown: string) => void;
+}
+
+function buildSelectionAnchor(editor: Editor, from: number, to: number, documentRevision?: string): RichTextSelectionAnchor | null {
+  const quote = editor.state.doc.textBetween(from, to, ' ').trim();
+  if (!quote) return null;
+  const docSize = editor.state.doc.content.size;
+  const prefix = editor.state.doc.textBetween(Math.max(0, from - 48), from, ' ');
+  const suffix = editor.state.doc.textBetween(to, Math.min(docSize, to + 48), ' ');
+  return documentRevision === undefined ? { from, to, quote, prefix, suffix } : { from, to, quote, prefix, suffix, documentRevision };
 }
 
 /* What Word, Outlook and Google Docs wrap a paste in, gone before the schema reads it: their
@@ -211,6 +248,7 @@ export function RichTextEditor({
   slashCommands = true,
   bubbleMenu = true,
   onAnchorComment,
+  review,
   showWordCount = false,
   allowExport = false,
   onExportMarkdown,
@@ -222,7 +260,24 @@ export function RichTextEditor({
   const [linkProblem, setLinkProblem] = useState(false);
   const [adding, setAdding] = useState(0);
   const [exported, setExported] = useState(false);
-  const latest = useLatest({ onChange, mentions, pictures, onKey, onProblem, suggesting, slashMenu, bubbleMenu, disabled });
+  const canEdit = !disabled && (review?.canEdit ?? true);
+  const canSuggest = Boolean(review?.canSuggest && (review.onPropose || onAnchorComment));
+  const canReview = Boolean(review?.canReview);
+  const readOnlySuggest = !canEdit && canSuggest;
+  const latest = useLatest({
+    onChange,
+    mentions,
+    pictures,
+    onKey,
+    onProblem,
+    suggesting,
+    slashMenu,
+    bubbleMenu,
+    disabled,
+    canEdit,
+    canSuggest,
+    review,
+  });
   /* The last query whose people came back, and how many: a space is let into the query only while it still names someone. */
   const answered = useRef<{ query: string; count: number }>({ query: '', count: 1 });
   const root = useRef<HTMLDivElement>(null);
@@ -407,7 +462,7 @@ export function RichTextEditor({
   const editor: Editor | null = useEditor({
     immediatelyRender: true,
     shouldRerenderOnTransaction: true,
-    editable: !disabled,
+    editable: canEdit,
     autofocus: autoFocus ? 'end' : false,
     content: shared ? undefined : value || '',
     extensions: [
@@ -540,10 +595,12 @@ export function RichTextEditor({
       transformPastedHTML: cleanPastedHtml,
       handleKeyDown: (_view, event) => latest.current.onKey?.(event) ?? false,
       handlePaste: (_view, event): boolean => {
+        if (!latest.current.canEdit) return false;
         const files = [...(event.clipboardData?.files ?? [])];
         return files.length > 0 && editorRef.current ? addPictures(editorRef.current, files) : false;
       },
       handleDrop: (view, event): boolean => {
+        if (!latest.current.canEdit) return false;
         const files = [...((event as DragEvent).dataTransfer?.files ?? [])];
         if (!files.length || !editorRef.current) return false;
         const at = view.posAtCoords({ left: (event as DragEvent).clientX, top: (event as DragEvent).clientY })?.pos;
@@ -564,17 +621,12 @@ export function RichTextEditor({
       latest.current.onChange(html);
     },
     onSelectionUpdate: ({ editor }) => {
-      if (!latest.current.bubbleMenu || latest.current.disabled) {
-        setBubble(undefined);
-        return;
-      }
+      const current = latest.current;
       const { from, to, empty } = editor.state.selection;
-      if (empty || from >= to) {
-        setBubble(undefined);
-        return;
-      }
-      const text = editor.state.doc.textBetween(from, to, ' ').trim();
-      if (!text) {
+      const anchor = empty || from >= to ? null : buildSelectionAnchor(editor, from, to, current.review?.documentRevision);
+      current.review?.onSelectionAnchorChange?.(anchor);
+      const allowBubble = (current.canEdit && current.bubbleMenu) || (current.canSuggest && current.bubbleMenu !== false);
+      if (!anchor || !allowBubble) {
         setBubble(undefined);
         return;
       }
@@ -585,12 +637,19 @@ export function RichTextEditor({
         const top = Math.min(start.top, end.top);
         const right = Math.max(start.right, end.right);
         const bottom = Math.max(start.bottom, end.bottom);
-        setBubble({ text, from, to, rect: new DOMRect(left, top, Math.max(1, right - left), Math.max(1, bottom - top)) });
+        setBubble({
+          anchor,
+          rect: new DOMRect(left, top, Math.max(1, right - left), Math.max(1, bottom - top)),
+        });
       } catch {
-        setBubble(undefined);
+        const fallback = editor.view.dom.getBoundingClientRect();
+        setBubble({ anchor, rect: fallback });
       }
     },
-    onBlur: () => setBubble(undefined),
+    onBlur: ({ event }) => {
+      if (event.relatedTarget instanceof Element && event.relatedTarget.closest('.rich-bubble')) return;
+      setBubble(undefined);
+    },
   });
   editorRef.current = editor;
   const listOpen = Boolean(suggesting || slashMenu);
@@ -611,8 +670,11 @@ export function RichTextEditor({
     lastEmitted.current = next;
   }, [editor, value, shared]);
   useEffect(() => {
-    editor?.setEditable(!disabled);
-  }, [editor, disabled]);
+    if (!editor) return;
+    editor.setEditable(canEdit);
+    if (!canEdit) editor.view.dom.setAttribute('aria-readonly', 'true');
+    else editor.view.dom.removeAttribute('aria-readonly');
+  }, [editor, canEdit]);
 
   if (!editor) return null;
   const run = (go: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) => () => go(editor.chain().focus()).run();
@@ -645,164 +707,176 @@ export function RichTextEditor({
     setLinking(editor.getAttributes('link').href ?? '');
   };
 
+  const showToolbar = review?.canEdit !== false;
+  const rootClass = `rich-editor${disabled ? ' is-disabled' : ''}${readOnlySuggest ? ' is-review-only' : ''}`;
+
   return (
-    <div ref={root} className={`rich-editor${disabled ? ' is-disabled' : ''}`} data-invalid={invalid ? '' : undefined}>
-      <div className="rich-toolbar" role="toolbar" aria-label={say('formatting', { label })}>
-        <ToolButton label={say('bold')} active={editor.isActive('bold')} disabled={disabled} onClick={run((c) => c.toggleBold())}>
-          <strong>{say('boldMark')}</strong>
-        </ToolButton>
-        <ToolButton label={say('italic')} active={editor.isActive('italic')} disabled={disabled} onClick={run((c) => c.toggleItalic())}>
-          <em>{say('italicMark')}</em>
-        </ToolButton>
-        <ToolButton label={say('strike')} active={editor.isActive('strike')} disabled={disabled} onClick={run((c) => c.toggleStrike())}>
-          <s>{say('strikeMark')}</s>
-        </ToolButton>
-        <span className="rich-tool-gap" aria-hidden="true" />
-        <DropMenu
-          className="rich-tool-menu"
-          triggerClassName="rich-tool rich-tool-wide"
-          triggerTitle={say('textStyle')}
-          triggerLabel={`${say('textStyle')}: ${style}`}
-          disabled={disabled}
-          label={
-            <>
-              {style}
-              <span className="rich-tool-caret" aria-hidden="true">
-                ▾
-              </span>
-            </>
-          }
-          popupClassName="page-actions-popup rich-menu"
-          align="start"
-        >
-          <DropItem className="page-actions-item" onClick={run((c) => c.setParagraph())}>
-            {say('paragraph')}
-          </DropItem>
-          {([2, 3, 4] as const).map((level) => (
-            <DropItem key={level} className={`page-actions-item rich-menu-h${level}`} onClick={run((c) => c.setHeading({ level }))}>
-              {say('heading', { level })}
+    <div
+      ref={root}
+      className={rootClass}
+      data-invalid={invalid ? '' : undefined}
+      data-can-edit={review ? String(canEdit) : undefined}
+      data-can-suggest={review ? String(canSuggest) : undefined}
+      data-can-review={review ? String(canReview) : undefined}
+    >
+      {showToolbar && (
+        <div className="rich-toolbar" role="toolbar" aria-label={say('formatting', { label })}>
+          <ToolButton label={say('bold')} active={editor.isActive('bold')} disabled={disabled} onClick={run((c) => c.toggleBold())}>
+            <strong>{say('boldMark')}</strong>
+          </ToolButton>
+          <ToolButton label={say('italic')} active={editor.isActive('italic')} disabled={disabled} onClick={run((c) => c.toggleItalic())}>
+            <em>{say('italicMark')}</em>
+          </ToolButton>
+          <ToolButton label={say('strike')} active={editor.isActive('strike')} disabled={disabled} onClick={run((c) => c.toggleStrike())}>
+            <s>{say('strikeMark')}</s>
+          </ToolButton>
+          <span className="rich-tool-gap" aria-hidden="true" />
+          <DropMenu
+            className="rich-tool-menu"
+            triggerClassName="rich-tool rich-tool-wide"
+            triggerTitle={say('textStyle')}
+            triggerLabel={`${say('textStyle')}: ${style}`}
+            disabled={disabled}
+            label={
+              <>
+                {style}
+                <span className="rich-tool-caret" aria-hidden="true">
+                  ▾
+                </span>
+              </>
+            }
+            popupClassName="page-actions-popup rich-menu"
+            align="start"
+          >
+            <DropItem className="page-actions-item" onClick={run((c) => c.setParagraph())}>
+              {say('paragraph')}
             </DropItem>
-          ))}
-          <DropItem className="page-actions-item" onClick={run((c) => c.toggleBlockquote())}>
-            {say('quote')}
-          </DropItem>
-          <DropItem
-            className="page-actions-item"
-            onClick={run((c) => c.setBlockquote().updateAttributes('blockquote', { callout: 'info' }))}
-          >
-            {say('callout')}
-          </DropItem>
-          <DropItem className="page-actions-item" onClick={run((c) => c.toggleCodeBlock())}>
-            {say('codeBlock')}
-          </DropItem>
-          <DropItem className="page-actions-item" onClick={run((c) => c.setHorizontalRule())}>
-            {say('divider')}
-          </DropItem>
-        </DropMenu>
-        <span className="rich-tool-gap" aria-hidden="true" />
-        <ToolButton
-          label={say('bulletList')}
-          active={editor.isActive('bulletList')}
-          disabled={disabled}
-          onClick={run((c) => c.toggleBulletList())}
-        >
-          •≡
-        </ToolButton>
-        <ToolButton
-          label={say('orderedList')}
-          active={editor.isActive('orderedList')}
-          disabled={disabled}
-          onClick={run((c) => c.toggleOrderedList())}
-        >
-          1≡
-        </ToolButton>
-        <ToolButton
-          label={say('taskList')}
-          active={editor.isActive('taskList')}
-          disabled={disabled}
-          onClick={run((c) => c.toggleTaskList())}
-        >
-          ☑
-        </ToolButton>
-        <span className="rich-tool-gap" aria-hidden="true" />
-        <ToolButton label={say('link')} active={editor.isActive('link')} disabled={disabled} onClick={openLink}>
-          ↗
-        </ToolButton>
-        <ToolButton label={say('inlineCode')} active={editor.isActive('code')} disabled={disabled} onClick={run((c) => c.toggleCode())}>
-          {'</>'}
-        </ToolButton>
-        <DropMenu
-          className="rich-tool-menu"
-          triggerClassName="rich-tool"
-          triggerTitle={say('table')}
-          triggerLabel={say('table')}
-          disabled={disabled}
-          label="⊞"
-          popupClassName="page-actions-popup rich-menu"
-          align="start"
-        >
-          <DropItem
-            className="page-actions-item"
-            disabled={inTable}
-            onClick={run((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))}
-          >
-            {say('tableInsert')}
-          </DropItem>
-          <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.addRowBefore())}>
-            {say('tableRowBefore')}
-          </DropItem>
-          <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.addRowAfter())}>
-            {say('tableRowAfter')}
-          </DropItem>
-          <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.addColumnBefore())}>
-            {say('tableColumnBefore')}
-          </DropItem>
-          <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.addColumnAfter())}>
-            {say('tableColumnAfter')}
-          </DropItem>
-          <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.mergeCells())}>
-            {say('tableMergeCells')}
-          </DropItem>
-          <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.splitCell())}>
-            {say('tableSplitCell')}
-          </DropItem>
-          <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.toggleHeaderRow())}>
-            {say('tableToggleHeader')}
-          </DropItem>
-          <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.deleteRow())}>
-            {say('tableRowDelete')}
-          </DropItem>
-          <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.deleteColumn())}>
-            {say('tableColumnDelete')}
-          </DropItem>
-          <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.deleteTable())}>
-            {say('tableDelete')}
-          </DropItem>
-        </DropMenu>
-        {pictures && (
-          <>
-            <ToolButton
-              label={adding ? say('pictureAdding') : say('picture')}
-              disabled={disabled}
-              onClick={() => fileInput.current?.click()}
+            {([2, 3, 4] as const).map((level) => (
+              <DropItem key={level} className={`page-actions-item rich-menu-h${level}`} onClick={run((c) => c.setHeading({ level }))}>
+                {say('heading', { level })}
+              </DropItem>
+            ))}
+            <DropItem className="page-actions-item" onClick={run((c) => c.toggleBlockquote())}>
+              {say('quote')}
+            </DropItem>
+            <DropItem
+              className="page-actions-item"
+              onClick={run((c) => c.setBlockquote().updateAttributes('blockquote', { callout: 'info' }))}
             >
-              ▣
-            </ToolButton>
-            <input
-              ref={fileInput}
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(event) => {
-                const files = [...(event.target.files ?? [])];
-                event.target.value = '';
-                addPictures(editor, files);
-              }}
-            />
-          </>
-        )}
-      </div>
-      {linking !== undefined && (
+              {say('callout')}
+            </DropItem>
+            <DropItem className="page-actions-item" onClick={run((c) => c.toggleCodeBlock())}>
+              {say('codeBlock')}
+            </DropItem>
+            <DropItem className="page-actions-item" onClick={run((c) => c.setHorizontalRule())}>
+              {say('divider')}
+            </DropItem>
+          </DropMenu>
+          <span className="rich-tool-gap" aria-hidden="true" />
+          <ToolButton
+            label={say('bulletList')}
+            active={editor.isActive('bulletList')}
+            disabled={disabled}
+            onClick={run((c) => c.toggleBulletList())}
+          >
+            •≡
+          </ToolButton>
+          <ToolButton
+            label={say('orderedList')}
+            active={editor.isActive('orderedList')}
+            disabled={disabled}
+            onClick={run((c) => c.toggleOrderedList())}
+          >
+            1≡
+          </ToolButton>
+          <ToolButton
+            label={say('taskList')}
+            active={editor.isActive('taskList')}
+            disabled={disabled}
+            onClick={run((c) => c.toggleTaskList())}
+          >
+            ☑
+          </ToolButton>
+          <span className="rich-tool-gap" aria-hidden="true" />
+          <ToolButton label={say('link')} active={editor.isActive('link')} disabled={disabled} onClick={openLink}>
+            ↗
+          </ToolButton>
+          <ToolButton label={say('inlineCode')} active={editor.isActive('code')} disabled={disabled} onClick={run((c) => c.toggleCode())}>
+            {'</>'}
+          </ToolButton>
+          <DropMenu
+            className="rich-tool-menu"
+            triggerClassName="rich-tool"
+            triggerTitle={say('table')}
+            triggerLabel={say('table')}
+            disabled={disabled}
+            label="⊞"
+            popupClassName="page-actions-popup rich-menu"
+            align="start"
+          >
+            <DropItem
+              className="page-actions-item"
+              disabled={inTable}
+              onClick={run((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))}
+            >
+              {say('tableInsert')}
+            </DropItem>
+            <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.addRowBefore())}>
+              {say('tableRowBefore')}
+            </DropItem>
+            <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.addRowAfter())}>
+              {say('tableRowAfter')}
+            </DropItem>
+            <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.addColumnBefore())}>
+              {say('tableColumnBefore')}
+            </DropItem>
+            <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.addColumnAfter())}>
+              {say('tableColumnAfter')}
+            </DropItem>
+            <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.mergeCells())}>
+              {say('tableMergeCells')}
+            </DropItem>
+            <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.splitCell())}>
+              {say('tableSplitCell')}
+            </DropItem>
+            <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.toggleHeaderRow())}>
+              {say('tableToggleHeader')}
+            </DropItem>
+            <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.deleteRow())}>
+              {say('tableRowDelete')}
+            </DropItem>
+            <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.deleteColumn())}>
+              {say('tableColumnDelete')}
+            </DropItem>
+            <DropItem className="page-actions-item" disabled={!inTable} onClick={run((c) => c.deleteTable())}>
+              {say('tableDelete')}
+            </DropItem>
+          </DropMenu>
+          {pictures && (
+            <>
+              <ToolButton
+                label={adding ? say('pictureAdding') : say('picture')}
+                disabled={disabled}
+                onClick={() => fileInput.current?.click()}
+              >
+                ▣
+              </ToolButton>
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(event) => {
+                  const files = [...(event.target.files ?? [])];
+                  event.target.value = '';
+                  addPictures(editor, files);
+                }}
+              />
+            </>
+          )}
+        </div>
+      )}
+      {canEdit && linking !== undefined && (
         <div className="rich-link-bar">
           <input
             data-slot="input"
@@ -855,7 +929,7 @@ export function RichTextEditor({
         className="rich-editor-body"
         onKeyDown={(event) => {
           /* Mod-K: the link line, as in every editor. */
-          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+          if (canEdit && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
             event.preventDefault();
             openLink();
           }
@@ -911,11 +985,15 @@ export function RichTextEditor({
           container={root.current?.closest<HTMLElement>('dialog, [role="dialog"]') ?? popupContainer() ?? null}
         />
       )}
-      {bubble && !disabled && !suggesting && !slashMenu && linking === undefined && (
+      {bubble && (canEdit || canSuggest) && !suggesting && !slashMenu && linking === undefined && (
         <SelectionBubbleToolbar
           editor={editor}
           bubble={bubble}
           container={root.current?.closest<HTMLElement>('dialog, [role="dialog"]') ?? popupContainer() ?? null}
+          canEdit={canEdit}
+          canSuggest={canSuggest}
+          suggestLabel={review?.suggestLabel}
+          onPropose={review?.onPropose}
           onLink={openLink}
           onAnchorComment={onAnchorComment}
         />
@@ -965,20 +1043,29 @@ function SelectionBubbleToolbar({
   editor,
   bubble,
   container,
+  canEdit,
+  canSuggest,
+  suggestLabel,
+  onPropose,
   onLink,
   onAnchorComment,
 }: {
   editor: Editor;
   bubble: SelectionBubble;
   container: HTMLElement | null;
+  canEdit: boolean;
+  canSuggest: boolean;
+  suggestLabel?: string;
+  onPropose?: (anchor: RichTextSelectionAnchor) => void;
   onLink: () => void;
   onAnchorComment?: (selection: { text: string; from: number; to: number }) => void;
 }) {
   const anchor = { getBoundingClientRect: () => bubble.rect };
+  const proposeText = suggestLabel ?? say('suggestChange');
   return (
     <Popover open modal={false} dismissible={false}>
       <PopoverContent
-        render={(part) => <div {...part} role="toolbar" aria-label={say('selectionFormatting')} />}
+        render={(part) => <div {...part} role="toolbar" aria-label={canEdit ? say('selectionFormatting') : say('reviewSelection')} />}
         className="rich-bubble"
         anchor={anchor}
         side="top"
@@ -989,22 +1076,39 @@ function SelectionBubbleToolbar({
         initialFocus="none"
         finalFocus="none"
       >
-        <ToolButton label={say('bold')} active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}>
-          <strong>{say('boldMark')}</strong>
-        </ToolButton>
-        <ToolButton label={say('italic')} active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}>
-          <em>{say('italicMark')}</em>
-        </ToolButton>
-        <ToolButton label={say('inlineCode')} active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}>
-          {'</>'}
-        </ToolButton>
-        <ToolButton label={say('link')} active={editor.isActive('link')} onClick={onLink}>
-          ↗
-        </ToolButton>
+        {canEdit && (
+          <>
+            <ToolButton label={say('bold')} active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}>
+              <strong>{say('boldMark')}</strong>
+            </ToolButton>
+            <ToolButton
+              label={say('italic')}
+              active={editor.isActive('italic')}
+              onClick={() => editor.chain().focus().toggleItalic().run()}
+            >
+              <em>{say('italicMark')}</em>
+            </ToolButton>
+            <ToolButton
+              label={say('inlineCode')}
+              active={editor.isActive('code')}
+              onClick={() => editor.chain().focus().toggleCode().run()}
+            >
+              {'</>'}
+            </ToolButton>
+            <ToolButton label={say('link')} active={editor.isActive('link')} onClick={onLink}>
+              ↗
+            </ToolButton>
+          </>
+        )}
+        {canSuggest && onPropose && (
+          <ToolButton label={proposeText} onClick={() => onPropose(bubble.anchor)}>
+            {proposeText}
+          </ToolButton>
+        )}
         {onAnchorComment && (
           <ToolButton
             label={say('commentOnSelection')}
-            onClick={() => onAnchorComment({ text: bubble.text, from: bubble.from, to: bubble.to })}
+            onClick={() => onAnchorComment({ text: bubble.anchor.quote, from: bubble.anchor.from, to: bubble.anchor.to })}
           >
             {say('comment')}
           </ToolButton>

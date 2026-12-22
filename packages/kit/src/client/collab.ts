@@ -3,6 +3,7 @@ import './components/RichTextEditor.css';
 import './components/CollaborativeRichText.css';
 
 export { CollaborativeRichText } from './components/CollaborativeRichText.js';
+export type { RichTextReviewAdapter, RichTextSelectionAnchor } from './components/RichTextEditor.js';
 export {
   openDraft,
   type CollaborativeRichTextProps,
