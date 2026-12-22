@@ -26,8 +26,9 @@ const refuse = (extra: Record<string, unknown>, pattern: RegExp) => assert.throw
 
 /* Workshop's menu grain is the one nav pattern a built-in wears (docs/design.md, Workshop's exceptions): the look is
    the field report's, and its ink menu reads as a printed sheet only with it; Signal's dot-matrix drafting field is the
-   one ground pattern; Workshop, Parlor, Signal, Porcelain and Graphite declare ground/nav.group parts; Ledger says its band. Nothing else reaches the parts or the surfaces. */
-test("the built-in looks say none of it: no icon weight, no band but Ledger's, no part but Workshop/Parlor/Signal/Porcelain/Graphite ground and nav.group, and no pattern but Workshop grain and Signal dots", () => {
+   one ground pattern; Workshop, Parlor, Signal, Porcelain and Graphite declare ground/nav.group parts; Gallery says which of its parts
+   are the white wall and which a linen mount; Ledger says its band. Nothing else reaches the parts or the surfaces. */
+test("the built-in looks say none of it: no icon weight, no band but Ledger's, no part but Workshop/Parlor/Signal/Porcelain/Graphite ground and nav.group and Gallery's mounts, and no pattern but Workshop grain and Signal dots", () => {
   for (const look of THEME_PRESETS) {
     const { attributes, sheets } = recipeAttributes(look);
     const grained = look.id === 'workshop';
@@ -46,13 +47,19 @@ test("the built-in looks say none of it: no icon weight, no band but Ledger's, n
             ? 'ground:ground'
             : porcelain
               ? 'ground:ground nav.group:ink nav.group:weight'
-              : undefined,
+              : look.id === 'gallery'
+                ? 'ground:ground bar:ground table.head:ground button.secondary:ground board.lane:ground board.lane:edge board.card:ground kicker:case'
+                : undefined,
       `${look.id} data-parts`,
     );
     assert.equal(attributes['data-icons'], undefined, `${look.id} data-icons`);
     assert.equal(attributes['data-surface-ground'], dotted ? 'dots 2' : undefined, `${look.id} data-surface-ground`);
     assert.equal(attributes['data-surface-nav'], grained ? 'grain 1' : undefined, `${look.id} data-surface-nav`);
-    assert.equal(sheets.includes('parts'), grained || parlor || dotted || porcelain || pane, `${look.id} parts sheet`);
+    assert.equal(
+      sheets.includes('parts'),
+      grained || parlor || dotted || porcelain || pane || look.id === 'gallery',
+      `${look.id} parts sheet`,
+    );
     assert.equal(sheets.includes('surfaces'), grained || dotted, `${look.id} surfaces sheet`);
     assert.equal(look.light.band !== undefined, banded, `${look.id} band`);
   }
@@ -237,13 +244,13 @@ test('a full-screen dialog has no edge for dialog:edge to draw: the structure la
 });
 
 test("the kicker over a form page's heading is a part: sentence case by default, a theme may set it", () => {
-  assert.equal(PART_SELECTORS.kicker, '.app-mode .form-page .eyebrow');
+  assert.equal(PART_SELECTORS.kicker, '.app-mode .form-page .eyebrow, .app-mode .nx-eyebrow');
   const kicker = theme({ parts: { kicker: { case: 'upper', face: 'data' } } });
   assert.equal(partAttribute(kicker.parts), 'kicker:face kicker:case');
   assert.equal(partTokens(kicker.parts)['--part-kicker-transform'], 'uppercase');
   assert.match(
     partsSheet(),
-    /data-parts~="kicker:case"\] \.app-mode \.form-page \.eyebrow \{\s*text-transform: var\(--part-kicker-transform\)/,
+    /data-parts~="kicker:case"\] \.app-mode \.form-page \.eyebrow,[^{]*\.nx-eyebrow \{\s*text-transform: var\(--part-kicker-transform\)/,
   );
   // The page's own rule is no capitals: the old tag look is what a theme's `case: 'upper'` brings back.
   const css = readFileSync('packages/mistri/src/client/components/FormSurface.css', 'utf8');

@@ -732,6 +732,21 @@ first series; by night the cover goes near-black green and the hue a mint that
 reads on it. A palette moves that hue and leaves the paper and the cover the
 book's own. Nothing here is open to another look or to an App's tokens.
 
+**Gallery's exceptions.** Gallery is a gallery wall, and everything in it is
+either a picture on the wall or a mount for words. The wall is white. A picture
+hangs on it with no box, no rule and no lift, its corner its own and its words
+under its left edge as a label stands under a print (`cards: 'open'`); the space
+between two pictures does the work a box did, so their gaps are a step wider
+than a boxed card's. What is written down (a section, a record's facts, a
+board's lane, the menu) is on warm linen with no edge (`shape.border.panel:
+'0px'`): the fill is the edge, and a line round it was the same thing said
+twice. A card on a linen lane is white, so the thing picked up is the lightest.
+Words are the book serif where they name something and the sans everywhere else,
+in sentence case throughout: there are no capitals, so a caption never competes
+with the picture over it. The accent is the one primary button's, a link's and
+the current tab's. Storefront is its opposite on purpose, a shop and not a wall:
+square boxes on a hairline, tracked capitals, a monochrome primary.
+
 **Atelier's, Graphite's and Bloom's exceptions.** Three looks that differ in
 what things are, not only in colour, each the menu's values and nothing else.
 Atelier is a printed page: warm paper (a ground the list refuses, as Sage's

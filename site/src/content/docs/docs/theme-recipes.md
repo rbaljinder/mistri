@@ -199,6 +199,17 @@ A status value.
 
 <!-- /recipe words -->
 
+## `cards`
+
+A card with a picture, in a list of cards and on a custom page (`MediaCard`): a box holding the picture and its words, or the picture alone with its words under it. A card with no picture keeps its box.
+
+<!-- recipe words: cards -->
+
+- `framed`: A card led by a picture is one box: the picture at its top, the words on the surface under it, a hairline round both.
+- `open`: A card led by a picture is the picture itself, its corners rounded, with the words under it on the page and no box round them; a card with no picture keeps its box.
+
+<!-- /recipe words -->
+
 ## `board`
 
 A board's cards.

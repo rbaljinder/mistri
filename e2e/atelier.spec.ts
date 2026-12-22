@@ -180,7 +180,10 @@ test.describe('Atelier back office', () => {
           await expect(figures.first()).toBeVisible();
           const tops = await figures.evaluateAll((fields) => fields.map((field) => Math.round(field.getBoundingClientRect().top)));
           expect(tops.length, look).toBeGreaterThanOrEqual(2);
-          expect(tops[1], `${look}: the second figure beside the first`).toBe(tops[0]);
+          /* Pairs, with an odd run's first figure taking the row as its lead (docs/design.md), so the last two always
+             share a line and no figure below the lead stands alone. */
+          expect(tops.at(-1), `${look}: the last two figures share a line`).toBe(tops.at(-2));
+          expect(new Set(tops).size, `${look}: two to a row`).toBe(Math.ceil(tops.length / 2));
         }
       }
     } finally {

@@ -344,7 +344,7 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
         expect(shape.boxedNeutral).toEqual([]);
         expect(shape.boxedTones).toEqual([]);
       } else if (id === 'gallery') {
-        /* Gallery's: open table on warm linen paper with a hairline head rule and meaningful tinted status pills. */
+        /* Gallery's: open table on the white page with a hairline head rule and meaningful tinted status pills. */
         expect(shape.box).toEqual({ border: '0px', shadow: 'none', fill: 'rgba(0, 0, 0, 0)' });
         expect(shape.rule).toBeGreaterThan(0.5);
         expect(shape.rule).toBeLessThan(1.5);

@@ -60,8 +60,9 @@ export const PART_SELECTORS: Record<ThemePart, string> = {
   menu: app('.tn-pop', '.th-menu', '.page-actions-menu'),
   dialog: app("[data-slot='dialog-content'][data-kind='modal']"),
   chart: app('.chart-host'),
-  // The small line over a form page's heading: the App's name, in sentence case unless a theme sets it otherwise.
-  kicker: app('.form-page .eyebrow'),
+  // The small line over a heading: a form page's, the App's name, in sentence case unless a theme sets it otherwise, and
+  // a custom page's `Eyebrow`, in capitals unless a theme does.
+  kicker: app('.form-page .eyebrow', '.nx-eyebrow'),
 };
 
 /** The selectors a part is drawn with. */

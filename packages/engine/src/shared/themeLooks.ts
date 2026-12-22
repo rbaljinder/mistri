@@ -757,28 +757,30 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     },
   },
   {
-    // A gallery: warm linen paper under crisp lifted white cards, editorial book serif for display titles, headings,
-    // and lead figures, clean sans for navigation and facts, generous soft corners, and the App's own brand accent
-    // filling primary calls to action. Made for public sites people browse and trust: marketplaces, storefronts,
-    // publications, real estate, hospitality, and curated directories.
+    // A gallery's wall: white, with the work hung on it. A picture stands with no box round it and its caption under it,
+    // as a label beside a print (`cards: 'open'`); what is said in words sits on a mount, a panel of warm linen with no
+    // edge and no shadow. Names, headings and figures are in the book serif in sentence case, with no small capitals;
+    // the rest is a clean sans. Round controls, and the App's own accent on the one thing to do next. Storefront is
+    // the shop beside it: boxed, square, in capitals. Made for what is chosen by eye: marketplaces, collections,
+    // property, hospitality, directories.
     id: 'gallery',
     label: 'Gallery',
     defaultPalette: 'safety',
     colors: {
       light: {
-        ground: '#faf8f5',
-        surface: '#ffffff',
+        ground: '#ffffff',
+        surface: '#f7f3ed',
         field: '#ffffff',
-        raised: '#f3efe8',
+        raised: '#efe9e0',
         ink: '#1c1917',
         inkMuted: '#5c554d',
-        inkSubtle: '#736a60',
-        line: '#e8e2d8',
+        inkSubtle: '#6b6258',
+        line: '#e6dfd4',
         lineStrong: '#b8afa2',
         lineControl: '#8c8377',
         status: { good: '#246642', warning: '#8a5800', critical: '#b82925', info: '#2b5ea8' },
-        nav: { ground: '#ffffff', ink: '#1c1917', muted: '#5c554d', line: '#e8e2d8', current: '#f3efe8', onCurrent: '#1c1917' },
-        rules: { section: '#e8e2d8', head: '#e8e2d8' },
+        nav: { ground: '#f7f3ed', ink: '#1c1917', muted: '#5c554d', line: '#e6dfd4', current: '#ebe3d7', onCurrent: '#1c1917' },
+        rules: { section: '#e6dfd4', head: '#e6dfd4' },
         chart: ['#a84423', '#2b5ea8', '#246642', '#9c6e18', '#7b4a8c', '#2a7f86', '#b85020', '#857d73'],
       },
       dark: {
@@ -798,28 +800,44 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         chart: ['#e08363', '#88b6f2', '#6ec493', '#ddb860', '#c79ad6', '#6fc7cf', '#db9558', '#90887e'],
       },
     },
-    shape: { radius: { control: 'round', field: '10px', pill: 'round', panel: '16px' }, elevation: 'soft', border: { rule: '1px' } },
+    shape: {
+      radius: { control: 'round', field: '10px', pill: 'round', panel: '16px' },
+      elevation: 'flat',
+      border: { rule: '1px', panel: '0px' },
+    },
     type: {
       font: { ui: SANS, data: SANS, heading: BOOK_SERIF },
       roles: {
         title: { face: 'heading', size: '34px', weight: 500, tracking: '-0.02em' },
         heading: { face: 'heading', size: '26px', weight: 500, tracking: '-0.015em' },
-        section: { face: 'ui', size: '12px', weight: 600, case: 'upper', tracking: '0.08em' },
+        section: { face: 'heading', size: '19px', weight: 500, tracking: '-0.01em' },
+        label: { face: 'ui', size: '13px', weight: 500, case: 'none', tracking: '0em' },
         figure: { face: 'heading', size: '34px', weight: 500, tracking: '-0.015em', features: ['lnum'] },
       },
     },
     density: 'compact',
     rhythm: 'airy',
+    parts: {
+      // The wall is the page's ground, a mount the surface: lanes are mounts, and a card on one is a white label.
+      ground: { ground: 'ground' },
+      bar: { ground: 'ground' },
+      'table.head': { ground: 'ground' },
+      'board.lane': { ground: 'surface', edge: 'surface' },
+      'board.card': { ground: 'ground' },
+      'button.secondary': { ground: 'ground' },
+      kicker: { case: 'none' },
+    },
     recipes: {
-      blocks: 'tile',
+      blocks: 'panel',
       stat: 'plain',
-      table: 'open',
+      table: 'hairline',
+      steps: 'strip',
+      cards: 'open',
       current: 'pill',
       nav: 'quiet',
       tabs: 'rule',
       status: 'pill',
       chart: 'line',
-      links: 'name',
       banner: 'plain',
       lanes: 'plain',
       rules: 'hairline',

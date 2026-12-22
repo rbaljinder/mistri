@@ -87,6 +87,8 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
     looks: {
       workshop: { light: { accent: '#c9530b', link: '#aa3600' }, dark: { accent: '#e8742c' } },
       lumen: { light: { link: '#aa3600' } },
+      // Gallery draws a chart on linen, where the hue's own lead was under 3:1.
+      gallery: { light: { chart: '#dd6119' } },
       parlor: { light: { link: '#aa3600' } },
     },
   },
@@ -106,6 +108,7 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
     looks: {
       workshop: { light: { link: '#825600' } },
       lumen: { light: { link: '#7e5300' } },
+      gallery: { light: { chart: '#cd6f05' } },
       parlor: { light: { link: '#7b5000' } },
     },
   },
@@ -124,6 +127,7 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
     },
     looks: {
       workshop: { light: { link: '#3f6a08' } },
+      gallery: { light: { chart: '#64951c' } },
       parlor: { light: { link: '#386006' } },
     },
   },

@@ -43,7 +43,7 @@
     width: 100%;
     min-width: 0;
     padding: var(--space-4h) var(--kit-card-pad);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg, var(--radius));
     background: var(--surface);
     color: var(--ink);
@@ -1186,6 +1186,10 @@
     text-transform: uppercase;
     color: var(--accent-ink);
   }
+  /* A theme that sets it in sentence case: ten pixels carry capitals, not words. */
+  [data-parts~='kicker:case'] .nx-eyebrow {
+    font-size: var(--text-sm);
+  }
 
   .nx-figure {
     display: flex;
@@ -1202,7 +1206,7 @@
 
   .nx-figure-value {
     font-family: var(--heading-font, var(--sans));
-    font-weight: 700;
+    font-weight: var(--type-figure-weight, 700);
     font-variant-numeric: tabular-nums;
     color: var(--ink);
     line-height: 1.1;
@@ -1345,6 +1349,10 @@
     margin-top: auto;
     padding-top: var(--space-3);
     border-top: 1px solid var(--line);
+  }
+  /* The rule stands off the name over it: 4px under the last line, it read as an underline. */
+  .nx-media-card-body > :nth-last-child(2):not(:first-child) {
+    margin-bottom: var(--space-2h);
   }
 
   .nx-media-card-values {

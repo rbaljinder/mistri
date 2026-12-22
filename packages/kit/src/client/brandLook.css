@@ -106,6 +106,49 @@
     border-radius: 0;
     box-shadow: inset 0 -3px 0 var(--nav-accent);
   }
+  /* Pictures with no box between them need the air a box had round it. */
+  :root[data-look-cards='open'] .cards-grid:has(.has-media) {
+    gap: var(--space-7) var(--space-6);
+    padding-top: var(--space-3);
+  }
+  /* Cards, open (`cards: 'open'`): the picture is the card, as a print is hung, and its words are the label under it, on
+     the page. The corners and the edge move from the box to the picture, the words stand under its own left edge, and
+     a card with no picture keeps its box: there is nothing else to hold it. */
+  :root[data-look-cards='open'] :is(.cards-card.has-media:not(.cards-profile), .nx-media-card) {
+    overflow: visible;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    & :is(.cards-media, .nx-media-card-frame) {
+      overflow: hidden;
+      border: 0;
+      border-radius: var(--radius-lg);
+    }
+    & :is(.cards-body, .nx-media-card-body) {
+      padding: var(--space-4) 0 0;
+    }
+    & :is(.cards-foot, .nx-media-card-foot) {
+      padding: var(--space-1) 0 0;
+      border-top: 0;
+    }
+    & .cards-title {
+      font-family: var(--heading-font, var(--sans));
+      font-weight: var(--heading-weight, 600);
+    }
+    & .cards-open::after {
+      border-radius: var(--radius-lg);
+    }
+    &.is-link:focus-visible {
+      border-radius: var(--radius-lg);
+      outline-offset: 6px;
+    }
+    @media (hover: hover) {
+      &:hover :is(.cards-open, .nx-media-card-title) {
+        text-decoration: underline 1px;
+        text-underline-offset: 4px;
+      }
+    }
+  }
   /* :nth-child(n) matches the specificity of the shared card border, so the rule lands on the first card too.
    One colour for every card: a colour per position said the second card was
    something the first was not (docs/design.md, the refusal list). */
@@ -150,6 +193,12 @@
     letter-spacing: var(--track-caps);
     text-transform: uppercase;
     color: var(--ink-muted);
+  }
+  /* A theme that says how a label is set, and not in capitals, is taken at its word. */
+  :root[data-look-stat='plain'][data-type-label~='size']:not([data-type-label~='upper']) .page-field-summary .page-field > dt {
+    font-size: var(--type-label-size);
+    letter-spacing: var(--type-label-tracking, 0em);
+    text-transform: none;
   }
   :root[data-look-stat='plain'] .page-field-summary .page-field:not(.page-field-prose) > dd {
     font-size: var(--type-figure-size, var(--text-xl));

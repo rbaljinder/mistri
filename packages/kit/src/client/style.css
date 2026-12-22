@@ -1976,7 +1976,7 @@ td.face-code, .face-code, .face-code .prose { font-family: var(--code); }
   .app-mode .applist-room .table-wrap th[aria-sort] .th-sort { color: var(--link); font-weight: 600; }
   @media (hover: hover) {
     .app-mode .applist-room .table-wrap tbody tr[data-row]:nth-child(even):not(:hover, :focus-within, :has(.row-select:checked), [style]) > td:not(.pinned, [style]) {
-      background-color: color-mix(in srgb, var(--raised) 38%, var(--surface));
+      background-color: color-mix(in srgb, var(--raised) 38%, transparent);
     }
   }
   .app-mode .table-wrap tr:has(.row-select:checked) > td { background-color: var(--accent-soft); }

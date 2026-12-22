@@ -40,6 +40,8 @@ export const RECIPE_MENU = {
   fields: { open: null, panel: 'sage', card: 'lumen', rail: 'lumen' },
   table: { open: null, tinted: 'brand', hairline: 'sage', card: 'lumen', quiet: 'lumen', banded: 'brand', rows: 'tiles' },
   status: { dot: null, pill: 'sage', 'pill-dot': 'lumen', quiet: 'lumen' },
+  /* A card led by a picture (CardsList, MediaCard): in its frame, or the picture alone with its caption under it. */
+  cards: { framed: null, open: 'brand' },
   board: { ruled: null, soft: 'sage', strip: 'lumen', plain: 'lumen' },
   chart: { plain: null, wash: 'sage', gradient: 'lumen', line: 'lumen' },
   buttons: { accent: null, raised: 'lumen', keyed: 'workshop' },

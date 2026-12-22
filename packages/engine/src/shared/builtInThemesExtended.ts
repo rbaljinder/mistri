@@ -7,7 +7,7 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
   {
     "id": "gallery",
     "label": "Gallery",
-    "light": p("#faf8f5 #ffffff #f3efe8 #e8e2d8 #b8afa2 #8c8377 #1c1917 #5c554d #736a60 #b33d0b #fdeee4 #b33d0b #d4612a 2 #246642 #8a5800 #b82925 #2b5ea8 #ffffff #1c1917 #5c554d #e8e2d8 #b33d0b #f3efe8 #1c1917 #e8691f #a84423 #2b5ea8 #246642 #2a7f86 #9c6e18 #7b4a8c #857d73 #e8e2d8 #e8e2d8 1px 1 #b33d0b 3 #ffffff"),
+    "light": p("#ffffff #f7f3ed #efe9e0 #e6dfd4 #b8afa2 #8c8377 #1c1917 #5c554d #6b6258 #b33d0b #fdeee4 #b33d0b #d4612a 2 #246642 #8a5800 #b82925 #2b5ea8 #f7f3ed #1c1917 #5c554d #e6dfd4 #b33d0b #ebe3d7 #1c1917 #dd6119 #a84423 #2b5ea8 #246642 #2a7f86 #9c6e18 #7b4a8c #857d73 #e6dfd4 #e6dfd4 1px 1 #b33d0b 3 #ffffff"),
     "dark": p("#13110f #1c1916 #26221e #302b25 #5b5349 #82786c #f3eee7 #b7aea2 #998f83 #ff9d66 #3b2112 #ffb88f #d8743a 2 #6ec493 #e5b558 #f28b82 #88b6f2 #1c1916 #f3eee7 #b7aea2 #302b25 #ffb88f #26221e #f3eee7 #f07a32 #88b6f2 #6ec493 #c79ad6 #ddb860 #6fc7cf #db9558 #90887e #302b25 #302b25 1px 1 #ff9d66 3 #1c1916"),
     "palettes": [
       {
@@ -25,13 +25,13 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
       {
         "id": "amber",
         "label": "Amber",
-        "light": p("9 #875a00 #fbf2dc #875a00 #b57a33 10 #875a00 2 #d97706 3 #7b4a8c #857d73 #b85020 #2a7f86 4 #875a00"),
+        "light": p("9 #875a00 #fbf2dc #875a00 #b57a33 10 #875a00 2 #cd6f05 11 #875a00"),
         "dark": p("9 #f4b24a #3a2a10 #fbcf86 #b07d2d 10 #fbcf86 2 #c88317 1 #e08363 #ddb860 #c79ad6 #6ec493 #90887e #6fc7cf 4 #f4b24a")
       },
       {
         "id": "moss",
         "label": "Moss",
-        "light": p("9 #436e10 #eef4e2 #436e10 #638f2a 10 #436e10 2 #6b9e1f 3 #7b4a8c #857d73 #b85020 #2a7f86 4 #436e10"),
+        "light": p("9 #436e10 #eef4e2 #436e10 #638f2a 10 #436e10 2 #64951c 3 #7b4a8c #857d73 #b85020 #2a7f86 4 #436e10"),
         "dark": p("9 #a6d468 #232f15 #bfe28f #7aa743 10 #bfe28f 2 #8cbf45 1 #e08363 #ddb860 #c79ad6 #db9558 #6fc7cf 5 #a6d468")
       },
       {
@@ -67,7 +67,7 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
       {
         "id": "violet",
         "label": "Violet",
-        "light": p("9 #6534d8 #f1ecff #6534d8 #8a6ee6 5 #00708d 4 #6534d8 2 #9a6cf7 3 #9c6e18 #2a7f86 #b85020 5 #6534d8"),
+        "light": p("9 #6534d8 #f1ecff #6534d8 #8a6ee6 5 #006d8a 4 #6534d8 2 #9a6cf7 3 #9c6e18 #2a7f86 #b85020 5 #6534d8"),
         "dark": p("9 #ad91ff #2a2154 #bea8ff #7c63cf 5 #5ec3db 4 #bea8ff 2 #9a78ec #e08363 #88b6f2 #6ec493 #90887e #ddb860 #6fc7cf #db9558 4 #ad91ff")
       },
       {
@@ -85,7 +85,7 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
       {
         "id": "slate",
         "label": "Slate",
-        "light": p("9 #3f5670 #ebeff4 #3f5670 #6e8399 5 #007569 4 #3f5670 2 #5f7690 3 #9c6e18 #7b4a8c #b85020 5 #3f5670"),
+        "light": p("9 #3f5670 #ebeff4 #3f5670 #6e8399 5 #006f63 4 #3f5670 2 #5f7690 3 #9c6e18 #7b4a8c #b85020 5 #3f5670"),
         "dark": p("9 #a8bbd2 #1f2733 #c2d0e1 #6f86a3 5 #5ec8bb 4 #c2d0e1 2 #8a9fba #e08363 #ddb860 1 #6ec493 #90887e #6fc7cf #db9558 4 #a8bbd2")
       },
       {
@@ -108,6 +108,9 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
       "pill": "999px",
       "panel": "16px"
     },
+    "border": {
+      "panel": "0px"
+    },
     "recipes": {
       "nav": "quiet",
       "bar": "plain",
@@ -116,17 +119,18 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
       "stat": "plain",
       "section": "panel",
       "fields": "panel",
-      "table": "open",
+      "table": "hairline",
       "status": "pill",
+      "cards": "open",
       "board": "ruled",
       "chart": "line",
       "buttons": "accent",
-      "links": "name",
+      "links": "plain",
       "rules": "hairline",
       "avatar": "plain",
       "workflow": "markers",
       "banner": "plain",
-      "steps": "tinted",
+      "steps": "strip",
       "lanes": "plain",
       "header": "plain",
       "pane": "inset",
@@ -136,7 +140,7 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
       "actionBar": "plain",
       "choice": "tint"
     },
-    "elevation": "soft",
+    "elevation": "flat",
     "type": {
       "roles": {
         "title": {
@@ -152,11 +156,17 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
           "tracking": "-0.015em"
         },
         "section": {
+          "face": "heading",
+          "size": "19px",
+          "weight": 500,
+          "tracking": "-0.01em"
+        },
+        "label": {
           "face": "ui",
-          "size": "12px",
-          "weight": 600,
-          "case": "upper",
-          "tracking": "0.08em"
+          "size": "13px",
+          "weight": 500,
+          "case": "none",
+          "tracking": "0em"
         },
         "figure": {
           "face": "heading",
@@ -171,6 +181,30 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
     },
     "density": "compact",
     "rhythm": "airy",
+    "parts": {
+      "ground": {
+        "ground": "ground"
+      },
+      "bar": {
+        "ground": "ground"
+      },
+      "table.head": {
+        "ground": "ground"
+      },
+      "board.lane": {
+        "ground": "surface",
+        "edge": "surface"
+      },
+      "board.card": {
+        "ground": "ground"
+      },
+      "button.secondary": {
+        "ground": "ground"
+      },
+      "kicker": {
+        "case": "none"
+      }
+    },
     "base": "gallery"
   },
   {
@@ -288,6 +322,7 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
       "fields": "card",
       "table": "card",
       "status": "pill",
+      "cards": "framed",
       "board": "soft",
       "chart": "wash",
       "buttons": "accent",
@@ -486,6 +521,7 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
       "fields": "card",
       "table": "card",
       "status": "dot",
+      "cards": "framed",
       "board": "ruled",
       "chart": "line",
       "buttons": "accent",
@@ -689,6 +725,7 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
       "fields": "card",
       "table": "hairline",
       "status": "quiet",
+      "cards": "framed",
       "board": "strip",
       "chart": "line",
       "buttons": "accent",
@@ -883,6 +920,7 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
       "fields": "card",
       "table": "hairline",
       "status": "pill",
+      "cards": "framed",
       "board": "strip",
       "chart": "line",
       "buttons": "raised",

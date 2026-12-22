@@ -1117,14 +1117,11 @@
     box-sizing: border-box;
     height: var(--control-h-sm);
     min-height: var(--control-h-sm);
-    /* A control's edge, as the list's search box keeps (WCAG 1.4.11): the hairline on the raised fill read 1.11:1,
+    /* A control's edge, as the list's search box keeps (WCAG 1.4.11): the hairline on a raised fill read 1.11:1,
        a grey patch with no edge. */
     border: 1px solid var(--line-control);
     border-radius: var(--control-radius, var(--radius));
-    background: var(--raised);
-  }
-  :root[data-look-buttons='raised'] .facet :is(input[type='text'], input[type='search'], input[type='number'], input:not([type])):focus {
-    background: var(--surface);
+    background: var(--field-fill, var(--surface));
   }
 
   /* ---------- Boards ---------- */

@@ -171,7 +171,14 @@
      while keeping the bar's background and hairline full-bleed, and collapse to a two-row phone
      layout: brand and actions on row 1, full-width left-aligned scrollable nav rail on row 2. */
   body.app-site .topbar:not([data-header-width='full'], [data-width]) {
-    padding-inline: max(var(--space-5), calc((100% - var(--site-max-width, 1220px)) / 2));
+    padding-inline: max(var(--space-5), calc((100% - var(--site-max-width, 1220px)) / 2 + var(--space-4h)));
+  }
+  /* The footer and the App's own rooms on that column too: they ran the window's width under a page 1220px wide. */
+  body.app-site:not(:has(.front)) .app-footer {
+    padding-inline: max(var(--space-4h), calc((100% - var(--site-max-width, 1220px)) / 2 + var(--space-4h)));
+  }
+  body.app-site .content:has(> :is(.applist-host, .panel-pad)) {
+    padding-inline: max(var(--space-2), calc((100% - var(--site-max-width, 1220px)) / 2));
   }
   /* Public landing pages (`.front`) align the topbar's brand and actions with the hero/content
      column edges while keeping the bar's background and hairline full-bleed. */
@@ -184,6 +191,40 @@
   @media (max-width: 600px) {
     body.app-mode:has(.front) .topbar:not([data-header-width='full'], [data-width]) {
       padding-inline: var(--space-5);
+    }
+  }
+  /* The storefront shell: one left edge and one right, the bar's, the room's and the footer's. Its rooms bring no inset
+     of their own, and here, since every look's sheet writes a gutter over the shell's. A picture, and a run of cards,
+     stand on the page: each is a box already. */
+  [data-shell-layout='storefront'] {
+    --room-inset: 0px;
+    --storefront-edge: var(--space-6);
+    &.app-mode.app-mode .topbar:not([data-header-width='full'], [data-width]) {
+      padding-inline: max(var(--storefront-edge), calc((100% - 1320px) / 2));
+    }
+    & #content {
+      padding-inline: var(--storefront-edge);
+    }
+    & :is(.panel-pad, .applist-controls, .app-footer) {
+      padding-inline: 0;
+    }
+    /* The trail's words on that edge; the target round them hangs outside it. */
+    & .crumbs {
+      margin-inline-start: calc(-1 * var(--space-2h));
+    }
+    & .page-section:is(.page-gallery, :has(> .gallery, .cards-grid)) {
+      padding: 0;
+      border: 0;
+      background: none;
+      box-shadow: none;
+    }
+    & .applist-count {
+      padding: 0;
+      background: none;
+      color: var(--ink-subtle);
+    }
+    @media (max-width: 600px) {
+      --storefront-edge: var(--space-5);
     }
   }
   @media (max-width: 720px) {

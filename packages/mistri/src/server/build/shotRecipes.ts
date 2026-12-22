@@ -67,6 +67,7 @@ export const RECIPE_REGIONS: Readonly<Record<RecipePart, readonly string[]>> = {
   ],
   table: ['.table-wrap'],
   status: ['.table-wrap:has(.tone)', '.page-head:has(.tone)'],
+  cards: ['.cards-grid', ':has(> .nx-media-card)'],
   board: ['.board-list'],
   chart: ['.page-section:has(.chart-area)', '.page-section:has(.chart-grid)'],
   buttons: ['.page-head', '.applist-head'],
