@@ -27,7 +27,7 @@
  */
 import type { Condition, Filter, Op } from './filter.js';
 import { MAX_LIMIT } from './reads.js';
-import { LIKE_ESCAPE, likePattern } from './like.js';
+import { LIKE_ESCAPE, likePattern, wholeLikePattern } from './like.js';
 import { distance, nearest } from './suggest.js';
 import { columnKind, findTable, type ColumnMeta, type DatabaseSchema, type MachineStates, type TableMeta } from './schema.js';
 import { bindDate, dateWindow } from './queryDates.js';
@@ -1370,7 +1370,7 @@ export function explain(query: ParsedQuery): string {
                There the clause is plumbing behind a plain search; here the
                escape character is part of the operator someone chose to write
                by hand, and the preview is where they find out it exists. */
-            return `${c.column} LIKE ${literal(String(c.value ?? ''))} ESCAPE '${LIKE_ESCAPE}'`;
+            return `${c.column} LIKE ${literal(wholeLikePattern(c.value))} ESCAPE '${LIKE_ESCAPE}'`;
           }
           if (c.op === 'contains' || c.op === 'startsWith' || c.op === 'endsWith') {
             const pattern = likePattern(c.value, c.op);
