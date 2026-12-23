@@ -778,6 +778,15 @@ describe('first-class host UI deduplication across custom pages', () => {
     assert.doesNotMatch(js, /from\s+["']@mistriwork\/ui(?:\/[^"']*)?["']/);
     assert.match(js, /function useShown\(/);
     assert.doesNotMatch(js, /useShown[^}]*}\s*from\s*["']@mistriwork\/mistri\/ui["']/);
+
+    // Also verify workspace-symlinked @mistriwork/ui (npm/pnpm monorepos and local workspace fixtures).
+    rmSync(uiDir, { recursive: true, force: true });
+    symlinkSync(join(ROOT, 'packages', 'ui'), uiDir, 'dir');
+    const symlinkCompiled = (await compileComponents(
+      at,
+      new Map([['workbench-symlink', { id: 'workbench-symlink', module: './pages/workbench.page.tsx', kind: 'page' }]]),
+    ))!;
+    assert.match(symlinkCompiled.files[symlinkCompiled.entries['workbench-symlink'].js], /function useShown\(/);
   });
 
   test('custom pages share host UI views/charts/primitives with zero per-page CSS duplication and resolve quoted, url(), layer, and media CSS @imports', async () => {

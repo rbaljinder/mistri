@@ -64,6 +64,7 @@ const APP_DSL = fileURLToPath(new URL('../../../schema/app.mjs', import.meta.url
 /* This runtime's own server code, wherever it runs from: src/ under tsx, dist/ once built — this package's, and the
    engine's beneath it. */
 const ENGINE = dirname(createRequire(import.meta.url).resolve('@mistriwork/engine/package.json'));
+const MISTRI_UI = real(dirname(createRequire(import.meta.url).resolve('@mistriwork/ui/package.json')));
 const SERVER_CODE = [fileURLToPath(new URL('../', import.meta.url)), join(ENGINE, 'src', 'server'), join(ENGINE, 'dist', 'server')].map(
   real,
 );
@@ -468,7 +469,13 @@ async function compileOne(
       const target = real(found.id);
       if (SERVER_CODE.some((dir) => inside(target, dir)))
         this.error(`${shown(importer)}: "${source}" is mistri's own server code, which a component never imports.`);
-      if (!inside(target, root) && !installed(target) && !shared.some((dir) => inside(target, real(dir)))) {
+      const isBarePackage = !source.startsWith('.') && !isAbsolute(source);
+      if (
+        !inside(target, root) &&
+        !installed(target) &&
+        !(isBarePackage && inside(target, MISTRI_UI)) &&
+        !shared.some((dir) => inside(target, real(dir)))
+      ) {
         this.error(
           `${shown(importer)}: "${source}" is outside the App directory. A component's modules live in it, or are installed packages.`,
         );
