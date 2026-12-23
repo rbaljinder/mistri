@@ -162,11 +162,12 @@ function renderMarkdownBlocks(content: string) {
 
 export function ArtifactViewer({ artifact, activeVersionId, onVersionChange, onClose, className }: ArtifactViewerProps) {
   const versions = artifact.versions ?? [];
-  const [internalVersionId, setInternalVersionId] = useState<string | undefined>(versions[versions.length - 1]?.id);
+  /* The version picked, and of which artifact: until one is, the newest is shown, as it arrives. */
+  const [picked, setPicked] = useState<{ artifact: string; version: string }>();
   const [mode, setMode] = useState<'preview' | 'source'>('preview');
   const [copied, setCopied] = useState(false);
 
-  const selectedVersionId = activeVersionId ?? internalVersionId;
+  const selectedVersionId = activeVersionId ?? (picked?.artifact === artifact.id ? picked.version : undefined);
   const activeVersion = versions.find((v) => v.id === selectedVersionId) ?? versions[versions.length - 1];
   const content = activeVersion?.content ?? artifact.content;
   const tableData = useMemo(
@@ -216,7 +217,8 @@ export function ArtifactViewer({ artifact, activeVersionId, onVersionChange, onC
   };
 
   const selectVersion = (id: string) => {
-    setInternalVersionId(id);
+    // The newest is no pick: the one that follows it is shown in its turn.
+    setPicked(id === versions[versions.length - 1]?.id ? undefined : { artifact: artifact.id, version: id });
     onVersionChange?.(id);
   };
 

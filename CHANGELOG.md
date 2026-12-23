@@ -26,6 +26,15 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 - **A JSON box is judged by the text on show.** After a reset it kept the last text's problem, or offered Format on text that does not parse.
 - **A bulk redrive in the Console keeps picked what it refused**, and what was picked while it ran. The file tree in `@mistriwork/agent-ui` tells its host once that a directory was opened.
 - **Copy in Settings, for single sign-on and the tenant export, says when the browser refuses it.** The name of who changed a record is asked again after a read of its history was lost on the way.
+- **What an agent writes stays in view as it arrives.** `TerminalOutput`, `AgentThread`, the assistant's panel and a conversation timeline stopped following by themselves when lines came faster than the browser told of their own scroll. Now only a reader who scrolls up is let go. The rule is `@mistriwork/ui/foot.js`.
+- **`ArtifactViewer` shows the newest version until another is picked**, where it stayed on the version it opened with, and kept one artifact's pick for the next.
+- **`useAgentDagStream` reads a frame cut between `\r` and `\n`**, and a new `url` starts afresh, where the last run's nodes and its "completed" carried over.
+- **A part that loads just after its first draw is drawn.** A chunk arriving between the draw and its effect left the wait on screen for good. One that failed to load is asked for again at the next use, and an intake form whose style did not come is drawn without it, where it stayed blank.
+- **An event moved twice on `ResourceScheduleBoard` stays where the second move put it** while the first is answered.
+- **Pinning in a compare view adds to the records shown.** After a filter had taken the pinned ones away, Pin replaced those on screen, and the ones shown in their place could not be taken out.
+- **Team settings act on the newest versions read.** An older read that finished last had the next action refused as out of date.
+- **A `Search` box does not undo Back.** Words still waiting to be sent were written over an address that had moved meanwhile.
+- **A pane or column let go when the browser takes over the touch stays put**, where it went on following the pointer.
 
 ## 1.27.1 — 2026-12-23
 

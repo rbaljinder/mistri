@@ -278,10 +278,12 @@ export function WorkbenchLayout({
       const onUp = () => {
         globalThis.removeEventListener('pointermove', onMove);
         globalThis.removeEventListener('pointerup', onUp);
+        globalThis.removeEventListener('pointercancel', onUp);
       };
 
       globalThis.addEventListener('pointermove', onMove);
       globalThis.addEventListener('pointerup', onUp);
+      globalThis.addEventListener('pointercancel', onUp);
     },
     [
       emitSizes,

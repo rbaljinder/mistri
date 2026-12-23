@@ -1,7 +1,7 @@
 /** Multi-column resource time-grid schedule board with live now-line, open-gap slots, optimistic moves, and buffered date navigation. */
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { Icon } from '../Icon.js';
 import { cx, toDataTone, type Tone } from '../internal/cx.js';
 import { Button } from '../primitives/actions.js';
@@ -209,6 +209,8 @@ export function ResourceScheduleBoard<T = unknown>({
   const [optimisticMoves, setOptimisticMoves] = useState<Record<string, { resourceId: string; startMinute: number; endMinute: number }>>(
     {},
   );
+  /* Each event's newest move: one answered late does not take down the placement of the one made after it. */
+  const newestMove = useRef(new Map<string, symbol>());
   const [draggingId, setDraggingId] = useState<string | null>(null);
 
   const displayedEvents = useMemo(
@@ -230,6 +232,8 @@ export function ResourceScheduleBoard<T = unknown>({
         return;
       }
 
+      const mine = Symbol();
+      newestMove.current.set(event.id, mine);
       setOptimisticMoves((prev) => ({
         ...prev,
         [event.id]: { resourceId: toResourceId, startMinute: clampedStart, endMinute: clampedEnd },
@@ -243,14 +247,10 @@ export function ResourceScheduleBoard<T = unknown>({
           toEndMinute: clampedEnd,
         });
       } catch {
-        /* Roll back optimistic placement on rejection. */
-        setOptimisticMoves((prev) => {
-          const next = { ...prev };
-          delete next[event.id];
-          return next;
-        });
-        return;
+        /* Refused: the placement comes down as it does for one taken, and the event stands where the host has it. */
       }
+      if (newestMove.current.get(event.id) !== mine) return;
+      newestMove.current.delete(event.id);
       setOptimisticMoves((prev) => {
         const next = { ...prev };
         delete next[event.id];

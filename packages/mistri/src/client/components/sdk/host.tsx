@@ -92,9 +92,18 @@ import { pageAnalyticsBeacon } from '../../analyticsBeacon.js';
 import { addHostListener, navFollow, removeHostListener, shellRoot } from '@mistriwork/kit/client/shellHost.js';
 import { tenantQualified } from '../../tenantAddress.js';
 
+/** Loaded once, on its first use. One that failed (the network dropped) is forgotten, so the next use asks again. */
+function once<T>(load: () => Promise<T>): () => Promise<T> {
+  let loaded: Promise<T> | undefined;
+  return () =>
+    (loaded ??= load().catch((error: unknown) => {
+      loaded = undefined;
+      throw error;
+    }));
+}
+
 function lazyTeamAccess(): TeamAccess {
-  let loaded: Promise<TeamAccess> | undefined;
-  const load = () => (loaded ??= import('../../teamAccess.js').then((m) => m.createTeamAccess()));
+  const load = once(() => import('../../teamAccess.js').then((m) => m.createTeamAccess()));
   return {
     read: () => load().then((t) => t.read()),
     invite: (email, role) => load().then((t) => t.invite(email, role)),
@@ -107,8 +116,7 @@ function lazyTeamAccess(): TeamAccess {
 }
 
 function lazyReadAuditAccess(): ReadAuditAccess {
-  let loaded: Promise<ReadAuditAccess> | undefined;
-  const load = () => (loaded ??= import('../../readAuditAccess.js').then((m) => m.createReadAuditAccess()));
+  const load = once(() => import('../../readAuditAccess.js').then((m) => m.createReadAuditAccess()));
   return {
     read: (filters) => load().then((r) => r.read(filters)),
   };

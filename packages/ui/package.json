@@ -84,6 +84,10 @@
       "mistri-built": "./dist/Field.js",
       "default": "./src/Field.tsx"
     },
+    "./foot.js": {
+      "mistri-built": "./dist/foot.js",
+      "default": "./src/foot.ts"
+    },
     "./FormParts.js": {
       "mistri-built": "./dist/FormParts.js",
       "default": "./src/FormParts.tsx"

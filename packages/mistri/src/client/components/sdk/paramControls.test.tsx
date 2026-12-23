@@ -292,7 +292,11 @@ describe('Search', () => {
     try {
       const Moves = () => {
         const [, set] = useAddressState('q');
-        return <button onClick={() => set('from Back')}>Back</button>;
+        return ['Back', 'Forward'].map((way) => (
+          <button key={way} onClick={() => set(`from ${way}`)}>
+            {way}
+          </button>
+        ));
       };
       const page = pageWith({ q: 'text' }, () => (
         <>
@@ -314,6 +318,12 @@ describe('Search', () => {
       // The address moved by itself (Back, a link): the box says what it now says.
       fireEvent.click(screen.getByRole('button', { name: 'Back' }));
       await waitFor(() => expect(screen.getByRole('textbox', { name: 'Q' })).toHaveValue('from Back'));
+      // Words still waiting out their pause are of the address before: they do not undo the move.
+      fireEvent.change(box, { target: { value: 'marble' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Forward' }));
+      await act(() => vi.advanceTimersByTimeAsync(350));
+      expect(screen.getByRole('textbox', { name: 'Q' })).toHaveValue('from Forward');
+      expect(screen.getByLabelText('address')).toHaveTextContent('{"q":"from Forward"}');
     } finally {
       vi.useRealTimers();
     }

@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { bridgeShell } from '../../../../../test/shellBridge.js';
+import { scroller } from '../../../../../test/scroller.js';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -218,6 +219,44 @@ describe('a conversation timeline', () => {
     // An internal note is a card in its column, not a band.
     expect(rows[0].classList.contains('is-tinted')).toBe(true);
     expect(rows[2].classList.contains('is-tinted')).toBe(false);
+  });
+
+  test('rows that go on growing under its own scroll leave the box at its foot, and a reader who scrolls up is left there', async () => {
+    const settled: Array<() => void> = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(told: () => void) {
+          settled.push(told);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    try {
+      draw();
+      await screen.findByText('Oldest');
+      const box = document.querySelector('.timeline-scroll')!;
+      const inside = scroller(box, 200, 1000);
+      const grown = (to: number) => {
+        inside.grow(to);
+        for (const told of settled) told();
+      };
+      grown(1000);
+      expect(box.scrollTop).toBe(800);
+      // A picture lands before the browser tells of that scroll.
+      inside.grow(1300);
+      fireEvent.scroll(box);
+      grown(1300);
+      expect(box.scrollTop).toBe(1100);
+      box.scrollTop = 300;
+      fireEvent.scroll(box);
+      grown(1500);
+      expect(box.scrollTop).toBe(300);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test('a row nobody wrote leads with its main value, and the detail follows it', async () => {

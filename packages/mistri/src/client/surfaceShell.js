@@ -20,7 +20,13 @@ const TENANT_MUTATION_PATHS = new Set(/** @type {readonly string[]} */ (MUTATION
 
 /** @type {Promise<typeof import('./tenantTransport.js')> | undefined} */
 let tenantTransportPromise;
-const loadTenantTransport = () => (tenantTransportPromise ??= import('./tenantTransport.js'));
+/* Every read of a tenant's App goes through it. A load that failed (the network dropped) is forgotten: kept, it would
+   answer every later read, and nothing but a reload would bring the App back. */
+const loadTenantTransport = () =>
+  (tenantTransportPromise ??= import('./tenantTransport.js').catch((error) => {
+    tenantTransportPromise = undefined;
+    throw error;
+  }));
 
 /** @satisfies {Partial<import('@mistriwork/kit/client/shellMode.js').ShellMode>} */
 export const surfaceShell = {

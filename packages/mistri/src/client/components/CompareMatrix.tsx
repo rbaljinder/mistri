@@ -96,6 +96,10 @@ export function CompareMatrix({ table, rows, spec, referenceLabels, label, list 
     return rows.slice(0, maxPinned);
   }, [rows, pinnedIds, maxPinned]);
 
+  /* What stands beside each other now: a pin whose record a filter or a reload took away holds no place, and with none
+     of them left the first records stand in. */
+  const shownIds = pinnedRows.map((row) => rowId(row, rows.indexOf(row)));
+
   const unpinnedRows = useMemo(() => {
     const activeSet = new Set(pinnedRows.map((row, idx) => rowId(row, idx)));
     return rows.filter((row, idx) => !activeSet.has(rowId(row, idx)));
@@ -155,7 +159,7 @@ export function CompareMatrix({ table, rows, spec, referenceLabels, label, list 
               onClick={() => {
                 const next = unpinnedRows[0]!;
                 const nextId = rowId(next, rows.indexOf(next));
-                setPinnedIds((prev) => [...prev.slice(0, maxPinned - 1), nextId]);
+                setPinnedIds([...shownIds.slice(0, maxPinned - 1), nextId]);
               }}
             >
               <Icon name="plus" size={13} />
@@ -235,7 +239,7 @@ export function CompareMatrix({ table, rows, spec, referenceLabels, label, list 
                           size="sm"
                           variant="ghost"
                           ariaLabel={say('removeColumn', { label: title })}
-                          onClick={() => setPinnedIds((prev) => prev.filter((item) => item !== id))}
+                          onClick={() => setPinnedIds(shownIds.filter((_, at) => at !== idx))}
                         >
                           <Icon name="x" size={13} />
                         </Button>

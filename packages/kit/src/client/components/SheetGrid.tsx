@@ -721,9 +721,11 @@ export function SheetGrid({
     const onUp = () => {
       removeHostListener(window, 'pointermove', onMove);
       removeHostListener(window, 'pointerup', onUp);
+      removeHostListener(window, 'pointercancel', onUp);
     };
     addHostListener(window, 'pointermove', onMove);
     addHostListener(window, 'pointerup', onUp);
+    addHostListener(window, 'pointercancel', onUp);
   }, []);
 
   const onCellPointerDown = useCallback((row: number, col: number, shift: boolean) => {
