@@ -7,7 +7,11 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
-## Unreleased
+## 1.28.0 — 2026-12-23
+
+Ships security fixes for PostgreSQL `like` row-policy probing and password sign-up email confirmation; per-tenant database storage for saved views (`saved-views` store, `savedViews: false`, mode 600 config files); whole-answer in-memory read reuse for ordinary and tenant Apps (lists, counts, dashboards, breakdowns, and record pages) plus cached PostgreSQL catalog digest plans and `schema-epoch-missing` diagnostics; workspace layout truth across Workstation, Docs, Inbox, Compare, Deck, and phone screens (`LineChart` `valueAxis="fit"`, real column labels and display formatting, persisted Docs comments, and single-brand theme contrast); and comprehensive client reliability fixes across streams, clipboard/cut actions, stale responses, session renewal, and auto-follow scrolling (`@mistriwork/ui/foot.js`).
+
+**Two things to do on upgrade:** tenant Apps keep members' saved views in the `saved-views` store (`mistri migrate stores up --app <dir> --policy <file>`), and Apps whose Docs view lists `'comments'` in its `drawer` need the `record-comments` store (`mistri migrate stores up --app <dir>`).
 
 - **A cut in the sheet never loses a value.** Ctrl+X cleared the cells even when the browser refused the clipboard. They are cleared once the clipboard has them, and only of the records that were cut; a refusal says so.
 - **"Copied" is said only when it was.** Every copy button in `@mistriwork/ui` (`CopyField`, `CopyIconButton`, the code editor, the assistant's reply, the file preview) and the kit's file preview and rich-text editor said it whether or not the browser allowed it, one-time secrets included. `CopyField`'s `onCopy` is still called on the press.
