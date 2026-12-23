@@ -31,7 +31,7 @@ import { createRequire, isBuiltin } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ComponentDecl, ComponentKind } from '@mistriwork/engine/shared/appComponents.js';
-import { COMPONENTS_SEGMENT, HOST_MODULES } from '../../shared/uiSdk.js';
+import { COMPONENTS_SEGMENT, HOST_MODULES, type HostModule } from '../../shared/uiSdk.js';
 import { loadRolldown, rolldownErrors, type Bundler } from '../build/bundle.js';
 import { hostVersion } from './componentSdk.js';
 
@@ -119,6 +119,59 @@ const HOST_UI_CSS = new Set([
   '@mistriwork/ui/preferences.css',
 ]);
 const VIRTUAL_HOST_CSS = '\0mistri:host-ui-css';
+
+/* Standalone `@mistriwork/agent-ui` imports `@mistriwork/ui` subpaths directly so non-Mistri hosts can tree-shake them.
+   Inside a Mistri App, controls and surfaces must resolve to the host's matching `@mistriwork/mistri/*` entry so they
+   share `UiKit` context and host stylesheets without duplicating bundles. Non-host utilities (such as
+   `@mistriwork/ui/shown.js` and `@mistriwork/ui/charts/core.js`) are intentionally omitted here so Rolldown bundles
+   them normally against the host's external `react` instead of rewriting them to a host entry that does not export them. */
+const AGENT_UI_HOST_MODULES = new Map<string, HostModule>([
+  ['@mistriwork/ui', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/AiBadge.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/Button.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/Choices.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/DateField.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/Dropdown.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/FileField.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/HeroBlocks.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/Select.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/Slider.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/Switch.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/TextArea.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/TextField.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/primitives/actions.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/primitives/display.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/primitives/feedbackStatic.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/primitives/meter.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/primitives/segmentedControl.js', '@mistriwork/mistri/ui'],
+  ['@mistriwork/ui/charts.js', '@mistriwork/mistri/charts'],
+  ['@mistriwork/ui/charts', '@mistriwork/mistri/charts'],
+  ['@mistriwork/ui/primitives.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/primitives', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/Avatar.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/Carousel.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/CommandPalette.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/Drawer.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/DropMenu.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/Field.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/Modal.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/Pagination.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/Popover.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/Resizable.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/ScrollArea.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/SensitiveField.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/Tabs.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/Tooltip.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/Typeahead.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/primitives/feedback.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/primitives/menus.js', '@mistriwork/mistri/primitives'],
+  ['@mistriwork/ui/views.js', '@mistriwork/mistri/views'],
+  ['@mistriwork/ui/views', '@mistriwork/mistri/views'],
+  ['@mistriwork/ui/views/AiAssistantSurface.js', '@mistriwork/mistri/views'],
+  ['@mistriwork/ui/views/AiReasoning.js', '@mistriwork/mistri/views'],
+  ['@mistriwork/ui/behaviors/index.js', '@mistriwork/mistri/behaviors'],
+  ['@mistriwork/ui/behaviors', '@mistriwork/mistri/behaviors'],
+]);
 
 const inside = (file: string, dir: string) => file === dir || file.startsWith(dir.endsWith(sep) ? dir : dir + sep);
 const installed = (file: string) => file.split(sep).includes('node_modules');
@@ -393,14 +446,13 @@ async function compileOne(
     name: 'mistri:component-boundary',
     async resolveId(source, importer, options) {
       // Standalone agent workspaces depend on the small UI package. Inside
-      // an App they must share the host's controls and UiKit context. Only
-      // redirect the package's public import, never its files or other Apps' imports.
-      if (
-        (source === '@mistriwork/ui' || (source.startsWith('@mistriwork/ui/') && !source.endsWith('.css'))) &&
-        importer &&
-        /\/node_modules\/@mistriwork\/agent-ui\/(?:src|dist)\/[^/]+$/.test(importer.replaceAll('\\', '/'))
-      ) {
-        return { id: '@mistriwork/mistri/ui', external: true };
+      // an App they must share the host's controls, charts and UiKit context.
+      // Only redirect `@mistriwork/ui` entries that map to a host SDK module;
+      // pure utilities like `@mistriwork/ui/shown.js` stay bundled against the
+      // host's external `react`.
+      const agentUiHost = AGENT_UI_HOST_MODULES.get(source);
+      if (agentUiHost && importer && /\/node_modules\/@mistriwork\/agent-ui\/(?:src|dist)\//.test(importer.replaceAll('\\', '/'))) {
+        return { id: agentUiHost, external: true };
       }
       if (Object.hasOwn(HOST_MODULES, source)) return { id: source, external: true };
       const surfaceEntry = HOST_SURFACES_CSS.get(source);
