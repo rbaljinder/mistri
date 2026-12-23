@@ -4607,6 +4607,7 @@
                             "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
                           },
                           "before": {
+                            "description": "A word said before the value: { column: 'born_on', before: 'Born' } reads \"Born Apr 24, 2017\".",
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 40
@@ -4626,6 +4627,7 @@
                             "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
                           },
                           "after": {
+                            "description": "A word said after the value: { column: 'owners', after: 'owner' } reads \"1 owner\", \"3 owners\"; { one, many } gives both words.",
                             "oneOf": [
                               {
                                 "type": "string",
@@ -4641,11 +4643,13 @@
                                 ],
                                 "properties": {
                                   "one": {
+                                    "description": "The word after a count of one: \"person\".",
                                     "type": "string",
                                     "minLength": 1,
                                     "maxLength": 40
                                   },
                                   "many": {
+                                    "description": "The word after any other count: \"people\".",
                                     "type": "string",
                                     "minLength": 1,
                                     "maxLength": 40
@@ -4688,6 +4692,7 @@
                             "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
                           },
                           "before": {
+                            "description": "A word said before the value: { column: 'born_on', before: 'Born' } reads \"Born Apr 24, 2017\".",
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 40
@@ -4707,6 +4712,7 @@
                             "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
                           },
                           "after": {
+                            "description": "A word said after the value: { column: 'owners', after: 'owner' } reads \"1 owner\", \"3 owners\"; { one, many } gives both words.",
                             "oneOf": [
                               {
                                 "type": "string",
@@ -4722,11 +4728,13 @@
                                 ],
                                 "properties": {
                                   "one": {
+                                    "description": "The word after a count of one: \"person\".",
                                     "type": "string",
                                     "minLength": 1,
                                     "maxLength": 40
                                   },
                                   "many": {
+                                    "description": "The word after any other count: \"people\".",
                                     "type": "string",
                                     "minLength": 1,
                                     "maxLength": 40

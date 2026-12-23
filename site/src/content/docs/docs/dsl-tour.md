@@ -200,7 +200,9 @@ export const giveNotice = defineCommand({
   // …
   async handle({ db, record, now }, input) {
     // …
-    if (input.end_on < addDays(today, 30)) refuse('A lease ends at least thirty days after notice is given.', { field: 'end_on' });
+    // The lease's own last day is always a date to leave on, however near: with under thirty days left no other is.
+    if (input.end_on !== record.end_on && input.end_on < addDays(today, 30))
+      refuse('A lease ends at least thirty days after notice is given.', { field: 'end_on' });
     // …
     await db.lease.update(record, { status: 'notice', end_on: input.end_on });
     const home = await db.unit.get(record.unit_id);

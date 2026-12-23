@@ -184,6 +184,12 @@ describe('the toolbar on a wide screen', () => {
     expect(shown).not.toHaveAttribute('data-variant');
   });
 
+  test('a header whose named verbs are none of the ones on offer keeps the usual order, not More alone', async () => {
+    draw({ actions: four, only: ['gone'], primary: 'Qualify' });
+    expect(await screen.findByRole('button', { name: 'Qualify' })).toHaveAttribute('data-variant', 'solid');
+    expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
+  });
+
   test("a header's actions are the buttons, in its order, and every other verb is in More", async () => {
     const user = userEvent.setup();
     draw({ actions: four, only: ['nurture', 'qualify'], primary: 'Qualify' });

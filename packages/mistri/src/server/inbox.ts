@@ -46,7 +46,7 @@ import type { AppHost, LoadedApp } from './app/apps.js';
 import { loadAppRuntimeResources, type RuntimeResources } from './app/appRuntimeResources.js';
 import { appEntrypoint } from './app/appEntrypoint.js';
 import { HttpError } from '@mistriwork/engine/server/http/reply.js';
-import { contactEmailWording, noticeWords } from './app/noticeWords.js';
+import { contactEmailWording, noticeDates, noticeWords, saysDate } from './app/noticeWords.js';
 
 /** The store capabilities a dialect adapter's App stores add (stores/appStores.ts); none is on the public Adapter. */
 interface InboxStore {
@@ -125,6 +125,7 @@ function physicalRules(app: AppDef, resources: Pick<RuntimeResources, 'schema' |
       column: hop.column,
     })),
     ...(logical.account ? { account: true as const } : {}),
+    ...(logical.date ? { date: true as const } : {}),
   });
   /* `me.by: 'account'`: a person row names an account, told at its email while the account exists (and, in a
      suite, may use this App). A tenant App's are asked of the tenant instead (tenant/tenantInbox.ts). */
@@ -184,6 +185,7 @@ function physicalRules(app: AppDef, resources: Pick<RuntimeResources, 'schema' |
           to: rule.to.map(path),
           title: rule.title.map((part) => (typeof part === 'string' || 'message' in part || 'word' in part ? part : path(part))),
           ...(rule.title.some(saysWord) ? { seal: noticeWordsSeal(app.id) } : {}),
+          ...(rule.title.some(saysDate) ? { dates: noticeDates(app) } : {}),
           ...sayOf(rule),
           open: rule.open,
           uses: rule.uses,

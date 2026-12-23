@@ -44,39 +44,38 @@ export function MenuRegistryItems() {
     <>
       {[...groups].map(([category, entries]) => (
         <MenuGroup key={category}>
-          {/* A heading that only repeats its one item ("Preferences" over "Preferences…") says nothing twice. */}
-          {!(
-            entries.length === 1 &&
-            entries[0].label
-              .replace(/[….]+$/, '')
-              .trim()
-              .toLowerCase() === category.trim().toLowerCase()
+          {/* A heading that only repeats an item under it ("Preferences" over "Preferences…") says it twice. */}
+          {!entries.some(
+            (entry) =>
+              entry.label
+                .replace(/[….]+$/, '')
+                .trim()
+                .toLowerCase() === category.trim().toLowerCase(),
           ) && <MenuGroupLabel className="more-group-label">{category}</MenuGroupLabel>}
           {entries.map((item, i) => {
-            const ticks = entries.some((entry) => entry.checked?.() != null);
             const checked = item.checked?.() ?? null;
             const body = (
               <>
-                {/* A tick column when a sibling is a toggle, so labels line up; a run of plain items has none to indent them. */}
-                {ticks && (
-                  <span className="more-tick" aria-hidden="true">
-                    {checked ? '✓' : ''}
-                  </span>
-                )}
                 <span className="more-label">{item.label}</span>
                 {detailOf(item) ? <span className="more-detail">{detailOf(item)}</span> : null}
+                {/* At the row's end: a tick column before the words indented a group under its neighbors' edge. */}
+                {checked && (
+                  <span className="more-tick" aria-hidden="true">
+                    ✓
+                  </span>
+                )}
               </>
             );
             const key = `${item.group ?? ''}|${item.label}|${i}`;
             return checked === null ? (
-              <MenuItem key={key} className={ticks ? 'more-item' : 'more-item no-tick'} onSelect={() => item.onSelect()}>
+              <MenuItem key={key} className="more-item no-tick" onSelect={() => item.onSelect()}>
                 {body}
               </MenuItem>
             ) : (
               <MenuCheckboxItem
                 key={key}
                 value={key}
-                className={checked ? 'more-item checked' : 'more-item'}
+                className={checked ? 'more-item no-tick checked' : 'more-item no-tick'}
                 checked={checked}
                 closeOnSelect
                 onCheckedChange={() => item.onSelect()}

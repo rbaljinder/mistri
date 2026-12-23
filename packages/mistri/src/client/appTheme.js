@@ -8,6 +8,7 @@
  * default dress, is appnav's to answer: it registers itself here.
  */
 import {
+  builtInLookWorn,
   configureVisualThemes,
   customThemePartTokens,
   customThemeTokens,
@@ -25,7 +26,8 @@ import { setDensityDefault } from '@mistriwork/kit/client/density.js';
 import { addHostListener, setTabTitle, shellBody, shellById, shellQuery, shellRoot } from '@mistriwork/kit/client/shellHost.js';
 
 /** @typedef {import('../shared/app.js').AppTheme & { branding?: import('../shared/branding.js').ResolvedBranding, readerPicker?: boolean }} RecordTheme */
-/** @typedef {{ id?: string, name?: string, ui: Pick<import('../shared/app.js').AppUi, 'customThemes'> & { theme?: RecordTheme }, writableTables?: import('../shared/appPayload.js').AppPayloadApp['writableTables'] }} Presentation */
+/** @typedef {{ id?: string, name?: string, ui: Pick<import('../shared/app.js').AppUi, 'customThemes'> & { theme?: RecordTheme }, writableTables?: import('../shared/appPayload.js').AppPayloadApp['writableTables'],
+ *   chartless?: true }} Presentation `chartless`: a surface that draws no chart (a sign-in, a landing, a form) */
 /** @type {Presentation | null} */
 let staticApp = null;
 let presentationGeneration = 0;
@@ -173,6 +175,7 @@ export function applyAppTheme(on, dressed = source()) {
   shellRoot().toggleAttribute('data-record-branding', Boolean(branding));
   shellById('mistri-branding-style')?.remove();
   const style = shellBody().style;
+  const accent = on ? dressed?.ui.theme?.accent : undefined;
   configureVisualThemes(
     dressed?.ui.customThemes,
     on ? dressed?.ui.theme?.preset : undefined,
@@ -181,7 +184,11 @@ export function applyAppTheme(on, dressed = source()) {
     branding ? JSON.stringify(['branding', branding.identity.deployment, dressed?.id, branding.identity.tenant]) : dressed?.id,
     /* A signed-out visitor's look (ui.theme.for.public, appLook) is the public's, the same page for everyone: a pick
        made once in the shell does not move it. */
-    { locked: Boolean(branding && !picker) || (!branding && suppliedTheme?.audience === 'public'), isolated: Boolean(branding) },
+    {
+      locked: Boolean(branding && !picker) || (!branding && suppliedTheme?.audience === 'public'),
+      isolated: Boolean(branding),
+      accent: typeof accent === 'object' ? accent.light : accent,
+    },
   );
   watchTheme(on);
   /* A theme that says it is dark is worn dark until the reader picks a mode (theme.js); the Workbench has no such theme. */
@@ -198,6 +205,7 @@ export function applyAppTheme(on, dressed = source()) {
     shellBody().classList.remove('app-readonly');
     for (const key of ['--accent', '--accent-ink', '--on-accent', '--focus', '--link', '--accent-soft', '--radius', '--chart-1'])
       style.removeProperty(key);
+    chartRoom?.wearSeries(style);
     if (visualThemeChoice() === 'default') {
       const root = shellRoot().style;
       for (const key of customTokenKeys) root.removeProperty(key);
@@ -237,6 +245,19 @@ export function applyAppTheme(on, dressed = source()) {
     /* An authored accent is the charts' first series as well; without one the look's palette stands. */
     if (own.accent && palette.chart1) style.setProperty('--chart-1', palette.chart1);
     else style.removeProperty('--chart-1');
+    /* A built-in look's other series make room for it (chartRoom.js), which is asked for once an App needs it; until it
+       is here they keep the look's order, before any chart has read its rows. */
+    const room = own.accent && !dressed?.chartless && builtInLookWorn();
+    if (chartRoom) chartRoom.wearSeries(style, room ? { look: visualThemePalette(dark), worn: palette } : undefined);
+    else if (room)
+      import('./chartRoom.js').then(
+        (part) => {
+          if (chartRoom) return;
+          chartRoom = part;
+          if (themeRoot?.isConnected) reapplyTheme();
+        },
+        () => {},
+      );
     style.setProperty('--accent-soft', palette.accentSoft);
     /* A form's primary action (colors.primary): the theme's, with the words that read on it; else the accent (formDress.css). */
     if (palette.primary) {
@@ -283,6 +304,8 @@ export function applyAppTheme(on, dressed = source()) {
   setDensityDefault(on ? look.density : undefined);
 }
 
+/** @type {typeof import('./chartRoom.js') | undefined} */
+let chartRoom;
 /** @type {string[]} */
 let customTokenKeys = [];
 /** @type {string[]} */

@@ -10,7 +10,7 @@
  *   node scripts/capture-showcase.mjs --out /tmp/mistri-showcase   PNGs, to look at
  *   node scripts/capture-showcase.mjs --site                       the site's own (site/src/assets/guide), as WebP
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -48,6 +48,26 @@ async function waitForReady(url, timeoutMs = 30_000) {
     await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error(`Timed out waiting for ${url}`);
+}
+
+/* The Activity tab and the Docs comments each read a table of their own, and a start refuses without it. */
+function makeStores(appDir, configPath, xdgDir) {
+  execFileSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      resolve('packages/mistri/src/server/index.ts'),
+      'migrate',
+      'stores',
+      'up',
+      '--config',
+      configPath,
+      '--app',
+      resolve(appDir),
+    ],
+    { env: { ...process.env, DATABASE_URL: '', XDG_CONFIG_HOME: xdgDir }, stdio: 'pipe' },
+  );
 }
 
 function launchApp(appDir, configPath, port, xdgDir) {
@@ -90,6 +110,8 @@ const port = await freePort();
 const suitePort = await freePort();
 const origin = `http://127.0.0.1:${port}`;
 const suiteOrigin = `http://127.0.0.1:${suitePort}`;
+makeStores('examples/workstation', configPath, join(workDir, 'xdg-ws'));
+makeStores('examples/suite', suiteConfigPath, join(workDir, 'xdg-suite'));
 const server = launchApp('examples/workstation', configPath, port, join(workDir, 'xdg-ws'));
 const suiteServer = launchApp('examples/suite', suiteConfigPath, suitePort, join(workDir, 'xdg-suite'));
 

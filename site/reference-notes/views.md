@@ -36,7 +36,7 @@ rows are a grid.
 | Spelling | Draws |
 | --- | --- |
 | `checklist(primary, checked, { lines? })` | A card per row with a checkbox. |
-| `queue(primary, { lines?, facts?, badge?, openLabel? })` | A keyboard-first selection list; bulk actions apply to the selection. |
+| `queue(primary, { lines?, properties?, badge?, openLabel? })` | A keyboard-first selection list: each row has a box where the list has bulk actions, and they apply to the rows ticked. |
 | `board: { by, lanes?, order?, swimlanes?, limits?, primary, lines?, sum?, folded? }` | Lanes by one column; cards move by drag, Alt+arrows or ⋯. `limits` are shown, never enforced. A lane's head adds up `sum` (else the card's money) — "Discovery · 3 · $92.8K" — and `folded: ['won', 'lost']` draws closed stages as strips a reader opens. A reference as `primary`, a line or a footer fact says the record it names: `primary: 'sales_order_id'`. A card's title wraps rather than cutting; on a phone one lane fills the screen and snaps into view, the next lane's edge showing that more follow. |
 | `split: { detail?, limit? }` | The list beside the picked record, addressed `/inbox/2`. |
 | `calendar(date, primary, { end?, lines?, badge? })` | A month grid; with `end`, a bar across the days. |

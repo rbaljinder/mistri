@@ -111,6 +111,8 @@
 }
 .filter-pop .facet { border-top: 0; padding: var(--space-4) var(--space-4h) var(--space-3h); }
 .filter-pop .facet-clear { top: 12px; right: 14px; }
+/* Which columns show is a plain checklist: most are ticked, and a tint on every ticked row was a stack of bars. */
+.columns-pop .facet-option:has(input:checked) { background: none; font-weight: inherit; }
 .filter-pop .facet-values { max-height: min(18rem, 50vh); overflow-y: auto; }
 .filter-pop .applist-quick-text { box-sizing: border-box; width: 100%; min-height: var(--control-h-sm); }
 .filter-pop-foot { display: flex; justify-content: flex-end; padding: var(--space-3h) var(--space-4h) var(--space-4); border-top: 1px solid var(--line); }

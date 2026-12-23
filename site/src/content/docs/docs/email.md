@@ -48,7 +48,7 @@ A notice's email is queued in the write's own transaction, beside the notice, an
 
 ### Mail to an address a record holds
 
-A `notify` rule with `send: { channel: 'email' }` mails the address in a column of the record, such as a customer who has no account; the title is the subject, and the body says why the person gets it.
+A `notify` rule with `send: { channel: 'email' }` mails the address in a column of the record, such as a customer who has no account; the title is the subject, and the body says why the person gets it. A `{column}` that holds a date is said as one, in the App's `ui.locale` and, for a moment, its `ui.timezone` (a tenant's own first): `Collect it by {due_on}` reads "Collect it by 26 Dec 2026" in an `en-GB` App.
 
 ```ts
 orders: { notify: [{ on: { changes: 'status' }, when: 'status = shipped', title: 'Order {id} has shipped.',

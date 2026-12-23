@@ -131,7 +131,13 @@ function Pick({
   return short ? (
     <SegmentedControl ariaLabel={name} value={value} options={items} onValueChange={pick} />
   ) : (
-    <Dropdown items={items} value={value} onValueChange={pick} ariaLabel={name} placeholder={say('choose')} />
+    <Dropdown
+      items={items}
+      value={value}
+      onValueChange={pick}
+      ariaLabel={name}
+      placeholder={say('choose', { thing: name.toLowerCase() })}
+    />
   );
 }
 
@@ -183,7 +189,7 @@ function PickCounted({
         value={value}
         onValueChange={pick}
         ariaLabel={name}
-        placeholder={say('choose')}
+        placeholder={say('choose', { thing: name.toLowerCase() })}
       />
     );
   return (

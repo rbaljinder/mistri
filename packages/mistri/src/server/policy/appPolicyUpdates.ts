@@ -32,8 +32,8 @@ export function createHttpPolicyUpdates(
   defaultSource: string | undefined,
   writable: (source: string) => boolean,
   deletes: (table: string) => boolean,
-  transitions: (schema: DatabaseSchema) => AppTransitionRules | undefined = () => undefined,
-  stamps: (schema: DatabaseSchema) => AppStamps | undefined = () => undefined,
+  transitions: (context: AppPolicyContext) => AppTransitionRules | undefined = () => undefined,
+  stamps: (context: AppPolicyContext) => AppStamps | undefined = () => undefined,
   /** Who `me` is in an action's `when`: the stamp's person, as a row where the App says (appMe). */
   person?: (schema: DatabaseSchema, who: string | undefined, reader: WriteTransaction, account?: string) => Promise<QueryPerson>,
 ) {
@@ -104,7 +104,7 @@ export function createHttpPolicyUpdates(
   /* One row created, as this facade creates any: its declared starting state set. */
   const insertOne = (context: AppPolicyContext, tx: WriteTransaction, request: InsertRequest) => {
     assertNotComputed(context, request);
-    const initial = assertTransitionInsert(transitions(context.schema), request, context.schema);
+    const initial = assertTransitionInsert(transitions(context), request, context.schema);
     return tx.insert(initial ? { ...request, values: { ...request.values, ...initial } } : request);
   };
   /* One row changed, judged on the row it replaces: a declared column moves only through an action. */
@@ -119,7 +119,7 @@ export function createHttpPolicyUpdates(
     const since = await assertTransitions(
       tx,
       context.schema,
-      transitions(context.schema),
+      transitions(context),
       request,
       before.rows[0],
       undefined,
@@ -132,7 +132,7 @@ export function createHttpPolicyUpdates(
     const moved = since ? { ...request, values: { ...request.values, ...since } } : request;
     const said = moment();
     const people = person && (() => person(context.schema, said.who, tx, said.account).then((found) => found.person?.key ?? null));
-    return tx.update(await stampUpdate(stamps(context.schema), moved, { ...said, ...(people ? { person: people } : {}) }));
+    return tx.update(await stampUpdate(stamps(context), moved, { ...said, ...(people ? { person: people } : {}) }));
   };
   /* One row removed, as the delete route removes one: the deletion policy asked of the row before and after. */
   const removeOne = async (
@@ -154,7 +154,7 @@ export function createHttpPolicyUpdates(
     const record = { table, key: actualKey, row };
     if (!(await context.authorizeDeletedRecord!(record))) throw new AppAccessDenied();
     const me = person && moment ? () => person(context.schema, moment().who, tx, moment().account) : undefined;
-    await assertNotFrozen(tx, transitions(context.schema), { table, key: actualKey, values: {} }, row, context.schema, me);
+    await assertNotFrozen(tx, transitions(context), { table, key: actualKey, values: {} }, row, context.schema, me);
     await tx.remove({ table, key: actualKey });
     if (!(await context.authorizeDeletedRecord!(record))) throw new AppAccessDenied();
   };
@@ -209,7 +209,7 @@ export function createHttpPolicyUpdates(
             const record = { table, key: actualKey, row };
             if (!(await context.authorizeDeletedRecord!(record))) throw new AppAccessDenied();
             const me = person && moment ? () => person(context.schema, moment().who, tx, moment().account) : undefined;
-            await assertNotFrozen(tx, transitions(context.schema), { table, key: actualKey, values: {} }, row, context.schema, me);
+            await assertNotFrozen(tx, transitions(context), { table, key: actualKey, values: {} }, row, context.schema, me);
             if (body.confirm === true) await tx.remove({ table, key: actualKey });
             if (!(await context.authorizeDeletedRecord!(record))) throw new AppAccessDenied();
             assertWritable(context, table);
@@ -276,7 +276,7 @@ export function createHttpPolicyUpdates(
             const people = person && (() => person(context.schema, said.who, tx, said.account).then((found) => found.person?.key ?? null));
             request = carryServerRequest(
               request,
-              await stampInsert(stamps(context.schema), request, { ...said, ...(people ? { person: people } : {}) }),
+              await stampInsert(stamps(context), request, { ...said, ...(people ? { person: people } : {}) }),
             );
           }
           // The scoped writer checks the actual defaulted/coerced stored row
@@ -311,7 +311,7 @@ export function createHttpPolicyUpdates(
       await context.trial(sourceFor(request.table), async (tx) => {
         assertWritable(context, request.table);
         if (signal.aborted) throw new AppAccessDenied();
-        const initial = assertTransitionInsert(transitions(context.schema), request, context.schema);
+        const initial = assertTransitionInsert(transitions(context), request, context.schema);
         await tx.insert(withFilledKey(context.schema, initial ? { ...request, values: { ...request.values, ...initial } } : request));
       });
     },
@@ -327,7 +327,7 @@ export function createHttpPolicyUpdates(
           for (const request of requests) {
             assertWritable(context, table);
             if (signal.aborted) throw new AppAccessDenied();
-            const initial = assertTransitionInsert(transitions(context.schema), request, context.schema);
+            const initial = assertTransitionInsert(transitions(context), request, context.schema);
             const row = withFilledKey(context.schema, initial ? { ...request, values: { ...request.values, ...initial } } : request);
             written.push({ ...(await tx.insert(row)).key });
           }

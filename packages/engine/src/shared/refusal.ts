@@ -193,6 +193,38 @@ export function faultFrames(error: unknown, most = 6): string[] {
   return [];
 }
 
+/** Several refusals of what an author wrote, said together: the message is one to a line. */
+export class Refusals extends Error {
+  readonly problems: string[];
+  constructor(problems: readonly string[]) {
+    const once = [...new Set(problems)];
+    super(once.join('\n'));
+    this.problems = once;
+    this.name = 'Refusals';
+  }
+}
+
+/** Read each item on its own, so an author with three mistakes among a page's sections or a list's tabs is told of the
+ *  three at once and not one a run. A lone refusal is thrown as it is, and so is a fault, whose stack says where. */
+export function readEach<T, U>(items: readonly T[], read: (item: T, index: number) => U): U[] {
+  const refused: unknown[] = [];
+  const parsed: U[] = [];
+  items.forEach((item, index) => {
+    try {
+      parsed.push(read(item, index));
+    } catch (error) {
+      if (faultFrames(error, 1).length) throw error;
+      refused.push(error);
+    }
+  });
+  if (refused.length === 1) throw refused[0];
+  if (refused.length)
+    throw new Refusals(
+      refused.flatMap((error) => (error instanceof Refusals ? error.problems : [(error as Error)?.message ?? String(error)])),
+    );
+  return parsed;
+}
+
 /* What a refused request's own caller may be told about why: a sentence
    naming only what the request itself named (the table, the column, the
    command) and the kind of rule that refused it — the role's grant, the row

@@ -4,8 +4,8 @@ import { THEME_PRESETS, effectiveThemePalette, themePreset } from '../packages/e
 import { LOOKS } from '../packages/engine/src/shared/themeLooks.js';
 import { changes, renderFiles } from '../scripts/theme-presets.mjs';
 import { readFileSync } from 'node:fs';
-import { authoredRoles, checkTheme } from '../packages/mistri/src/shared/themeCheck.js';
 import { DEFAULT_RECIPES, recipeAttributes } from '../packages/engine/src/shared/themeRecipes.js';
+import { authoredRoles, checkTheme } from '../packages/mistri/src/shared/themeCheck.js';
 import { compileAppTheme, compileTheme, rolesToColors, themeExtends } from '../packages/mistri/src/shared/themeSpec.js';
 import { contrastRatio, parseThemes, themeShadowWarnings, themeShapeWarnings } from '../packages/engine/src/shared/theme.js';
 import { promiseOf } from '../packages/mistri/src/server/build/themeContract.js';
@@ -832,7 +832,10 @@ test('a brand is said once: the signal roles in every look, the neutrals’ hue 
   const lumen = themePreset('lumen')!;
   const worn = branded('lumen');
   // The colour as written by day, and every role a reader takes for the App's.
-  for (const role of ['accent', 'link', 'focus', 'navAccent', 'chart1'] as const) assert.equal(worn.light[role], '#0b7a5c', role);
+  for (const role of ['accent', 'link', 'focus', 'chart1'] as const) assert.equal(worn.light[role], '#0b7a5c', role);
+  // The menu's mark stands on its own tint of the menu's ground too, where this green was 4.3:1: a shade deeper, it reads.
+  assert.notEqual(worn.light.navAccent, lumen.light.navAccent);
+  assert.ok(contrastRatio(worn.light.navAccent!, worn.light.navGround!) > contrastRatio('#0b7a5c', worn.light.navGround!));
   // By night it is lit until a dark panel shows it.
   assert.notEqual(worn.dark.accent, '#0b7a5c');
   assert.ok(contrastRatio(worn.dark.accent, worn.dark.surface) >= 4.5, `${worn.dark.accent} on ${worn.dark.surface}`);
@@ -868,4 +871,20 @@ test('a brand is said once: the signal roles in every look, the neutrals’ hue 
       compileAppTheme({ kind: 'theme', id: 'bare', label: 'Bare', brand: '#0b7a5c', colors: { light: {}, dark: {} } } as never, 'probe'),
     /brand is worn over a look/,
   );
+});
+
+test('any one brand colour makes a theme that passes its own check, in every look', () => {
+  /* Before: 143 of these 198 failed, for a colour the author never wrote — the brand on the look's dark menu, on its own
+     wash, or beside the look's second series — and an App whose theme fails does not start. */
+  const brands =
+    '#0b7a5c #1f6b45 #3b4cca #0f766e #b91c1c #c2410c #a16207 #7c3aed #be185d #0369a1 #1d4ed8 #4d7c0f #111827 #f43f5e #f59e0b #22c55e #5b21b6 #334155';
+  const failed: string[] = [];
+  for (const { id } of THEME_PRESETS)
+    for (const brand of brands.split(' ')) {
+      const theme = compileAppTheme({ kind: 'theme', id: 'own', label: 'Own', extends: id, brand } as never, 'probe');
+      for (const problem of checkTheme(theme, { authored: authoredRoles(theme, themePreset(id)!) }))
+        failed.push(`${id} ${brand}: ${problem.message}`);
+      assert.equal(theme.light.accent, brand, 'the accent is the colour as written');
+    }
+  assert.deepEqual(failed, []);
 });

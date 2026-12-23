@@ -241,6 +241,7 @@ export const views = {
       step('A visit', ['entry_ok', ['visit_on', 'visit_window']], { title: 'How should we visit?', next: 'Review' }),
     ],
     {
+      icon: 'warning',
       style: 'intake',
       note: { icon: 'warning', text: 'For a gas smell or a flood, call (303) 555-0100 first, day or night.' },
       submitLabel: 'Send report',

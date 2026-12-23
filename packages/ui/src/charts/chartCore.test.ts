@@ -109,6 +109,15 @@ describe('a value axis', () => {
     expect(valueScale(extentOf([2, 4, 9]), { also: [Number.NaN] }).levels).toEqual([0, 5, 10]);
   });
 
+  it('leaves zero only where it is asked to fit figures that move', () => {
+    const price = extentOf([168, 171, 170, 175, 179, 181, 184.4]);
+    expect(valueScale(price, { intervals: 4 }).min).toBe(0);
+    expect(valueScale(price, { intervals: 4, fit: true }).levels).toEqual([165, 170, 175, 180, 185]);
+    expect(valueScale(extentOf([-8, -3]), { fit: true }).max).toBeLessThan(0);
+    expect(valueScale(price, { intervals: 4, fit: true, also: [200] }).max).toBe(200);
+    for (const still of [extentOf([5, 5]), extentOf([])]) expect(valueScale(still, { fit: true })).toMatchObject({ min: 0 });
+  });
+
   it('takes only the steps it is given, where it is given them', () => {
     expect(valueScale(extentOf([0, 5000]), { steps: [60, 3600, 7200] }).levels).toEqual([0, 3600, 7200]);
   });

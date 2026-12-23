@@ -252,7 +252,7 @@ test("a role's code face is the theme's own monospace: fonts.code reaches it, th
   assert.deepEqual([signal?.label?.face, signal?.nav?.face], ['code', 'code']);
 });
 
-test("a theme's figures face: named, it is --figures-face; naming a data face alone, figures follow it; a built-in keeps Plex Mono", () => {
+test("a theme's figures face: named, it is --figures-face; naming a data face alone, figures follow it; and only Ledger's stay in Plex Mono", () => {
   assert.equal(FONT_TOKENS.figures, '--figures-face');
   const named = theme({ font: { data: "'Data Face', monospace", figures: "'Figures Face', monospace" } });
   assert.equal(named.fonts?.figures, "'Figures Face', monospace");
@@ -264,10 +264,9 @@ test("a theme's figures face: named, it is --figures-face; naming a data face al
   assert.equal(theme({ font: 'Georgia, serif' }).fonts?.figures, 'Georgia, serif');
   // Naming neither keeps the look's own.
   assert.equal(theme({ roles: { title: { weight: 600 } } }).fonts?.figures, themePreset('workshop')!.fonts?.figures);
-  assert.match(String(themePreset('workshop')!.fonts?.figures), /^'IBM Plex Mono', 'IBM Plex Mono Fallback'/);
-  /* Lumen, Mono, Atelier, Graphite, Gallery, Parlor, Signal, Porcelain and Storefront are the built-ins that set no data column in a monospace:
+  /* Workshop, Lumen, Mono, Atelier, Graphite, Gallery, Parlor, Signal, Porcelain and Storefront are the built-ins that set no data column in a monospace:
      their digits are a column wide in the text face. Every other look keeps Plex Mono. */
-  const inText = ['lumen', 'mono', 'atelier', 'graphite', 'gallery', 'parlor', 'signal', 'porcelain', 'storefront'];
+  const inText = ['workshop', 'lumen', 'mono', 'atelier', 'graphite', 'gallery', 'parlor', 'signal', 'porcelain', 'storefront'];
   for (const preset of THEME_PRESETS)
     if (preset.fonts?.data && !inText.includes(preset.id)) assert.match(String(preset.fonts.figures), /IBM Plex Mono/, preset.id);
   for (const id of inText) assert.equal(themePreset(id)!.fonts?.figures, themePreset(id)!.fonts?.data, id);

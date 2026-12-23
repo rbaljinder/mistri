@@ -170,6 +170,18 @@ export async function api(path, ...args) {
 }
 
 /**
+ * A request to a route that reads its method, as a record's comments do (`PATCH` changes one, `DELETE` removes it).
+ * Sent once and never queued offline.
+ * @param {'GET' | 'POST' | 'PATCH' | 'DELETE'} method
+ * @param {string} path
+ * @param {Record<string, unknown>} [body]
+ * @returns {Promise<any>}
+ */
+export async function sendApi(method, path, body) {
+  return sent(path, body, { 'x-mistri-online-only': '1' }, undefined, method);
+}
+
+/**
  * A free-form page's own request: `api`, saying which page asks
  * (`x-mistri-page`), so the server refuses a resource or a command the
  * page did not declare. Drift protection, not the boundary: the reader's
@@ -212,9 +224,10 @@ export async function relatedApi(path, body) {
  * @param {Record<string, unknown> | undefined} body
  * @param {Record<string, string> | undefined} headers
  * @param {AbortSignal | undefined} [signal]
+ * @param {string} [method] What it is sent by; without it, POST with a body and GET with none.
  * @returns {Promise<any>}
  */
-async function sent(path, body, headers, signal) {
+async function sent(path, body, headers, signal, method) {
   /* Counted while it is out: a navigation keeps the screen it left until
      the room it opened has had its answers (navigationHold.ts). */
   const settled = beginWork();
@@ -222,7 +235,7 @@ async function sent(path, body, headers, signal) {
   /* Its echo on the live stream is told from a change someone else made by when it was answered (ownWrites.ts). */
   const answered = writing ? ownWriteSent() : undefined;
   try {
-    return await request(path, body, headers, signal);
+    return await request(path, body, headers, signal, method);
   } finally {
     answered?.();
     settled();
@@ -241,9 +254,10 @@ const CHOSEN_HEADER = 'x-mistri-chosen';
  * @param {Record<string, unknown> | undefined} body
  * @param {Record<string, string> | undefined} headers
  * @param {AbortSignal | undefined} [signal]
+ * @param {string} [method] What it is sent by; without it, POST with a body and GET with none.
  * @returns {Promise<any>}
  */
-async function request(path, body, headers, signal) {
+async function request(path, body, headers, signal, method) {
   /* The App-wide picks ride every request (an App's `choose`): the server reads each row again under the reader, so
      the header is a wish and never a grant. A caller's own header of the same name wins. */
   const chosen = new URLSearchParams(shell().chosen()).toString();
@@ -287,7 +301,7 @@ async function request(path, body, headers, signal) {
 
   /* The page arrived with this answer (firstPaint.ts): taken as a reply
      would be, the account it was for held to the session as a reply's is. */
-  const carried = firstPaintRead(payload ? 'POST' : 'GET', url, payload);
+  const carried = method ? undefined : firstPaintRead(payload ? 'POST' : 'GET', url, payload);
   if (carried) {
     if (!bootstrap) {
       assertSessionCurrent(identity);
@@ -311,9 +325,9 @@ async function request(path, body, headers, signal) {
          again with If-None-Match every time, so a 304 answers an unchanged
          one. Everything else is never stored. */
       cache: !payload && REVALIDATED.has(parsedPath.pathname) ? 'no-cache' : 'no-store',
-      method: payload ? 'POST' : 'GET',
+      method: method ?? (payload ? 'POST' : 'GET'),
       headers: {
-        ...(payload ? { 'content-type': 'application/json' } : {}),
+        ...(payload || (method && method !== 'GET') ? { 'content-type': 'application/json' } : {}),
         ...(identity.mode === 'authenticated' ? { 'x-mistri-account': identity.accountId } : {}),
         ...headers,
       },

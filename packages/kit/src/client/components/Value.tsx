@@ -11,7 +11,7 @@ import { Fragment, type ReactNode } from 'react';
 import { api, columnDisplay, columnLabel, emptyWord, findTable, humanName, openRecord, refsFrom, state, toast } from '../core.js';
 import { opensRecord } from '../recordIntent.js';
 import type { ColumnMeta, TableMeta } from '@mistriwork/engine/shared/schema.js';
-import { dressFor, linkFor, maskedText, ruleSays, wordFor, type DisplayRule } from './valueModel.js';
+import { datesAmong, dressFor, linkFor, maskedText, ruleSays, wordFor, type DisplayRule } from './valueModel.js';
 import { rowCurrency } from '@mistriwork/engine/shared/money.js';
 import { dueOpen } from './dueOpen.js';
 import { JsonValue } from './JsonValue.js';
@@ -93,6 +93,9 @@ interface ValueProps {
   row?: Readonly<Record<string, unknown>>;
   /** Draw the rule's `subtitle` (a column of the same record) as a second line under the value, as a list's cell does. */
   subtitled?: boolean;
+  /** The column's values on every row drawn with this one: its dates are then said one way down the list, as a grid's
+      are (datesAmong). Without it a phone read "4 Dec 2026" on one row and "11 days ago" on the next. */
+  among?: readonly unknown[];
 }
 
 /** A value as the record and the page show it: dressed when the app says, plain otherwise. */
@@ -180,7 +183,7 @@ function DrawnValue(props: ValueProps & { rule: DisplayRule | null }) {
   );
 }
 
-function PlatformValue({ col, value, tableId, compact = false, links = !compact, wholeText = false, row }: ValueProps) {
+function PlatformValue({ col, value, tableId, compact = false, links = !compact, wholeText = false, row, among }: ValueProps) {
   if (value === null || value === undefined)
     return (
       <span className="null" title="null">
@@ -207,7 +210,8 @@ function PlatformValue({ col, value, tableId, compact = false, links = !compact,
       </span>
     );
   }
-  const declared = tableId === undefined ? null : (columnDisplay(tableId, col?.name ?? '') as DisplayRule | null);
+  const authored = tableId === undefined ? null : (columnDisplay(tableId, col?.name ?? '') as DisplayRule | null);
+  const declared = among ? datesAmong(authored, among) : authored;
   const json = jsonValueOf(col, value);
   if (json) {
     /* A list of plain values (roles, tags, sizes) is its values, each said in the rule's words as a single value is

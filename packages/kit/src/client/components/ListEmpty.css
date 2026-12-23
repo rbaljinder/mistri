@@ -4,7 +4,8 @@
 /* A list that could not be read stands where its empty block would, on the same inset. */
 .list-empty.empty-note, .list-problem > .problem { padding: var(--field-gap) var(--space-4h); }
 .applist-room .list-empty.empty-note {
-  margin-block: var(--space-6); padding-block: var(--space-7);
+  /* On the edge the list's title, controls and rows stand on. */
+  max-width: none; margin: var(--space-6) var(--room-inset); padding-block: var(--space-7);
   background: var(--surface); border: var(--panel-border-width, 1px) solid var(--line); border-radius: var(--radius-lg);
 }
 .applist-room .list-empty .empty-note-mark {

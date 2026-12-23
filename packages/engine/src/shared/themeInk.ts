@@ -44,7 +44,8 @@ export function contrast(a: string, b: string): number {
   const y = hexLuminance(b);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
-function mix(a: string, b: string, weight: number): string {
+/** One hex color over another, `weight` of the first. */
+export function mix(a: string, b: string, weight: number): string {
   return `#${[1, 3, 5]
     .map((start) =>
       Math.round(parseInt(a.slice(start, start + 2), 16) * weight + parseInt(b.slice(start, start + 2), 16) * (1 - weight))

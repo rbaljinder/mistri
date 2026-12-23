@@ -209,7 +209,7 @@ export function CardsList({
      fetched a name for says the name (listColumn.ts). */
   const said = (row: Record<string, unknown>, name: string) => {
     const { column, value } = namedCell(table, name, row, referenceLabels);
-    return <Value col={column} value={value} tableId={table.id} compact />;
+    return <Value col={column} value={value} tableId={table.id} compact among={rows.map((one) => one[name])} />;
   };
   /* The figure and a captioned line have room for their column's second line (`subtitle`), quiet under the value; a
      summary, a foot and a badge are one line each (appListColumns.ts listSecondLineColumns). A label path's rule is

@@ -406,9 +406,17 @@
       max-width: none;
     }
 
+    /* The box has a row to itself; History and Add account share the next, the way they stand at a desk. */
+    .account-admin-bar form {
+      flex-basis: 100%;
+    }
+
     .account-admin-bar [data-slot='button'] {
-      width: 100%;
       min-height: 44px;
+    }
+
+    .account-admin-bar [data-slot='button'][data-variant='solid'] {
+      flex: 1;
     }
 
     .account-admin-heads {

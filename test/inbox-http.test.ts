@@ -51,8 +51,9 @@ async function fixture(
     INSERT INTO thread VALUES (1, 'Solder fumes', 1, 'open'), (2, 'Bench power', 2, 'hidden');
     CREATE TABLE post (id INTEGER PRIMARY KEY, thread_id INTEGER NOT NULL REFERENCES thread(id), author_id INTEGER NOT NULL REFERENCES person(id),
       body TEXT NOT NULL CHECK (length(body) > 0));
-    CREATE TABLE task (id INTEGER PRIMARY KEY, title TEXT NOT NULL, assignee TEXT, status TEXT NOT NULL DEFAULT 'open');
-    INSERT INTO task VALUES (1, 'Order flux', NULL, 'open');
+    CREATE TABLE task (id INTEGER PRIMARY KEY, title TEXT NOT NULL, assignee TEXT, status TEXT NOT NULL DEFAULT 'open',
+      due_on DATE, held_until DATETIME);
+    INSERT INTO task VALUES (1, 'Order flux', NULL, 'open', '2026-12-26', '2026-12-26T23:30:00Z');
     CREATE TABLE job (id INTEGER PRIMARY KEY, title TEXT NOT NULL, owner TEXT, status TEXT NOT NULL DEFAULT 'open',
       CHECK (status IN ('open', 'done', 'dropped')));
     INSERT INTO job VALUES (1, 'Reflow oven', 'bob@example.test', 'open'), (2, 'Hot plate', 'bob@example.test', 'open');`);
@@ -77,6 +78,7 @@ async function fixture(
           notify: [
             { on: { changes: 'assignee' }, to: 'assignee', title: 'Assigned to you: {title}' },
             { on: { action: 'close' }, to: 'assignee', title: '{title} was closed' },
+            { on: { changes: 'due_on' }, to: 'assignee', title: 'Collect {title} by {due_on}, held to {held_until}' },
           ],
         },
         /* A machine's edges are told by the verb that takes them or by the column they move, as any write is. */
@@ -268,6 +270,16 @@ test('an assignment tells the assignee; the same value again, or a column no rul
         ['bob@example.test', 'Order more flux was closed', 'Close'],
       ],
     );
+    // A date column's value is said as a date, a moment on the App's clock (UTC where it names none).
+    const moved = await post('/api/update', {
+      table: 'task',
+      key: { id: 1 },
+      values: { due_on: '2026-12-27' },
+      expected: { due_on: '2026-12-26' },
+    });
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+    assert.match(String(stored(db).at(-1)!.title), /^Collect Order more flux by Dec 27, 2026, held to Dec 26, 2026, 11:30\sPM$/);
+    db.exec(`DELETE FROM "${INBOX_TABLES.notice}" WHERE title LIKE 'Collect%'`);
     // The session's email is compared without its case: Bob@Example.test reads bob@example.test's notices.
     as('bob');
     const inbox = await post('/api/inbox', { limit: 1 });

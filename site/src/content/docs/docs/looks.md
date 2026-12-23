@@ -23,7 +23,7 @@ See it in the sample (`examples/apps/lintel/app.ts:176`): Lintel names a look of
 ## What you'll see
 
 - The same rooms, structure and type scale in every look, light and dark; a look changes color, face and corners, never what is shown or who may change it.
-- Readers may pick another look, one of the fourteen palettes, and System, Light or Dark under Preferences, kept in their browser; the App's choice is the default.
+- Readers may pick another look, one of the fourteen palettes, and System, Light or Dark under Preferences, kept in their browser; the App's choice is the default. An App with an `accent` of its own keeps its color, so it offers looks and no palettes.
 - The accent dresses the selected tab, links, the filled button and the first series of every chart; the database browser and the Workbench keep their own look.
 
 ## The eleven, side by side

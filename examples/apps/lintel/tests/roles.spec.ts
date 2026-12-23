@@ -32,6 +32,16 @@ test('a technician’s visits open on what is still to come, soonest first', asy
   expect(tops).toEqual([...tops].sort((x, y) => x - y));
 });
 
+test('a visit opens by a touch anywhere on its row', async ({ page, lintel, isMobile }) => {
+  test.skip(!isMobile, 'a finger is a phone’s');
+  await signIn(page, lintel, 'technician');
+  await open(page, lintel, '/my-repairs');
+  const row = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Open repair/ }) });
+  const box = (await row.first().boundingBox())!;
+  await page.touchscreen.tap(box.x + box.width / 4, box.y + box.height / 2);
+  await expect(page).toHaveURL(/\/repairs\/\d+$/);
+});
+
 test('Cancel request is the desk’s: a technician is not offered it', async ({ page, lintel, isMobile }) => {
   test.skip(isMobile, 'the repair menu is the same on a phone');
   const repair = lintel.rows<{ id: number }>(
@@ -40,9 +50,12 @@ test('Cancel request is the desk’s: a technician is not offered it', async ({ 
   )[0];
   await signIn(page, lintel, 'technician');
   await open(page, lintel, `/repairs/${repair.id}`);
+  // Their next step is a button, not an entry of More, though the page names other verbs to lead with.
+  await expect(page.getByRole('button', { name: 'Start work' })).toBeVisible();
   await page.getByRole('button', { name: 'More actions' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Start work' })).toBeVisible();
+  await expect(page.getByRole('menuitem').first()).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Cancel request' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cancel request' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.context().clearCookies();
 

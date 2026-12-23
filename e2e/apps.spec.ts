@@ -364,6 +364,7 @@ test('a reference box takes a name and writes the id underneath', async ({ page 
 test('a page whose record is gone says so instead of rendering zeros', async ({ page }) => {
   await page.goto(`${APP}/@suggested:work_order~999999`);
   await expect(page.locator('#content .empty-note').first()).toContainText('no longer exists');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/not found$/);
   // No metric cards pretending: the sections never rendered.
   await expect(page.locator('.metric-number')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Back to the .* list/ })).toBeVisible();

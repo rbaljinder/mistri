@@ -64,7 +64,6 @@ const DRAWN: Record<string, string> = {
   'forecourt-market vehicle': 'showcase: it opens with the gallery "Photos", with a panel beside it',
   'ignition decision': `article: it is the record's words, "record_note", with 4 facts and nothing else`,
   'ignition review': `article: it is the record's words, "summary", with 6 facts and nothing else`,
-  'keystone/dealer vehicle': 'showcase: it opens with the gallery "Photos", with a panel beside it',
   'keystone/marketplace vehicle': 'showcase: it opens with the gallery "Photos", with a panel beside it',
   'keystone/site vehicle': 'showcase: it opens with the gallery "Photos", with a panel beside it',
   'service-desk knowledge': `article: it is the record's words, "summary" and "body", with 5 facts and nothing else`,

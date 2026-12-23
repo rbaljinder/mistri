@@ -190,6 +190,22 @@ describe("the app's dress", () => {
     expect(dressFor({ tone: { open: 'good' } }, 'in_progress')).toMatchObject({ label: 'In progress' });
   });
 
+  test('dates drawn down one list are said one way: every one its date where any is far', () => {
+    const day = (offset: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() + offset);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    display = { format: 'relative' };
+    const due = col('due_on', 'DATE');
+    render(<Value col={due} value={day(-3)} tableId="task" among={[day(-3), day(-2)]} />);
+    expect(screen.getByText('3 days ago')).toBeVisible();
+    cleanup();
+    render(<Value col={due} value={day(-3)} tableId="task" among={[day(-3), day(-40)]} />);
+    expect(screen.queryByText('3 days ago')).toBeNull();
+    expect(document.querySelector('.date-value')).toHaveTextContent(/\d{4}/);
+  });
+
   test('a due date passed on a row still open is drawn in the warning tone, and only then', () => {
     const day = (offset: number) => {
       const d = new Date();

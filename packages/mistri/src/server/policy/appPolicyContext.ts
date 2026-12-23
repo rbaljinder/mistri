@@ -159,6 +159,24 @@ const policyLiveScopes = new WeakMap<AppPolicyContext, PolicyLiveScope>();
 /** Live sync's reading of a context it was handed inside `withContext`. */
 export const policyLiveScopeOf = (context: AppPolicyContext): PolicyLiveScope | undefined => policyLiveScopes.get(context);
 
+/** What the App's machines and stamps are, read off its whole catalog when the context's binding was made. */
+interface PolicyWriteRules {
+  readonly transitions: ReturnType<typeof compileAppTransitions>;
+  readonly stamps: ReturnType<typeof compileAppStamps>;
+}
+const policyWriteRules = new WeakMap<AppPolicyContext, PolicyWriteRules>();
+
+/**
+ * The App's machines and stamps, for a context it was handed inside `withContext`. They are the App's, whoever reads
+ * it: compiled against a role's own columns, a machine whose `reason` or `since` that role may not read was a column
+ * the App lacks, and every request the role made failed.
+ */
+export const policyWriteRulesOf = (context: AppPolicyContext, app: AppDef): PolicyWriteRules =>
+  policyWriteRules.get(context) ?? {
+    transitions: compileAppTransitions(context.schema, app),
+    stamps: compileAppStamps(context.schema, app),
+  };
+
 export interface AppPolicyContextOptions<Request> {
   app: AppDef;
   resources: RuntimeResources;
@@ -1064,6 +1082,7 @@ export function createAppPolicyContext<Request>(options: AppPolicyContextOptions
     });
     /* What live sync asks of this context (server/live/liveRoute.ts): the rows it reads, and where each
        resource lives. Never a capability: a probe it runs is a read in a context of its own. */
+    policyWriteRules.set(context, { transitions: transitionRules, stamps });
     policyLiveScopes.set(
       context,
       Object.freeze({

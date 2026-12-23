@@ -930,6 +930,10 @@
   .page-head-facts > .page-fact::before {
     content: none;
   }
+  /* A value longer than its place breaks there: two to a row on a phone, an email ran on over the value beside it. */
+  .page-head-facts > .page-fact {
+    overflow-wrap: anywhere;
+  }
   /* Facts past the line wait in a disclosure of the head's own, under the line and in its column. Closed, it is one
    row of the same height whoever opens it, and its summary is the quiet caption a fact's is; opened, the rest
    wrap as the line does, never sideways. */
@@ -1788,6 +1792,7 @@
   }
   .cards-title {
     margin: 0;
+    text-wrap: balance; /* two even lines, never a last "sq ft" alone */
     font: 600 var(--text-lg)/1.35 var(--sans);
     letter-spacing: -0.005em;
     color: var(--ink);

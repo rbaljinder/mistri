@@ -42,6 +42,8 @@ interface GridColumnSize {
   dressed?: boolean;
   /** What the cell draws beside its words (a percent's bar or ring, a meter's bar, and the gap): width the words do not measure. */
   beside?: number;
+  /** Several people drawn as their discs (`format: 'avatars'`): how wide the widest stack is (`stackWidth`), its names never drawn. */
+  stack?: number;
   /** A date no rule dresses: its values are the words the cell draws ("Aug 22, 2026"), measured in the cell's font. */
   drawnDate?: boolean;
 }
@@ -69,6 +71,10 @@ const CELL_PAD = 24;
 const HEAD_KEEP = 36;
 /** An avatar's disc (24px) and the gap before its name. */
 const AVATAR_WIDTH = 32;
+/** What each disc after the first adds to a stack: it lies 3px under the one before (features.css `.avatar-stack`). */
+const STACKED = 21;
+/** How wide a stack of so many discs is, its "+2" one of them. */
+export const stackWidth = (discs: number): number => (discs ? 24 + (discs - 1) * STACKED : 0);
 /** How wide a head's characters set: a sentence-case label in the interface
     face. A look whose heads are capitals sets wider — small capitals' and Mono's
     clipped their last head into a stray "…" — and says by how much through
@@ -141,6 +147,9 @@ export function columnSizeHint(
     const least = Math.max(body, headFloor);
     return { minimum, wanted: minimum, least, head: minimum - least };
   };
+  /* People drawn as discs are a mark, as wide as the widest stack: sized as a text, the names nobody sees asked for
+     room, and in a tight list the column gave way as one and cut the last disc at "+1…". */
+  if (column.stack) return fixed(column.stack + pad);
   /* A date or a number said in a display rule's own words — "4 weeks ago", a priority's chip — is as wide as
      those words measure. Its usual width held a relative date at 112px and a one-digit chip at 97px while the
      name and the owner beside them were cut: the room went to the columns that could not use it. A date or a

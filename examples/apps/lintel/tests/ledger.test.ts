@@ -168,3 +168,18 @@ test('no person runs the late-fee step: it is the rent poster’s', async () => 
   assert.equal(asked.ok, false);
   assert.equal(asked.status, 403);
 });
+
+test('notice is thirty days, except that a lease about to run out may always end on its own last day', async () => {
+  const manager = await lintel.as('manager');
+  const leases = lintel.rows<{ id: number; end_on: string }>(`SELECT id, end_on FROM lease WHERE status = 'active' ORDER BY end_on`);
+  const soon = day(() => new Date(Date.now() + 5 * 86_400_000));
+  const later = leases.at(-1)!;
+  assert.ok(later.end_on > soon, 'some lease runs past the week');
+  const early = await manager.command('giveNotice', { id: later.id }, { end_on: soon });
+  assert.equal(early.ok, false, 'five days is not notice');
+
+  const ending = leases.find((lease) => lease.end_on < day(() => new Date(Date.now() + 29 * 86_400_000)));
+  assert.ok(ending, 'the seed has a lease in its last month');
+  const own = await manager.command('giveNotice', { id: ending.id }, { end_on: ending.end_on });
+  assert.ok(own.ok, JSON.stringify(own));
+});

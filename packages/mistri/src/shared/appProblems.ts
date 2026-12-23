@@ -12,24 +12,21 @@
  * `Error` still says all of them; `problems` is the list for the ones that
  * print them their own way.
  */
-import { faultFrames } from '@mistriwork/engine/shared/refusal.js';
+import { faultFrames, Refusals } from '@mistriwork/engine/shared/refusal.js';
 
-export class AppProblems extends Error {
-  readonly problems: string[];
+export class AppProblems extends Refusals {
   constructor(
     problems: string[],
     readonly partial?: unknown,
   ) {
-    const once = [...new Set(problems)];
-    super(once.join('\n'));
-    this.problems = once;
+    super(problems);
     this.name = 'AppProblems';
   }
 }
 
 /** The problems an error carries: its list, or its one message. */
 export function problemsOf(err: unknown): string[] {
-  if (err instanceof AppProblems) return err.problems;
+  if (err instanceof Refusals) return err.problems;
   const message = (err as Error)?.message ?? String(err);
   /* A TypeError gathered here is a fault in the code that read the App, and its sentence alone ("Cannot read
      properties of undefined (reading 'realm')") names nothing to fix; its stack was lost with it (a field report).

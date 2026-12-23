@@ -22,12 +22,14 @@ import type { RowEntry } from '@mistriwork/kit/client/components/Record.js';
 import { RecordKeys } from '@mistriwork/kit/client/components/recordKeys.js';
 import { AppListRoom } from '@mistriwork/kit/client/components/Rooms.js';
 import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
+import { sessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { SplitDetailActions, SplitDetailPane } from './SplitDetailPane.js';
 import { SplitListDetail } from './SplitListDetail.js';
 import { say } from '../copy/shell/components/SplitRecordRoom.js';
 
 const WorkstationLayout = onDemand(() => import('./WorkstationLayout.js'), 'WorkstationLayout', { quiet: true });
 const InboxLayout = onDemand(() => import('./InboxLayout.js'), 'InboxLayout', { quiet: true });
+const RecordComments = onDemand(() => import('./RecordComments.js'), 'RecordComments', { quiet: true });
 const DocsLayout = onDemand(() => import('./DocsLayout.js'), 'DocsLayout', { quiet: true });
 
 function splitListQuery(spec: ListSpec): string {
@@ -109,6 +111,9 @@ export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: st
   const inboxColumns = inbox
     ? [inbox.sender, inbox.sla, inbox.priority, inbox.unread].filter((col): col is string => typeof col === 'string' && col.length > 0)
     : undefined;
+  const docsColumns = docs
+    ? [docs.status, docs.owner, docs.updatedAt].filter((col): col is string => typeof col === 'string' && col.length > 0)
+    : undefined;
   const keyValues = entry.key ? Object.values(entry.key) : [];
   const primaryId =
     keyValues.length === 1 && (typeof keyValues[0] === 'string' || typeof keyValues[0] === 'number') ? keyValues[0] : undefined;
@@ -132,7 +137,11 @@ export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: st
             <SplitDetailPane entry={entry} show={detail} onClose={close} onRecord={setActiveRecord} recordColumns={workstationColumns} />
           }
           renderContextTab={(tab) =>
-            tab.kind === 'fields' && tab.fields?.length ? <SplitDetailPane entry={entry} show={tab.fields} onClose={close} /> : undefined
+            tab.kind === 'fields' && tab.fields?.length ? (
+              <SplitDetailPane entry={entry} show={tab.fields} onClose={close} />
+            ) : tab.kind === 'activity' ? (
+              <SplitDetailPane entry={entry} only="history" onClose={close} />
+            ) : undefined
           }
           onCloseDetail={close}
           isCurrent={() => currentEntry() === entry}
@@ -164,10 +173,25 @@ export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: st
           list={listPane}
           selected
           docs={docs}
+          record={activeRecord}
+          commentsContent={
+            /* A tenant's browser carries no comment requests yet (tenantTransport.ts), so it is offered no tab. */
+            recordRef && docs.drawer?.includes('comments') && !sessionIdentity().tenantRequired ? (
+              <RecordComments key={String(recordRef.id)} table={recordRef.table} id={recordRef.id} />
+            ) : undefined
+          }
           recordRef={recordRef}
           detailTitle={entry.label || headingOf(newRecordNoun(spec, tableName))}
           detailActions={<SplitDetailActions entry={entry} />}
-          detail={<SplitDetailPane entry={entry} show={detail ?? [docs.body]} onClose={close} />}
+          detail={
+            <SplitDetailPane
+              entry={entry}
+              show={detail ?? [docs.body]}
+              onClose={close}
+              onRecord={setActiveRecord}
+              recordColumns={docsColumns}
+            />
+          }
           onCloseDetail={close}
           isCurrent={() => currentEntry() === entry}
           listLabel={say('list', { label: spec.label })}

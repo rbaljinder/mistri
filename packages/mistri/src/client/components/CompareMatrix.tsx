@@ -3,11 +3,13 @@
  *
  * Lazy-loaded via `onDemand()` from `presentedList.tsx` so non-compare Apps pay zero first-paint bytes.
  * Pins 2–8 records as sticky columns, highlights differences, marks best-in-row numeric values,
- * exports RFC-4180 CSV, and links to the AI assistant for trade-off synthesis.
+ * exports RFC-4180 CSV, and hands the assistant a question about the records pinned.
  */
 import { Fragment, useMemo, useState, useSyncExternalStore } from 'react';
 import type { AppCompareList } from '@mistriwork/engine/shared/listPresentations.js';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
+import { CRLF, csvField } from '@mistriwork/engine/shared/csv.js';
+import { shellRoot } from '@mistriwork/kit/client/shellHost.js';
 import { keyOf, openRecord } from '@mistriwork/kit/client/core.js';
 import { keyText, type TrailList } from '@mistriwork/kit/client/recordTrail.js';
 import { listColumn, namedCell } from '@mistriwork/kit/client/components/listColumn.js';
@@ -15,6 +17,7 @@ import { Value } from '@mistriwork/kit/client/components/Value.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Icon } from '@mistriwork/ui/Icon.js';
 import { assistantDoorOpen, openAssistantDoor, subscribeAssistantDoor } from './assistantDoor.js';
+import { Said, columnWord } from './workspaceValue.js';
 import { say } from '../copy/lists/components/CompareMatrix.js';
 import './CompareMatrix.css';
 
@@ -53,21 +56,6 @@ export function rowHasDifference(values: readonly unknown[]): boolean {
   if (values.length < 2) return false;
   const distinct = new Set(values.map((v) => (v == null ? '' : String(v).trim())));
   return distinct.size > 1;
-}
-
-function humanizeColumn(name: string): string {
-  return name
-    .split('.')
-    .pop()!
-    .split('_')
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
-}
-
-function escapeCsv(value: unknown): string {
-  const s = value == null ? '' : String(value);
-  return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 
 export function CompareMatrix({ table, rows, spec, referenceLabels, label, list }: CompareMatrixProps) {
@@ -115,16 +103,15 @@ export function CompareMatrix({ table, rows, spec, referenceLabels, label, list 
   );
 
   const exportCsv = () => {
-    const header = [say('attribute'), ...pinnedRows.map((r) => titleOf(r))];
-    const lines = [header.map(escapeCsv).join(',')];
+    const lines = [[say('attribute'), ...pinnedRows.map((r) => titleOf(r))].map(csvField).join(',')];
     for (const group of spec.groups) {
       for (const entry of group.fields) {
         const field = typeof entry === 'string' ? entry : entry.field;
         const vals = pinnedRows.map((row) => namedCell(table, field, row, referenceLabels).value);
-        lines.push([humanizeColumn(field), ...vals].map(escapeCsv).join(','));
+        lines.push([columnWord(table, field), ...vals].map(csvField).join(','));
       }
     }
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob([lines.join(CRLF) + CRLF], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -173,31 +160,22 @@ export function CompareMatrix({ table, rows, spec, referenceLabels, label, list 
         </div>
       </div>
 
-      {spec.aiSummary && (
+      {spec.aiSummary && assistantAvailable && (
         <div className="cmp-ai-banner">
-          <div className="cmp-ai-copy">
-            <span className="cmp-ai-title">
-              <Icon name="sparkle" size={14} />
-              <span>{say('aiSummary')}</span>
-            </span>
-            <p className="cmp-ai-text">{say('summaryHint', { count: pinnedRows.length })}</p>
-          </div>
-          {assistantAvailable && (
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                const firstKey = keyOf(table, pinnedRows[0]!) as Record<string, unknown> | null;
-                const idVal = firstKey ? Object.values(firstKey)[0] : undefined;
-                if (typeof idVal === 'string' || typeof idVal === 'number') {
-                  openAssistantDoor({ about: { table: table.name, id: idVal }, mode: 'sidebar' });
-                }
-              }}
-            >
-              <Icon name="sparkle" size={13} />
-              <span>{say('askAiCompare')}</span>
-            </Button>
-          )}
+          <p className="cmp-ai-text">{say('askHint', { count: pinnedRows.length })}</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() =>
+              openAssistantDoor({
+                text: say('askText', { names: new Intl.ListFormat(shellRoot()?.lang || undefined).format(pinnedRows.map(titleOf)) }),
+                mode: 'sidebar',
+              })
+            }
+          >
+            <Icon name="sparkle" size={13} />
+            <span>{say('askAiCompare')}</span>
+          </Button>
         </div>
       )}
 
@@ -259,28 +237,18 @@ export function CompareMatrix({ table, rows, spec, referenceLabels, label, list 
                 {group.fields.map((entry) => {
                   const field = typeof entry === 'string' ? entry : entry.field;
                   const best = typeof entry === 'string' ? undefined : entry.best;
-                  const col = listColumn(table, field);
                   const values = pinnedRows.map((row) => namedCell(table, field, row, referenceLabels).value);
                   const winners = findBestIndices(values, best);
                   const differs = highlightDiff && rowHasDifference(values);
                   return (
                     <tr key={`${group.label}-${field}`} className={differs ? 'cmp-row-diff' : undefined}>
-                      <td className="cmp-attr-col">{humanizeColumn(field)}</td>
+                      <td className="cmp-attr-col">{columnWord(table, field)}</td>
                       {values.map((value, colIdx) => {
                         const isBest = winners.has(colIdx);
-                        const compactMoney =
-                          typeof value === 'number' && Number.isFinite(value) && Math.abs(value) >= 1_000_000
-                            ? new Intl.NumberFormat('en-US', {
-                                style: /cap|price|arr|mrr|rev|budget|cost|amount|value/i.test(field) ? 'currency' : 'decimal',
-                                currency: 'USD',
-                                notation: 'compact',
-                                maximumFractionDigits: 1,
-                              }).format(value)
-                            : null;
                         return (
-                          <td key={`${field}-${colIdx}`} className="cmp-cell" title={compactMoney ? String(value) : undefined}>
+                          <td key={`${field}-${colIdx}`} className="cmp-cell">
                             <span className="cmp-cell-inner">
-                              {compactMoney ?? (col ? <Value tableId={table.id} col={col} value={value} compact /> : String(value ?? '—'))}
+                              <Said table={table} name={field} value={value} row={pinnedRows[colIdx]} />
                               {isBest && <span className="cmp-best-pill">{say('best')}</span>}
                             </span>
                           </td>

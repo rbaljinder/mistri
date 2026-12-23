@@ -27,6 +27,15 @@
     min-height: calc(100dvh - 3rem);
   }
 
+  /* Under a sidebar shell's bar the frame is already the height that is left, and the bar draws the rule over it. */
+  body.app-sidebar-shell[data-shell-layout] .pane-host {
+    height: 100%;
+  }
+  body.app-sidebar-shell[data-shell-layout] .pane-shell {
+    min-height: 100%;
+    border-top: 0;
+  }
+
   .pane-shell[data-rail="true"] {
     grid-template-columns:
       var(--workstation-rail-w, 48px)
@@ -169,7 +178,12 @@
 
   /* Calm 2026 sidebar chrome shared by Workstation, Inbox, and Docs across every theme */
   .pane-sidebar .applist-head {
-    padding: var(--space-1h) var(--space-3);
+    /* As tall as the record's head and the side pane's: the three rules under them are one line. */
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: var(--workstation-head-h, 42px);
+    padding: var(--space-1) var(--space-3);
     border-bottom: 1px solid var(--line);
     margin: 0;
   }
@@ -299,8 +313,10 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+    /* Two lines on a phone, and never squeezed under what follows. */
+    flex: none;
     min-height: var(--workstation-head-h, 42px);
-    padding: var(--space-1h) var(--space-5);
+    padding: var(--space-1) var(--space-5);
     border-bottom: 1px solid var(--line);
     background: var(--surface);
     position: sticky;
@@ -447,6 +463,16 @@
     box-shadow: none;
   }
 
+  /* A page that keeps its history in a side column keeps it here in the only one there is. */
+  .pane-context-body .page-layout {
+    display: block;
+  }
+
+  .pane-context-body .page-aside {
+    padding: 0;
+    border: 0;
+  }
+
   .pane-shell .inline-edit-value::after,
   .pane-shell .inline-edit-button {
     opacity: 0;
@@ -464,6 +490,14 @@
     }
   }
 
+  /* A look that boxes a record's figures rounds and clips the box; with the box gone the corner cut the first label. */
+  :root body.app-mode:not(.public-visitor) :is(.pane-context-body, .ws-host .pane-body) .page-field-grid.page-field-summary {
+    border-radius: 0;
+    overflow: visible;
+  }
+  :root body.app-mode:not(.public-visitor) :is(.pane-context-body, .ws-host .pane-body) .page-field-summary > .page-field {
+    box-shadow: none;
+  }
   .pane-context-body .page-field-grid {
     --page-field-columns: minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr);
@@ -543,6 +577,30 @@
       border-inline-end: 0;
       border-bottom: 1px solid var(--line);
     }
+  }
+
+  /* A phone's sheet: the head sticks to its top edge, and the side pane follows the record. */
+  .split-list-detail-modal.pane-shell {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+  }
+
+  /* Room kept for the bottom bar is kept after the last thing drawn, which is the pane. */
+  .split-list-detail-modal:has(> .pane-context) .pane-body .page-body {
+    padding-bottom: 0;
+  }
+
+  .split-list-detail-modal > .pane-context {
+    flex: none;
+    margin-inline: var(--space-5);
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: transparent;
+  }
+
+  .split-list-detail-modal > .pane-context > :is(.pane-context-head, .pane-context-body) {
+    padding-inline: 0;
   }
 
   @media (forced-colors: active) {

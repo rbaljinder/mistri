@@ -129,6 +129,7 @@ export default defineMessages<typeof en>('es', {
 | `mistri.form.reviewLead` | Check each section. Change anything that is not right. | |
 | `mistri.form.change` | Change | |
 | `mistri.form.changeNamed` | Change {label} | `{label}` |
+| `mistri.form.noAnswers` | Nothing filled in. | |
 | `mistri.form.submit` | Submit | |
 | `mistri.form.checkBox` | Check this box to continue. | |
 | `mistri.form.notAccepted` | This answer was not accepted. Check it and try again. | |

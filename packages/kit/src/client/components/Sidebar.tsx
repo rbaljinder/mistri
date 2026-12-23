@@ -210,7 +210,19 @@ export function Sidebar({ host, footerHost: suppliedFooterHost, onSelect, tabNav
      sits under the fade reads as greyed out, as if disabled. A dashboard or a form is current with no table row lit
      (`current` is -1 then), so what is lit is asked of the list itself (a field report). */
   useLayoutEffect(() => {
-    host.querySelector<HTMLElement>(':scope > li > [aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' });
+    const clear = () => host.querySelector<HTMLElement>(':scope > li > [aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' });
+    clear();
+    /* And again when the list is given less height: the App's footer arrives under it after the rows, and took the room
+       the current one had been scrolled into. */
+    if (typeof ResizeObserver !== 'function') return;
+    let height = host.clientHeight;
+    const watch = new ResizeObserver(() => {
+      const shorter = host.clientHeight < height;
+      height = host.clientHeight;
+      if (shorter) clear();
+    });
+    watch.observe(host);
+    return () => watch.disconnect();
   }, [host, current, dashView, formView]);
   const rail = !tabNavigation && railed();
   const folded = useSyncExternalStore(subscribeFold, foldedNow, () => false);

@@ -44,6 +44,12 @@ async function serve(name: keyof typeof APPS) {
   execFileSync(process.execPath, ['-e', script], { stdio: 'pipe' });
   const config = join(directory, 'mistri.json');
   writeFileSync(config, JSON.stringify({ connections: [{ name: 'main', url: database, writable: true }] }));
+  /* The Activity tab and the Docs comments each read a table of their own, and a start refuses without it. */
+  execFileSync(
+    process.execPath,
+    ['--import', 'tsx', 'packages/mistri/src/server/index.ts', 'migrate', 'stores', 'up', '--config', config, '--app', source],
+    { env: { ...process.env, DATABASE_URL: '', XDG_CONFIG_HOME: join(directory, 'xdg') }, stdio: 'pipe' },
+  );
   let child!: ReturnType<typeof spawn>;
   const port = await withFreePort(async (free) => {
     child = spawn(
@@ -125,3 +131,99 @@ for (const name of Object.keys(APPS) as (keyof typeof APPS)[])
     }
     expect(poor).toEqual([]);
   });
+
+for (const name of Object.keys(APPS) as (keyof typeof APPS)[])
+  test(`${name}: on a phone a record is drawn once, with its side pane under it`, async ({ browser }) => {
+    const app = await serve(name);
+    try {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+      const page = await context.newPage();
+      for (const room of APPS[name].rooms.filter((each) => each.press?.startsWith('.'))) {
+        await page.goto(app.origin + room.path);
+        await page.locator(room.press!).first().click();
+        const sheet = page.locator('.split-list-detail-modal');
+        const pane = sheet.locator('.pane-context');
+        await expect(pane.getByRole('tab').first()).toBeAttached();
+        /* The page's own head stood under the layout's, so the record was named twice. */
+        await expect(sheet.locator('.pane-body .page-head:visible')).toHaveCount(0);
+        await pane.scrollIntoViewIfNeeded();
+        await expect(pane).toBeInViewport();
+        const { squeezed, wide } = await sheet.evaluate((element) => {
+          const head = element.querySelector('.pane-head')!;
+          return {
+            squeezed: head.scrollHeight - head.clientHeight,
+            wide: element.scrollWidth - element.clientWidth,
+          };
+        });
+        expect({ room: room.path, squeezed, wide }).toEqual({ room: room.path, squeezed: 0, wide: 0 });
+      }
+    } finally {
+      await app.stop();
+    }
+  });
+
+test('suite: a comment on a doc is kept, resolved and deleted', async ({ browser }) => {
+  const app = await serve('suite');
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+    await page.goto(`${app.origin}/docs`);
+    await page.locator('.docs-tree-btn').first().click();
+    await page.getByRole('tab', { name: 'Comments' }).click();
+    await page.getByRole('textbox', { name: 'Comment' }).fill('The rollout needs a date.');
+    await page.getByRole('button', { name: 'Add comment' }).click();
+    const comment = page.locator('.record-comment').filter({ hasText: 'The rollout needs a date.' });
+    await expect(comment).toBeVisible();
+    await page.reload();
+    await page.getByRole('tab', { name: 'Comments' }).click();
+    await comment.getByRole('button', { name: 'Resolve' }).click();
+    await expect(comment.getByRole('button', { name: 'Reopen' })).toBeVisible();
+    await comment.getByRole('button', { name: 'Delete' }).click();
+    await expect(comment).toHaveCount(0);
+  } finally {
+    await app.stop();
+  }
+});
+
+test('suite: the panes fill the frame under one line of heads, and a deck keeps its title on a phone', async ({ browser }) => {
+  const app = await serve('suite');
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })).newPage();
+    for (const room of APPS.suite.rooms) {
+      await page.goto(app.origin + room.path);
+      if (room.press) await page.locator(room.press).first().click();
+      await expect(page.locator(room.shows).first()).toBeVisible();
+      /* The tinted panes stood in a 16px white gutter, taller than the room by 20px, and their heads ended 2px apart. */
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const content = document.querySelector('.layout > .content')!;
+            const host = document.querySelector('.pane-shell, .deck-host')!.getBoundingClientRect();
+            const heads = [...document.querySelectorAll('.pane-sidebar .applist-head, .pane-head, .pane-context-head')];
+            return {
+              gutter: Math.round(host.left - content.getBoundingClientRect().left - content.clientLeft),
+              spare: Math.round(content.clientWidth - host.width),
+              scrolls: content.scrollHeight - content.clientHeight,
+              lines: new Set(heads.map((head) => Math.round(head.getBoundingClientRect().bottom))).size <= 1,
+            };
+          }),
+        )
+        .toEqual({ gutter: 0, spare: 0, scrolls: 0, lines: true });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${app.origin}/slides`);
+    await expect(page.locator('.deck-slide-heading').first()).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Present', exact: true })).toBeInViewport({ ratio: 1 });
+    const slide = await page
+      .locator('.deck-slide')
+      .first()
+      .evaluate((element) => element.scrollHeight - element.clientHeight);
+    expect(slide).toBeLessThanOrEqual(0);
+    /* What comes next is the whole slide, small. */
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('button', { name: 'Presenter', exact: true }).click();
+    const next = await page.locator('.deck-next-preview .deck-slide').evaluate((element) => element.scrollHeight - element.clientHeight);
+    expect(next).toBeLessThanOrEqual(1);
+  } finally {
+    await app.stop();
+  }
+});

@@ -107,7 +107,7 @@ export default defineApp({
 
 ## Backing SQL schema
 
-A workstation view reads directly from any ordinary SQL table—no custom JSON API or sync glue required. Sparklines accept either a comma-separated numeric series (`'168,171,170,175,179,181,184.4'`) or a JSON array of numbers:
+A workstation view reads directly from any ordinary SQL table—no custom JSON API or sync glue required. A sparkline column holds a comma-separated series (`'168,171,170,175,179,181,184.4'`), a JSON array of numbers, or a JSON array of dated readings (`[{"date":"2026-07-17","value":181},{"date":"2026-07-24","value":184.4}]`). Dated readings give the inspector's chart a date axis and a chooser of ranges (1W to 1Y, and only those shorter than the series); a series without dates is drawn without either:
 
 ```sql title="schema.sql"
 CREATE TABLE company (
@@ -137,12 +137,12 @@ CREATE TABLE company (
 | `workstation.rail` | `boolean` | Shows a `48px` slim left icon rail when the view runs inside the `'default'` shell (automatically suppressed when `ui.shell.layout: 'workstation'` already provides the outer rail) | `false` |
 | `workstation.row` | `{ primary, lines?, badge?, avatar?, properties? }` | Defines primary title, secondary metadata lines, and status pill on each watchlist row | inferred from `show` |
 | `workstation.metric` | `string` (column name) | Renders a right-aligned tabular figure (`font-variant-numeric: tabular-nums`) on every row | none |
-| `workstation.delta` | `string` (column name) | Renders a signed positive/negative percentage or numeric change pill beside the metric | none |
-| `workstation.sparkline` | `string` (column name) | Draws an inline SVG mini sparkline from a numeric array or comma-separated number string | none |
+| `workstation.delta` | `string` (column name) | Renders the change, signed, in a pill beside the metric. Its unit is the column's own (`display: { change_pct: { unit: '%' } }`), never guessed from the name | none |
+| `workstation.sparkline` | `string` (column name) | Draws a small line on each row and, for the open record, a chart headed by the column's label | none |
 | `workstation.detail` | `string[]` | Orders the structured attributes displayed in the center inspector's `DescriptionList` | visible columns |
 | `workstation.aiFields` | `string[]` | Marks AI-synthesized columns with compact `[AI]` provenance micro-badges in the inspector and context pane | `[]` |
 | `workstation.askAi` | `boolean` | Places an inline **Ask AI Assistant** trigger in the `55px` sticky inspector header scoped to the open record | `true` |
-| `workstation.contextPane` | `{ defaultTab?, tabs: Tab[] }` | Declares 1–6 collapsible right-pane tabs (`kind: 'fields' \| 'activity' \| 'assistant'`) | none |
+| `workstation.contextPane` | `{ defaultTab?, tabs: Tab[] }` | Declares 1–6 collapsible right-pane tabs (`kind: 'fields' \| 'activity' \| 'assistant'`). An `activity` tab is the record's own history: put `history()` on the table's page and provision its store. An `assistant` tab says so where no assistant is available | none |
 
 ## Keyboard navigation & responsive collapse
 
@@ -151,7 +151,8 @@ CREATE TABLE company (
 | `J` / `K` | Step to the next or previous record in the filtered watchlist without moving your hands from the keyboard |
 | `Escape` | Close an open right context drawer or return focus to the watchlist |
 | `⌘K` / `Ctrl+K` | Open global command & view switcher across Workstation, Compare Matrix, Sheet, and Dashboards |
-| `< 1024px` (tablet & mobile) | Collapses the right context pane into a slide-over drawer and stacks watchlist → inspector cleanly without horizontal overflow |
+| A narrow pane | The right context pane moves under the list and the record |
+| A phone (up to `760px`) | The list fills the screen; a record opens over it, with the context pane's tabs under its details |
 
 ## Pairing Workstation with SheetGrid, RBAC & `/$mcp`
 
@@ -163,13 +164,16 @@ CREATE TABLE company (
 
 ```sh title="Terminal"
 node examples/workstation/seed.mjs
+npx @mistriwork/mistri migrate stores up --config examples/workstation/mistri.json --app examples/workstation
 npx @mistriwork/mistri --config examples/workstation/mistri.json --app examples/workstation
 ```
+
+The second command makes the table the record history is kept in, which the Activity tab reads.
 
 ## Common mistakes
 
 - **Setting `workstation.rail: true` with `ui.shell.placement: 'top'`:** The `'workstation'` shell preset expects a side rail. Keep default side placement when using `ui.shell.layout: 'workstation'`.
-- **Passing unparsed text to `workstation.sparkline`:** Sparkline columns must hold comma-separated numbers (e.g. `'12,14,13,17'`) or a JSON array of numbers; non-numeric values are ignored cleanly.
+- **Passing unparsed text to `workstation.sparkline`:** Sparkline columns must hold comma-separated numbers (e.g. `'12,14,13,17'`), a JSON array of numbers, or a JSON array of `{ date, value }`; anything else draws no chart.
 - **Putting every table column into `workstation.detail`:** Keep the center inspector scannable (6–10 core fields) and move long-form AI theses, notes, and audit trails into `workstation.contextPane.tabs`.
 
 ## Related

@@ -15,6 +15,7 @@ import { activeApp, profileIsOffered } from '../appState.js';
 import { AccountProfile } from './AccountProfile.js';
 import { TenantDomains } from './TenantDomains.js';
 import { TenantReads } from './TenantReads.js';
+import { useRoomTitle } from './useRoomTitle.js';
 import { say } from '../copy/account/components/AccountProfile.js';
 import { say as words } from '../copy/account/components/SettingsRoom.js';
 import './SettingsRoom.css';
@@ -48,16 +49,8 @@ export function SettingsRoom({ section }: { section?: string }) {
       preferences.current?.scrollIntoView({ block: 'start' });
     }
   }, [section, profile]);
-  /* The pane bar's trail reads the menu's current row, and this room has none: it says its own name there while
-     it stands (sidebarShell.js hears it). */
   const title = message('common.settings');
-  useEffect(() => {
-    const tell = (detail: string): void => {
-      document.dispatchEvent(new CustomEvent('mistri:room-title', { detail }));
-    };
-    tell(title);
-    return () => tell('');
-  }, [title]);
+  useRoomTitle(title);
   return (
     <section className="settings" aria-labelledby={`${id}-title`}>
       <div className="applist-head">

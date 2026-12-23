@@ -70,6 +70,8 @@ export function appConnectionRoutes(ctx: RequestContext): boolean {
       : undefined;
     send(res, 200, {
       who: identity.who ?? null,
+      // The account's own name, for its initials: an address gave the avatar the address's first letter.
+      ...(identity.id && identity.name ? { name: identity.name } : {}),
       header: signedIn?.auth ? null : (bound.identityHeader ?? null),
       signedIn: Boolean(signedIn?.auth),
       ...(signedIn?.auth ? { accountId: identity.id, appId: signedIn.app.app.id } : {}),

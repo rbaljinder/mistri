@@ -632,6 +632,13 @@ describe('the page', () => {
     expect(await screen.findByRole('menuitem', { name: 'Save view…' })).toBeEnabled();
   });
 
+  test('a list this person is refused offers no Views to save', async () => {
+    draw(`task priority = 2 ${PLUMBING}`);
+    await screen.findByRole('button', { name: 'Views' });
+    act(() => (room!.onRefused as (said: string) => void)('Not available'));
+    expect(screen.queryByRole('button', { name: 'Views' })).not.toBeInTheDocument();
+  });
+
   test("a tab click swaps the tab's clause and carries what is typed in the search", async () => {
     const user = userEvent.setup();
     const { navigate } = draw(`task status = open ${PLUMBING}`);

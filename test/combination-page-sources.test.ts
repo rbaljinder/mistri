@@ -56,6 +56,24 @@ export default definePage({
 });
 `;
 
+/* It draws both reads as it opens, so the server reads them before it answers the page. */
+const DRAWN = `import { definePage, Loaded, useRows } from '@mistriwork/mistri/page';
+export default definePage({
+  label: 'Drawn',
+  reads: ['ticket', 'crm.contacts'],
+  component: () => {
+    const tickets = useRows('ticket', { columns: ['id', 'name'] });
+    const contacts = useRows('crm.contacts', { columns: ['id', 'name'] });
+    return (
+      <>
+        <Loaded query={tickets}>{(rows) => <p>{rows.map((row) => String(row.name)).join(', ')}</p>}</Loaded>
+        <Loaded query={contacts}>{(rows) => <p>{rows.map((row) => String(row.name)).join(', ')}</p>}</Loaded>
+      </>
+    );
+  },
+});
+`;
+
 async function serve(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), 'mistri-page-sources-'));
   const api = await startFakeRest();
@@ -63,6 +81,7 @@ async function serve(t: TestContext) {
   mkdirSync(join(appDir, 'pages'), { recursive: true });
   writeFileSync(join(appDir, 'app.json'), JSON.stringify(APP));
   writeFileSync(join(appDir, 'pages', 'board.page.tsx'), PAGE);
+  writeFileSync(join(appDir, 'pages', 'drawn.page.tsx'), DRAWN);
   const file = join(directory, 'desk.db');
   const seed = new DatabaseSync(file);
   seed.exec(SQL);
@@ -129,7 +148,15 @@ async function serve(t: TestContext) {
     });
     return { status: response.status, body: (await response.json()) as Record<string, any> };
   };
-  return { as, read, run, loaded, api, config, appDir, directory, control };
+  /** The page itself, as a browser opens it. */
+  const open = async (path: string) => {
+    const response = await fetch(`http://${bound.host}:${bound.port}${path}`, {
+      signal: AbortSignal.timeout(20_000),
+      headers: { accept: 'text/html' },
+    });
+    return { status: response.status, html: await response.text() };
+  };
+  return { as, read, run, open, loaded, api, config, appDir, directory, control };
 }
 
 test('combination: a page × a SQL table and an HTTP source reads rows from both, for the role granted both', async (t) => {
@@ -236,4 +263,18 @@ test('combination: a page × an HTTP source: the queries step plans the SQL read
   );
   assert.ok(!report.problems.some((problem) => problem.code === 'query-invalid'));
   assert.equal(f.api.seen.length, before, 'check plans SQL and never calls the API');
+});
+
+test('combination: a page × an HTTP source that is down opens for a signed-in person, who is told in its place', async (t) => {
+  const f = await serve(t);
+  f.as('both');
+  const up = await f.open('/drawn');
+  assert.equal(up.status, 200);
+  assert.match(up.html, /Printer jam/);
+  await f.api.close();
+  const down = await f.open('/drawn');
+  assert.equal(down.status, 200, "a bare 503 is the browser's own error page, with the tickets that did answer behind it");
+  assert.match(down.html, /id="content"/);
+  assert.equal((await f.read('ticket', false)).status, 200);
+  assert.ok((await f.read('crm.contacts')).status >= 500, 'the read itself still says it failed');
 });

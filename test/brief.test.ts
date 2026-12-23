@@ -256,6 +256,35 @@ describe('mistri new --brief', () => {
     assert.match(mistri(dir, 'check', '--brief'), /^ok\s*$/);
   });
 
+  test('a command back to the state the work begins in is a step of the machine, so its button can work', async () => {
+    // A lending desk: check-in takes a tool from on_loan to available, the first state, which no drawn step led into.
+    // The draft offered the button and its own machine refused every press.
+    const block = {
+      app: { name: 'Toolshed', theme: 'workshop' },
+      entities: { tool: { name: 'text!', status: 'choice available|on_loan|in_repair|retired =available' } },
+      roles: { admin: { label: 'Admin', read: true, write: true, commands: ['checkOut', 'checkIn'] } },
+      commands: [
+        { id: 'checkOut', on: 'tool', label: 'Check out', when: 'status = available', set: { status: 'on_loan' } },
+        { id: 'checkIn', on: 'tool', label: 'Check in', when: 'status = on_loan', set: { status: 'available' } },
+      ],
+    };
+    const file = join(root, 'back.md');
+    writeFileSync(file, document(block));
+    const dir = join(root, 'back');
+    const log = console.log;
+    console.log = () => {};
+    try {
+      assert.equal(await runNewApp(['--brief', file, dir]), 0);
+    } finally {
+      console.log = log;
+    }
+    const resources = readFileSync(join(dir, 'resources.ts'), 'utf8');
+    assert.match(resources, /available: \{ on: \{ checkOut: 'on_loan'/);
+    assert.match(resources, /on_loan: \{ on: \{[^}]*checkIn: 'available'/);
+    mistri(dir, 'migrate', 'stores', 'up');
+    assert.match(mistri(dir, 'check', '--brief'), /^ok\s*$/);
+  });
+
   test('refuses a brief that cannot be read and a folder that is not empty, before writing anything', async () => {
     const quiet = console.error;
     console.error = () => {};

@@ -34,7 +34,7 @@ export async function showConsent(request) {
     return;
   }
   const look = /** @type {Record<string, any> | undefined} */ (view.look);
-  if (look) applyAppTheme(true, { id: look.id, ui: { theme: look.theme, customThemes: look.customThemes } });
+  if (look) applyAppTheme(true, { id: look.id, chartless: true, ui: { theme: look.theme, customThemes: look.customThemes } });
   const brand = shellQuery('.brand-name');
   if (brand) brand.textContent = view.app.name;
   applyBrandLogo(shellQuery('.brand-mark'), look?.logo, view.app.name, look?.icons);

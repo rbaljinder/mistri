@@ -182,6 +182,14 @@ export const Metric = memo(function Metric({
      stood on the card as three heavy dots. Heard as "…" still (heard, below). */
   const figure = shown === '…' ? <span className="sk-bar home-card-wait" aria-hidden="true" /> : shown;
   let delta: ReactNode = null;
+  /* Read, and there was no earlier figure (a sum over no rows): said in the line held for the change, which would
+     otherwise stand empty under the figure for as long as the card does. */
+  if (section.compare && !section.error && now.data != null && then.data === null)
+    delta = (
+      <span className="dash-delta">
+        <span className="dash-delta-none">{sayCopy('nothingEarlier')}</span>
+      </span>
+    );
   /* The change's news; the trend beside it stays neutral, so the one figure that judges is the one that wears the color. */
   let tone = '';
   if (section.compare && now.data != null && then.data != null) {

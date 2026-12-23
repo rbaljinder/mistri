@@ -27,6 +27,7 @@ import {
   VISUAL_THEME_KEY,
   VISUAL_THEME_REGISTRY_EVENT,
   WORKBENCH_VISUAL_THEME_KEY,
+  readerOverridesAppTheme,
 } from './visualTheme.js';
 import type { ThemeDefinition } from '../../../engine/src/shared/theme.js';
 import type { ResolvedBranding } from '../../../mistri/src/shared/branding.js';
@@ -367,6 +368,22 @@ test.each(THEME_PRESETS)('$label offers the twelve palettes, its own colors unde
   setVisualPalette('crimson');
   expect(visualPaletteChoice()).toBe('crimson');
   expect(visualThemePalette(false).accent).not.toBe(preset.light.accent);
+});
+
+test("an App's own accent leaves no palette to pick, wears no earlier pick, and is the color its looks are shown in", () => {
+  configureVisualThemes([], 'lumen', true, undefined, 'branded');
+  setVisualPalette('crimson');
+  expect(readerOverridesAppTheme()).toBe(true);
+  configureVisualThemes([], 'lumen', true, undefined, 'branded', { accent: '#2258cf' });
+  expect(visualPaletteOptions()).toEqual([]);
+  expect(visualPaletteChoice()).toBe('cobalt');
+  expect(readerOverridesAppTheme()).toBe(false);
+  expect(new Set(visualThemeOptions().map((theme) => theme.swatches[1]))).toEqual(new Set(['#2258cf']));
+  setVisualPalette('moss');
+  expect(visualPaletteChoice()).toBe('cobalt');
+  // The App drops its accent: the reader's pick was kept, and is worn again.
+  configureVisualThemes([], 'lumen', true, undefined, 'branded');
+  expect(visualPaletteChoice()).toBe('crimson');
 });
 
 test('palette preferences restore per App and theme; retired choices fall back safely', () => {

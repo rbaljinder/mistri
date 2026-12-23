@@ -8,6 +8,7 @@ export const say = defineMessages({
   lookupUnavailable: 'Lookup unavailable.',
   couldNotLoadRecordsClose: 'Could not load records. Close and reopen to retry.',
   noRecordsAvailable: 'No records available.',
+  searchMore: 'Search…',
   typeANameAndPick: 'Type a {name} name and pick — or an id.',
   backToTheUnfiltered: 'Back to the unfiltered table',
 });

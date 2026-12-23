@@ -665,7 +665,7 @@ describe('mistri check --design', () => {
     const [said] = railed(eight, 'side', { rowActions: true });
     assert.equal(
       said.text,
-      'its 8 columns stand beside the filter rail and the side menu, where a desk has room for about 583px of columns: ' +
+      'its 8 columns stand beside the filter rail and the side menu, where a 1280px window has room for about 583px of columns: ' +
         "5 are drawn and ['boxes', 'total', 'is_rush'] are left out, keeping the first, the name and the status → show the ones that matter most, first: " +
         "show: ['id', 'customer_id', 'ordered_on', 'carrier', 'status']; or put the filters above the rows: drop filterBar: 'rail'.",
     );
@@ -801,7 +801,7 @@ describe('mistri check --design', () => {
     const said = designLint(composed, [article], schema).find((finding) => finding.code === 'aside-columns');
     assert.match(
       said?.text ?? '',
-      /"Lines" \(5 columns, 4 drawn\) stands in the article's reading column, where a desk has room for about 640px/,
+      /"Lines" \(5 columns, 4 drawn\) stands in the article's reading column, where a 1280px window has room for about 640px/,
     );
     assert.ok(!codes({ ...article, layout: undefined }).includes('aside-columns'));
   });

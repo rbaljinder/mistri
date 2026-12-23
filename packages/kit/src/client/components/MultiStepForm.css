@@ -132,7 +132,10 @@
     background: var(--line);
   }
   .multi-step-list > li.is-done:not(:last-child)::before { background: var(--accent); }
-  .multi-step-mark { position: relative; z-index: 1; background: var(--surface); }
+  .multi-step-mark { position: relative; z-index: 1; }
+  /* The rail runs behind a mark with nothing in it. A done step keeps the accent its check is drawn over
+     (features.css): on the surface the check was the surface's own color in the dark. */
+  li:not(.is-done) > * > .multi-step-mark { background: var(--surface); }
   .is-current .multi-step-mark { box-shadow: 0 0 0 3px var(--accent-soft); }
 
   /* The review's sections, rows and Change are every stepped form's (FormSurface.css, .intake-review); a section's

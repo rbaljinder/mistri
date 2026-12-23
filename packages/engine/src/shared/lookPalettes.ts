@@ -16,7 +16,7 @@
  * chart series apart for color-blind readers.
  */
 import type { ThemeBase, ThemeColorsOver } from '../../schema/theme.js';
-import { chartPairFailure, linear, oklab } from './chartSeparation.js';
+import { ledSeries, linear, oklab } from './chartSeparation.js';
 
 /** One mode of a palette: the hue at each depth a look draws it. */
 interface PaletteMode {
@@ -340,49 +340,6 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
     },
   },
 ];
-
-/** How far apart two series are to the reader who tells them apart least (OKLab ΔE ×100), and whether every reader
-    does (chartSeparation.ts). */
-function apart(a: string, b: string): boolean {
-  return !chartPairFailure(a, b);
-}
-function nearness(a: string, b: string): number {
-  const x = oklab(linear(a)),
-    y = oklab(linear(b));
-  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
-}
-
-/**
- * A look's series led by a palette's hue. The lead takes the first place and the look's series follow in their own
- * order, less the lead where it is one of them, else less the one nearest it, so a chart never shows two of a hue.
- * Where a neighbor would sit too close to the one before it for a color-blind reader, the next that reads apart takes
- * its place: the first order, in the look's own, in which every neighbor does. Where none does without the nearest,
- * the next nearest is left out instead; a look whose series cannot be set apart at all keeps its own order.
- */
-function ledSeries(series: readonly string[], lead: string): string[] {
-  const own = series.findIndex((color) => color.toLowerCase() === lead.toLowerCase());
-  const leaving =
-    own >= 0 ? [own] : series.map((_, index) => index).sort((a, b) => nearness(series[a]!, lead) - nearness(series[b]!, lead));
-  for (const left of leaving) {
-    const rest = series.filter((_, index) => index !== left);
-    const order: string[] = [];
-    const used = new Set<number>();
-    const place = (before: string): boolean => {
-      if (order.length === rest.length) return true;
-      for (let index = 0; index < rest.length; index++) {
-        if (used.has(index) || !apart(before, rest[index]!)) continue;
-        used.add(index);
-        order.push(rest[index]!);
-        if (place(rest[index]!)) return true;
-        order.pop();
-        used.delete(index);
-      }
-      return false;
-    };
-    if (place(lead)) return [lead, ...order];
-  }
-  return [lead, ...series.filter((_, index) => index !== leaving[0])];
-}
 
 /**
  * One palette as a look draws it, in one mode: the roles the look lets the hue reach, as spec colors.

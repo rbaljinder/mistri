@@ -16,7 +16,7 @@ grants or sign-in needs a restart (`mistri docs reload-and-restart`).
   schema cannot change or the target is in another database, where it cannot
   filter, sort or roll up (`mistri docs relationships`). The generated
   `References` type lists every hop —
-  [lintel/mistri-schema.d.ts:74](../../../examples/apps/lintel/mistri-schema.d.ts#L74).
+  [lintel/mistri-schema.d.ts:85](../../../examples/apps/lintel/mistri-schema.d.ts#L85).
 - **Name every source**, the first too: other sources' tables are
   `source.table` in every view, path and grant, and sources on different
   connections share no joins or transactions; one PostgreSQL database with

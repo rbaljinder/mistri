@@ -203,7 +203,7 @@ form: {
 ```
 
 A long application, public or signed in, is a `commandForm` with
-`style: 'intake'` — [lintel/views.ts:244](../../../examples/apps/lintel/views.ts#L244);
+`style: 'intake'` — [lintel/views.ts:245](../../../examples/apps/lintel/views.ts#L245);
 a public one starts from `npx @mistriwork/mistri new --template intake`
 (`mistri docs command-forms`):
 

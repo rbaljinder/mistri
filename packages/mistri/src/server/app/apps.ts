@@ -233,6 +233,9 @@ export interface LoadedApp {
   /** Its commands module, when it has one: `--commands`, or commands.ts beside the manifest. Each command at the
       version its contract holds in authority.lock; the App's command names were resolved from it. */
   commands?: { file: string; registry: BusinessCommandRegistry };
+  /** What refused the App, where a run reads the part of it that loaded (cli/appTargets.ts): what is missing from it
+      is missing for these reasons, and is not said to be the App's. */
+  refused?: readonly string[];
   /** Its free-form pages' loaders, by name: the commands module's `loaders` export (commands/pageLoaders.ts). */
   loaders?: Readonly<Record<string, PageLoader>>;
   /** Its human checks, by name: the commands module's `challenges` export, one of which `auth.challenge` names

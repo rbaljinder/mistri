@@ -143,6 +143,8 @@ export function RecordPageBody({
   if (result.status === 'error') return <p className="note">{result.message}</p>;
   if (result.status === 'missing') return <p className="note">{say('thisRecordIsNoLonger')}</p>;
   if (!content) return <p className="note">{say('common.reading')}</p>;
+  if (only === 'history' && !content.page.sections.some((section) => section.kind === only))
+    return <p className="note">{say('noHistory')}</p>;
   return (
     <>
       {result.status === 'ready' && result.refreshFailed && (

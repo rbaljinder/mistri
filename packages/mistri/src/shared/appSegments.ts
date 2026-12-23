@@ -29,6 +29,7 @@ import { humanName, isRecord } from '@mistriwork/engine/shared/model.js';
 import { fieldLabel } from './command.js';
 import { columnKind, findTable, tableNamed, type DatabaseSchema, type TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { TAGS_COLUMN } from '@mistriwork/engine/shared/tagLists.js';
+import { readEach } from '@mistriwork/engine/shared/refusal.js';
 import { distance, nearest } from '@mistriwork/engine/shared/suggest.js';
 
 /** Words the language already reads where a condition stands, or a clause: never a segment's name. */
@@ -465,21 +466,17 @@ export function tabNameProblem(table: TableMeta, word: string): string | undefin
 }
 
 function unfoldTabs(tabs: readonly unknown[], book: SegmentBook, resource: string, at: string): unknown[] {
-  /* Every tab that writes its own query, said at once: renaming them one load at a time is how a field report
-     met `today` (a word of the language) after the others were done. */
-  const own = tabs.flatMap((tab, i) => {
-    if (!isRecord(tab) || tab.query === undefined) return [];
-    const name = segmentName(typeof tab.label === 'string' ? tab.label : 'segment');
-    const safe = LANGUAGE_WORDS.has(name) ? `${name}_only` : name;
-    return [
-      `${at}, tab ${i + 1} writes its own "query". A tab names a segment: declare it on the resource ` +
-        `(resources.${resource}.segments: { ${safe}: { query: ${JSON.stringify(tab.query)}, label: ${JSON.stringify(typeof tab.label === 'string' ? tab.label : readable(name))} } }) and name it here ('${safe}')` +
-        (safe === name ? '.' : `; "${name}" is a word of the query language, so it cannot be a segment's name.`),
-    ];
-  });
-  if (own.length) throw new Error(own.join('\n'));
-  return tabs.map((tab, i) => {
+  return readEach(tabs, (tab, i) => {
     const here = `${at}, tab ${i + 1}`;
+    if (isRecord(tab) && tab.query !== undefined) {
+      const name = segmentName(typeof tab.label === 'string' ? tab.label : 'segment');
+      const safe = LANGUAGE_WORDS.has(name) ? `${name}_only` : name;
+      throw new Error(
+        `${here} writes its own "query". A tab names a segment: declare it on the resource ` +
+          `(resources.${resource}.segments: { ${safe}: { query: ${JSON.stringify(tab.query)}, label: ${JSON.stringify(typeof tab.label === 'string' ? tab.label : readable(name))} } }) and name it here ('${safe}')` +
+          (safe === name ? '.' : `; "${name}" is a word of the query language, so it cannot be a segment's name.`),
+      );
+    }
     const named = typeof tab === 'string' ? tab.trim() : isRecord(tab) && typeof tab.segment === 'string' ? tab.segment.trim() : undefined;
     if (named === undefined) return tab;
     const implicit = Object.hasOwn(book[resource] ?? {}, named) ? undefined : implicitTab(book, resource, named, here);

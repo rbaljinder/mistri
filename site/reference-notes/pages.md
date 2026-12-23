@@ -16,10 +16,11 @@ A page takes its resource and its sections, and optionally `path`, `listTabs`,
 `'showcase'` (a gallery first with a panel of 1 to 3 aside sections beside it,
 then the rest at full width) or `'article'` (one column at a reading measure,
 no aside), or `'record'`, the record's own main column and aside. Left out,
-the page is drawn in the one its sections make: a gallery first is a showcase,
-a timeline ending the main column with no list there a conversation, the
-record's long text with its facts alone an article, anything else the record's
-own (`mistri check --defaults` says which and why).
+the page is drawn in the one its sections make: a gallery first is a showcase
+when its aside is one section or holds a `headline()` (a longer rail would stand
+taller than the photos and leave a hole under them), a timeline ending
+the main column with no list there a conversation, the record's long text with
+its facts alone an article, anything else the record's own (`mistri check --defaults` says which and why).
 A page's `layout` names a shape from that fixed set, where a dashboard's
 `areas` draws its own grid ([dashboard areas](/docs/dsl-views/#viewskinddashboardareas)). It is called by its resource's `noun`, so `page('issue', [...])`
 carries no label of its own. A page may also be a file under `pages/`.

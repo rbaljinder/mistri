@@ -4,7 +4,7 @@
  * and package/database naming helpers for `mistri --scaffold-app`.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
 import { formatScripts, oxfmtConfigText, oxfmtRange } from './formatterConfig.js';
@@ -252,7 +252,9 @@ export function renderProjectFiles(
       : []),
     ...(database && 'sqlite' in database
       ? [
-          'Run these commands from this directory. The generated SQLite configuration uses an absolute database path, so an explicit `--config` also works from another directory. Update that path if you move the database.',
+          isAbsolute(database.sqlite)
+            ? 'Run these commands from this directory. The generated SQLite configuration uses an absolute database path, so an explicit `--config` also works from another directory. Update that path if you move the database.'
+            : `Run these commands from this directory: \`mistri.json\` names the database as \`${database.sqlite}\`, beside it.`,
           '',
           'For existing configurations, relative SQLite paths resolve from the process working directory, not from the config file or App directory.',
           '',

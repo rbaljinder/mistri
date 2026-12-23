@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { textMeasure } from './textMeasure.js';
+import { textMeasure, valueElement } from './textMeasure.js';
 
 /* A canvas that measures in the metrics of whichever face is there: 10px a character in the fallback, 12px once the
    webfont has loaded, as a real one does. */
@@ -48,4 +48,17 @@ describe('textMeasure', () => {
     expect(measure('abcd')).toBe(48);
     expect(textMeasure('400 15px Barlow, sans-serif')).toBe(measure);
   });
+});
+
+it("a cell is measured in its value's type, never in the smaller type of the unit beside it", () => {
+  const cell = (html: string) => {
+    const td = document.createElement('td');
+    td.innerHTML = html;
+    return td;
+  };
+  const size = cell('<span class="num-value">480<span class="num-unit"> sq ft</span></span>');
+  expect(valueElement(size).className).toBe('num-value');
+  expect(valueElement(cell('<i>MR</i><b>Morgan Reyes</b>')).tagName).toBe('B');
+  const bare = cell('42');
+  expect(valueElement(bare)).toBe(bare);
 });

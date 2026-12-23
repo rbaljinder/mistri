@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
@@ -198,10 +199,27 @@ describe('v1.22.0 Shell-First Layouts & Presentations', () => {
       expect(screen.getAllByText('Best').length).toBeGreaterThanOrEqual(2);
 
       fireEvent.click(screen.getByRole('button', { name: 'Compare with AI' }));
-      expect(onOpenAssistant).toHaveBeenCalledWith(expect.objectContaining({ mode: 'sidebar' }));
+      expect(onOpenAssistant).toHaveBeenCalledWith({
+        text: 'Compare Vertex DB and Pulse Store. What are the trade-offs?',
+        mode: 'sidebar',
+      });
     } finally {
       release();
     }
+  });
+
+  test('CompareMatrix promises no AI comparison where there is no assistant to make it', () => {
+    render(
+      <CompareMatrix
+        table={VENDOR_TABLE}
+        rows={[
+          { id: 1, name: 'Vertex DB', tier: 'Enterprise' },
+          { id: 2, name: 'Pulse Store', tier: 'Growth' },
+        ]}
+        spec={{ kind: 'compare', primary: 'name', aiSummary: true, groups: [{ label: 'Plan', fields: ['tier'] }] }}
+      />,
+    );
+    expect(document.querySelector('.cmp-ai-banner')).toBeNull();
   });
 
   test('InboxLayout submits replies via onReply, preserves draft on failure, and omits stub composer without onReply', async () => {
@@ -260,8 +278,7 @@ describe('v1.22.0 Shell-First Layouts & Presentations', () => {
       { level: 4, text: 'Substep' },
     ]);
 
-    const onAddComment = vi.fn().mockResolvedValue(undefined);
-    render(
+    const layout = (comments?: ReactNode) => (
       <DocsLayout
         list={
           <DocsTree
@@ -277,11 +294,12 @@ describe('v1.22.0 Shell-First Layouts & Presentations', () => {
         selected
         detailTitle="Engineering Handbook"
         bodySource={'# Architecture\n## Storage Engine\n#### WAL Checkpoints'}
-        comments={[{ id: 'c1', author: 'Ada', text: 'Looks sharp!', time: 'Just now' }]}
-        onAddComment={onAddComment}
-        docs={{ body: 'body', drawer: ['outline', 'comments', 'assistant'] }}
-      />,
+        commentsContent={comments}
+        record={{ status: 'published', owner: 'Ada Lovelace', updated_at: null }}
+        docs={{ body: 'body', status: 'status', owner: 'owner', updatedAt: 'updated_at', drawer: ['outline', 'comments', 'assistant'] }}
+      />
     );
+    const view = render(layout(<p>Looks sharp!</p>));
 
     expect(screen.getAllByText('Engineering Handbook').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('Onboarding Guide')).toBeTruthy();
@@ -291,6 +309,12 @@ describe('v1.22.0 Shell-First Layouts & Presentations', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /comments/i }));
     expect(screen.getByText('Looks sharp!')).toBeTruthy();
+
+    // Its status and owner stand under the title; a date it does not have is not said.
+    expect(document.querySelector('.docs-meta')?.textContent).toBe('publishedOwnerAda Lovelace');
+    // A tab with nothing behind it is not offered.
+    view.rerender(layout());
+    expect(screen.queryByRole('tab', { name: /comments/i })).toBeNull();
   });
 
   test('DeckView orders slides, steps with keyboard arrows, displays KPI cards, and toggles Present mode', () => {

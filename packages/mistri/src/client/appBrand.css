@@ -73,7 +73,7 @@
    A tenant's picture stays a picture. `:root:root` to stand over the bar's own sizes above. */
 /* The mark and the heading are one block: a mark (a tile, or a picture as tall as wide: SignIn.tsx) beside the heading,
    level with its first line, and a wordmark over it. A long heading wraps in its own column and the mark keeps its size. */
-.signin-head { --signin-mark: 36px; display: grid; gap: var(--space-5); }
+.signin-head { --signin-mark: 36px; display: grid; gap: var(--space-5); margin-block-end: var(--space-3); }
 .signin-head[data-mark='inline'] { grid-template-columns: auto minmax(0, 1fr); align-items: start; column-gap: var(--space-4); }
 /* The heading is at least the mark's height with its first line centred in it, so the two centre together, and a
    heading of several lines keeps the mark on its first. */

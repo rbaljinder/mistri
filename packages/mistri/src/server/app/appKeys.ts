@@ -26,6 +26,7 @@ export const LOADED_APP_KEYS = [
   'routes',
   'middleware',
   'modules',
+  'refused',
 ] as const satisfies readonly (keyof LoadedApp)[];
 /* A key added to LoadedApp and not above fails to compile here. */
 const everyLoadedAppKey: Exclude<keyof LoadedApp, (typeof LOADED_APP_KEYS)[number]> extends never ? true : never = true;

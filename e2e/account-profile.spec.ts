@@ -52,16 +52,27 @@ test.describe('built-in own-account profile', () => {
           probe.style.color = 'var(--ink)';
           // A field's edge is the control border, at 3:1 (design.md, Access), not the section hairline.
           probe.style.border = '1px solid var(--line-control)';
+          // One that is shown and not changed here is quieter: the raised ground and the hairline (visualThemes.css).
+          probe.style.outline = '1px solid var(--line)';
+          probe.style.columnRule = '1px solid var(--raised)';
           node.append(probe);
           const style = getComputedStyle(probe);
-          const result = { background: style.backgroundColor, color: style.color, border: style.borderColor };
+          const result = {
+            background: style.backgroundColor,
+            color: style.color,
+            border: style.borderColor,
+            quietBorder: style.outlineColor,
+            quietGround: style.columnRuleColor,
+          };
           probe.remove();
           return result;
         });
         /* A section of a page stands on the page's own ground, in its ink: no box of its own to dress. */
         await expect(dialog).toHaveCSS('color', tokens.color);
         await expect(dialog.getByLabel('Name', { exact: true })).toHaveCSS('background-color', tokens.background);
-        await expect(dialog.getByLabel('Email', { exact: true })).toHaveCSS('border-top-color', tokens.border);
+        await expect(dialog.getByLabel('Name', { exact: true })).toHaveCSS('border-top-color', tokens.border);
+        await expect(dialog.getByLabel('Email', { exact: true })).toHaveCSS('border-top-color', tokens.quietBorder);
+        await expect(dialog.getByLabel('Email', { exact: true })).toHaveCSS('background-color', tokens.quietGround);
         await expect(dialog.getByRole('button', { name: 'Save name' })).toBeDisabled();
         await expect(dialog.getByRole('button', { name: 'Save name' })).toHaveCSS('opacity', '0.5');
         const box = await dialog.boundingBox();

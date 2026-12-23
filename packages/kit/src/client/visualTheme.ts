@@ -39,6 +39,8 @@ let palettePreferences = new Map<string, string>();
 let inApp = false;
 let locked = false;
 let isolated = false;
+/** The App's own accent as it stands on the light ground, where it names one: it is worn over every look's. */
+let appAccent: string | undefined;
 
 /**
  * A look a host product declares for its own screens (the database browser's Workbench): its own stylesheet, worn
@@ -66,7 +68,7 @@ const LOOK_ID = /^[a-z][a-z0-9-]{0,47}$/;
 let hostLooks: readonly HostLook[] = [];
 
 const swatches = (theme: ThemeDefinition) =>
-  [theme.light.navGround ?? theme.light.surface, theme.light.accent, theme.light.chart2 ?? theme.light.ink] as const;
+  [theme.light.navGround ?? theme.light.surface, appAccent ?? theme.light.accent, theme.light.chart2 ?? theme.light.ink] as const;
 
 /** The built-in looks, then the App's own themes. */
 export function visualThemeOptions(): Array<{ value: string; label: string; swatches: readonly string[] }> {
@@ -160,7 +162,7 @@ export function appVisualTheme(): string | undefined {
 /** Whether the reader's own pick (a theme, or a palette of the App's theme) is what is worn instead of the App's. */
 export function readerOverridesAppTheme(): boolean {
   const own = appVisualTheme();
-  return own !== undefined && (visualThemeChoice() !== own || palettePreferences.has(paletteScope(own)));
+  return own !== undefined && (visualThemeChoice() !== own || (!appAccent && palettePreferences.has(paletteScope(own))));
 }
 
 /** Back to the App's own theme and palette: the reader's picks for this App are forgotten, not replaced by new ones. */
@@ -184,9 +186,11 @@ export function resetVisualTheme() {
 const ownColorsArePalette = (theme: ThemeDefinition) =>
   themePreset(theme.id) === theme && Boolean(theme.palettes?.some((palette) => palette.id === theme.defaultPalette));
 
-/** Palette choices belong to their theme, not to an unrelated App using the same slug. */
+/** Palette choices belong to their theme, not to an unrelated App using the same slug. An App with an accent of its
+    own offers none: its accent is worn over the palette's, so a pick recolored the main button and the menu's mark
+    and left the links and tabs in the App's color, two brands on one page. */
 export function visualPaletteOptions(): Array<{ value: string; label: string; swatches: readonly string[] }> {
-  if (!kitLookWorn()) return [];
+  if (!kitLookWorn() || appAccent) return [];
   const theme = selectedThemeBase();
   return [
     ...(ownColorsArePalette(theme) ? [] : [{ value: 'default', label: say('default'), swatches: swatches(theme) }]),
@@ -204,7 +208,8 @@ function paletteChoiceFor(theme: ThemeDefinition): string {
   const offered = (value: string | undefined): value is string =>
     value === 'default' || Boolean(theme.palettes?.some((palette) => palette.id === value));
   const preferred = named(palettePreferences.get(paletteScope(theme.id)));
-  if (!locked && offered(preferred)) return preferred;
+  /* A pick made before the App named its accent is kept and not worn: there is no menu left to undo it with. */
+  if (!locked && !appAccent && offered(preferred)) return preferred;
   const authored = named(authoredPalette);
   if (theme.id === authoredPreset && offered(authored)) return authored;
   const fallback = theme.defaultPalette;
@@ -242,7 +247,7 @@ export function configureVisualThemes(
   app = false,
   palette?: string,
   scope = '',
-  policy: { locked?: boolean; isolated?: boolean } = {},
+  policy: { locked?: boolean; isolated?: boolean; accent?: string } = {},
 ) {
   if (!app) {
     themes = [];
@@ -259,7 +264,8 @@ export function configureVisualThemes(
     authoredPalette !== palette ||
     appScope !== scope ||
     locked !== Boolean(policy.locked) ||
-    isolated !== Boolean(policy.isolated);
+    isolated !== Boolean(policy.isolated) ||
+    appAccent !== policy.accent;
   registered = themes;
   authoredPreset = preset;
   authoredPalette = palette;
@@ -267,6 +273,7 @@ export function configureVisualThemes(
   inApp = app;
   locked = Boolean(policy.locked);
   isolated = Boolean(policy.isolated);
+  appAccent = policy.accent;
   apply();
   if (changed) window.dispatchEvent(new Event(VISUAL_THEME_REGISTRY_EVENT));
 }
@@ -612,6 +619,12 @@ export function visualThemeScheme(): ThemeDefinition['scheme'] {
 
 export function visualThemePalette(dark: boolean): ThemePalette {
   return selectedThemeDefinition()[dark ? 'dark' : 'light'];
+}
+
+/** Whether what is worn is a built-in look, whose chart series make room for an App's accent (themePresets.ts). */
+export function builtInLookWorn(): boolean {
+  const theme = selectedThemeBase();
+  return themePreset(theme.id) === theme;
 }
 
 /** The worn theme's part styles as custom properties, written where the App's accent is (appTheme.js) so a part in

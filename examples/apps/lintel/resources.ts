@@ -57,7 +57,7 @@ export const resources = {
       // Cents a square foot, said as dollars; its caption, "Per ft²", is the unit, so no cell repeats it.
       rent_per_sqft: dollars,
       // A studio has no bedroom to count: said as the word a listing uses, not "0 bd".
-      bedrooms: { values: { 0: 'Studio' } },
+      bedrooms: { unit: 'bd', values: { 0: 'Studio' } },
       status: {
         // A vacant home is income to chase, not an alarm: warning, with the notice and turnover ahead of it in info.
         tone: { occupied: 'good', notice: 'info', vacant: 'warn', turnover: 'info' },

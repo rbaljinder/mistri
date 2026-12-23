@@ -16,6 +16,8 @@
   border: var(--panel-border-width, 1px) solid var(--line); border-radius: var(--radius-lg, var(--radius));
   background: var(--surface); box-shadow: var(--shadow-control);
 }
+/* What the form is drawn on, for its foot (MultiStepForm.css): on the page's tint the buttons stood in a strip of their own. */
+.form-page:not([data-presentation='dialog']) > form { --form-ground: var(--surface); }
 .form-page:not([data-presentation='dialog']) > form, .form-receipt-card { padding: var(--space-7); }
 .form-page :is(h1, .form-page-description, .form-page-failure) {
   overflow-wrap: anywhere;
@@ -36,15 +38,15 @@
     z-index: 1;
     background: var(--surface);
     padding-block: var(--space-4);
+    /* Room for it at the screen's foot; at rest the card's own padding is the room. */
+    margin-block-end: calc(-1 * var(--space-4));
   }
   .form-page[data-presentation='page'] > form > .command-fields :focus {
     scroll-margin-block-end: calc(var(--form-control-h) + var(--space-8));
   }
 }
-.form-page[data-presentation='page']:not([data-style='intake']) > .eyebrow {
-  border-inline-start: var(--space-1h) solid var(--accent);
-  padding-inline-start: var(--space-3);
-}
+/* The bar over the page has just said the name: saying it again under it is one line more before the title. */
+:root:has(.brand-name) .form-page[data-presentation='page'] > .eyebrow { display: none; }
 .form-unsent {
   margin: 0;
   padding: var(--space-3) var(--space-4);

@@ -227,12 +227,21 @@ export function chooseLayout(page: PageDef): { layout: PageLayoutWord; why: stri
   const first = main[0];
   if (first?.kind === 'list' && first.presentation === 'gallery') {
     const no = refusal(page, 'showcase');
-    if (!no)
+    /* The panel stands beside the photos alone, so one taller than they are leaves a hole under them until the body
+       begins. A price or one section is a panel; a rail of facts, a card and the history is a record's own aside, which
+       the main column runs on beside. */
+    const panel = page.sections.filter(inAside);
+    const rail = panel.length > 1 && !panel.some((section) => section.kind === 'fields' && section.presentation === 'headline');
+    if (!no && !rail)
       return {
         layout: 'showcase',
         why: `it opens with the gallery${quoted(first)}, with a panel beside it`,
       };
-    missed.push(`it opens with a gallery, but a showcase would refuse it: ${no}`);
+    missed.push(
+      no
+        ? `it opens with a gallery, but a showcase would refuse it: ${no}`
+        : `it opens with a gallery, but its aside is a rail of ${panel.length} sections with no headline(), taller than photos (say layout: 'showcase' to have it all the same)`,
+    );
   } else missed.push('it opens with no gallery');
   const thread = main.find((section) => section.kind === 'timeline');
   if (thread) {

@@ -435,3 +435,41 @@ test('a refused key still hands check and the schema types the App the rest of t
     assert.ok(partial?.resources && 'task' in partial.resources);
   }
 });
+
+test("one run says every mistake among a page's sections and a list's tabs", () => {
+  const problems = (app: Fragment) => {
+    try {
+      parse(app);
+    } catch (error) {
+      return (error as AppProblems).problems;
+    }
+    return [];
+  };
+  const page = problems({
+    pages: {
+      task: {
+        base: 'task',
+        sections: [{ kind: 'note', text: 'hello', tone2: 1 }, { kind: 'nonsense' }, { kind: 'fields' }, { kind: 'list' }],
+      },
+    },
+  });
+  for (const section of [1, 2, 4])
+    assert.ok(
+      page.some((problem) => problem.includes(`section ${section}`)),
+      `section ${section} in ${JSON.stringify(page)}`,
+    );
+  const tabs = problems({
+    views: {
+      tasks: {
+        ...LIST,
+        tabs: [
+          { label: 'Mine', query: 'name = me' },
+          { segment: 'status', show: ['name'] },
+          { label: 'Late', query: 'name = x' },
+        ],
+      },
+    },
+  });
+  assert.equal(tabs.length, 3, JSON.stringify(tabs));
+  for (const [i, problem] of tabs.entries()) assert.match(problem, new RegExp(`tab ${i + 1}\\b`));
+});

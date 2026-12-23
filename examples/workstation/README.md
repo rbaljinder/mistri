@@ -12,5 +12,6 @@ A complete, system/light-first research workstation generated from ~70 lines of 
 
 ```sh
 node examples/workstation/seed.mjs
+npx mistri migrate stores up --config examples/workstation/mistri.json --app examples/workstation   # where a record's history is kept
 npx mistri --config examples/workstation/mistri.json --app examples/workstation
 ```

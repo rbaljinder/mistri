@@ -151,8 +151,24 @@ export function humanName(name: string): string {
     .join(' ');
 }
 
-/* The same set as the client's CAPS, kept identical by test/mirrors.test.ts. */
-const HUMAN_CAPS = new Set(['id', 'url', 'uuid', 'sku', 'api', 'ip', 'iso', 'sla']);
+/* Words said in capitals: what a database calls things, and what a business counts (`arr` read "Arr" at the head of a
+   column, and `ai_summary` "Ai summary"). Only ones that are no word of their own in lower case. */
+const HUMAN_CAPS = new Set(
+  ['id', 'url', 'uuid', 'sku', 'api', 'ip', 'iso', 'sla', 'ai'].concat([
+    'arr',
+    'mrr',
+    'nrr',
+    'roi',
+    'kpi',
+    'nps',
+    'cac',
+    'ltv',
+    'eps',
+    'ebitda',
+    'yoy',
+    'qoq',
+  ]),
+);
 
 /** What one of a resource's records is called, and more than one, as they read mid-sentence: `noun` on its block.
     appNoun.ts says it where each place needs it. */
@@ -196,7 +212,9 @@ export function displayWord(
     const truth = TRUE_SPELLINGS.includes(text) ? 'true' : FALSE_SPELLINGS.includes(text) ? 'false' : undefined;
     if (truth && Object.hasOwn(rule.values, truth)) return rule.values[truth];
   }
-  if (rule?.humanize && text.trim()) {
+  /* A figure is no word to tidy: said as one, "2" lost the unit its rule gives it ("2 bd") wherever the same rule
+     words another value (`values: { 0: 'Studio' }`). */
+  if (rule?.humanize && text.trim() && !/^-?\d+(\.\d+)?$/.test(text.trim())) {
     const plain = /^[A-Z0-9_]+$/.test(text) ? text.toLowerCase() : text;
     const word = vocabularyWord(plain);
     return word !== plain ? word : humanName(plain);

@@ -359,9 +359,10 @@ export function GanttList({ table, spec, entry, interactive = true, label, refer
                       onFocus={() => setActive(bar.id)}
                       onClick={() => void openRecord(table.id, bar.key, bar.title, 'push', { records })}
                     >
+                      {/* Its days: the row beside it already says its name. */}
                       {!bar.mark && (
                         <span className="gantt-bar-label" aria-hidden="true">
-                          {bar.title}
+                          {weekName.formatRange(bar.first * DAY, bar.last * DAY)}
                         </span>
                       )}
                     </button>

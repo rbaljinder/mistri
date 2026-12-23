@@ -196,6 +196,8 @@ The default frame stays embedded. Lanes stay capped and stack on small screens u
 
 ## Browse a workspace
 
+`LineChart` includes zero on its value axis. For a price or a rate whose movement matters more than its size, pass `valueAxis="fit"` and the axis runs over the readings alone. Bars and areas always keep zero, because their length and fill are read from it.
+
 Use `CardGridView` with `gridHeight="content"` to let the page scroll through a portfolio. The default grid retains its own scroll area. Supply `item.footer` for a custom footer such as a progress bar and a team summary. It replaces the assignee and meta row. Buttons and links in a card act independently of `onCardClick`. A supplied toolbar stays visible when a filter returns zero items.
 
 For a list with a reading pane, use the item form of `SplitView`. Pass `height` to size it to the available space. Without it the default height limits apply. Built-in search hides a filtered-out detail and restores it when the record reappears, unless the reader picked another result.

@@ -28,6 +28,7 @@ import { brandingTenant } from './brandingTenant.js';
 import { AppAccessDenied, authorizeResources, markStableGrant, type ResourceAccess } from '../app/appAccess.js';
 import { compileAppDefinitionValidation } from '../app/appValidation.js';
 import { compileAppTransitions } from '../app/appTransitions.js';
+import { policyWriteRulesOf } from '../policy/appPolicyContext.js';
 import { compileAppStamps, signedInAs, stampInsert, stampUpdate, type StampMoment } from '../app/appStamps.js';
 import { lookupPerson, personKey, unprovenPerson } from '../app/appMe.js';
 import { chosenFor, withChosen } from '../app/appChoices.js';
@@ -405,7 +406,7 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
       await withoutReadAudit(() => learnValueLabels(host.app, policyContext.schema));
       await withoutReadAudit(() => sayFor(host, policyContext.schema, (request) => adapter.query(request)));
       const writable = policy!.writableTables(policyContext);
-      const policyTransitions = compileAppTransitions(policyContext.schema, host.app.app);
+      const policyTransitions = policyWriteRulesOf(policyContext, host.app.app).transitions;
       schema = {
         ...policyContext.schema,
         label: host.app.app.name,

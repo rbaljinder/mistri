@@ -553,7 +553,7 @@ provisionSqliteApiTokenStore(store, { appId: loaded.app.id, storeId: randomUUID(
      mistri's to picture. Signed in as its administrator; the check-in page on tonight's class. */
   {
     id: 'ladle',
-    seed: (db) => run(process.execPath, ['examples/databases/ladle/seed.mjs', db]),
+    seed: (db) => run(process.execPath, ['examples/databases/ladle/seed.mjs', db], { LADLE_TODAY: TODAY }),
     serve: (db) => ['--config', `${db}.json`, '--app', 'examples/apps/ladle'],
     signedOut: [['sign-in', '/sign-in']],
     pages: [

@@ -46,7 +46,7 @@
   .inbox-sender-meta {
     display: flex;
     flex-direction: column;
-    gap: var(--space-0h);
+    gap: var(--space-1);
     min-width: 0;
   }
 
@@ -70,18 +70,6 @@
     align-items: center;
     gap: var(--space-1h);
     flex-wrap: wrap;
-  }
-
-  .inbox-priority-chip {
-    display: inline-flex;
-    align-items: center;
-    padding: var(--space-0h) var(--space-2h);
-    border-radius: var(--pill-radius, 999px);
-    background: var(--raised);
-    font-size: var(--text-2xs);
-    font-weight: 600;
-    text-transform: capitalize;
-    color: var(--ink-muted);
   }
 
   .inbox-thread-body {
@@ -194,6 +182,14 @@
     border-top: 1px solid var(--line);
   }
 
+  .inbox-reply-note {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--ink-muted);
+  }
+
   .inbox-stream {
     list-style: none;
     margin: 0;
@@ -202,13 +198,27 @@
     flex-direction: column;
   }
 
+  :is(.inbox-stream, .inbox-keybar) {
+    --inbox-inset: var(--room-inset);
+  }
+  .pane-sidebar :is(.inbox-stream, .inbox-keybar) {
+    --inbox-inset: var(--space-3);
+    --inbox-foot: color-mix(in srgb, var(--raised) 55%, var(--surface)); /* the pane's own ground (PaneLayout.css) */
+  }
+
   .inbox-item {
     border-bottom: 1px solid var(--line);
+  }
+  /* The key line under the last row draws that rule. */
+  .inbox-item:last-child {
+    border-bottom: 0;
   }
 
   .inbox-row-btn {
     width: 100%;
-    padding: var(--space-3) var(--space-3h);
+    /* On the room's left edge, with its title and search: the marker's 2px are part of the step. */
+    padding: var(--space-3) var(--inbox-inset);
+    padding-inline-start: calc(var(--inbox-inset) - 2px);
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -279,27 +289,32 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-1h);
+    gap: var(--space-3);
+    font-size: var(--text-xs);
+  }
+
+  .inbox-chips .tone {
+    font-size: inherit;
   }
 
   .inbox-sla-chip {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-1);
-    padding: var(--space-0h) var(--space-2);
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2h);
     border-radius: var(--pill-radius, 999px);
-    font-size: var(--text-2xs);
     font-weight: 600;
-    background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
-    color: var(--status-warning);
+    /* How late is late is the App's to say (`display.tone`); on its own it is a time. */
+    background: var(--raised);
+    color: var(--ink-muted);
   }
 
   .inbox-keybar {
     position: sticky;
     bottom: 0;
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--inbox-inset);
     border-top: 1px solid var(--line);
-    background: var(--ground);
+    background: var(--inbox-foot, var(--surface));
     color: var(--ink-muted);
     font-family: var(--mono);
     font-size: var(--text-2xs);

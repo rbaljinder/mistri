@@ -1,9 +1,11 @@
 import type { ThemeDefinition, ThemePalette, ThemePaletteVariant, ThemeRecipes } from '../../schema/theme.js';
+import { withSeriesUnder } from './chartSeparation.js';
 import {
   effectiveThemeDefinition,
   effectiveThemePalette,
   parseScheme,
   THEME_PRESETS,
+  themePreset,
   themeModes,
   withInks,
   type AppAccent,
@@ -597,7 +599,8 @@ export function themeFindings(themes: readonly ThemeDefinition[], own: { accent?
     ['default', ...(theme.palettes ?? []).map((item) => item.id)].flatMap((id) =>
       themeModes(theme).flatMap((mode) => {
         const definition = effectiveThemeDefinition(theme, id);
-        const palette = withInks(effectiveThemePalette(definition[mode], mode === 'dark', own));
+        const worn = effectiveThemePalette(definition[mode], mode === 'dark', own);
+        const palette = withInks(own.accent && themePreset(theme.id) === theme ? withSeriesUnder(definition[mode], worn) : worn);
         const name = id === 'default' ? theme.label : `${theme.label} / ${theme.palettes!.find((item) => item.id === id)!.label}`;
         const at = { themeId: theme.id, paletteId: id, mode };
         return CONTRAST_PAIRS.flatMap(([foreground, background, needs, what]): ThemeFinding[] => {

@@ -239,7 +239,7 @@ ink darker than its hairlines and still quieter than its text.
   inside the first. Body type, headings, names, statuses and a stat's hero figure keep their look's faces. The face is the kit's own, with
   its OFL text beside it and a metric-matched fallback (`IBM Plex Mono Fallback`), declared in `themeFamilies.css`;
   a browser fetches it only when a cell is drawn in it, so a page with no data column asks for nothing. A theme
-  whose data face reaches figures (`type.data.reach: 'figures'`) names its own and wins. Atelier and
+  whose data face reaches figures (`type.data.reach: 'figures'`) names its own and wins. Workshop, Atelier and
   Graphite name no figures face, so theirs follow their text face, digits a column wide: a printed table is set in its text, and Graphite's monospace is for its labels alone, so its figures and a row of its table are read in one face.
   A look's sans is the system's own, and its identity comes from scale,
   weight and tracking — except the looks that ship a face. Workshop is set in
@@ -416,7 +416,12 @@ Theme, palette and color mode are separate choices. A theme owns structure,
 typography and radii; its optional named palettes override colors only, each
 with light and dark values. The existing light/dark pair is its Default
 palette. Preferences offers Palette only when that theme has alternatives,
-and remembers the choice per App and theme. Color mode remains Light, Dark or
+and remembers the choice per App and theme. An App that names its own `accent`
+offers none and wears no earlier pick: its accent stays over every look's, so a
+palette would recolor the main button and leave the links in the App's color.
+The accent leads the charts too, and a built-in look's own series make room for
+it (`chartSeparation.ts`, `seriesUnder`): never two lines of one hue.
+Color mode remains Light, Dark or
 System. Workbench never inherits an App palette. Palette variants must pass
 the same effective-color checks as the original pair.
 
@@ -1265,6 +1270,9 @@ every look, so the picture it keeps reads on whatever page shows it.
   reference, an embedded view, a section that works as its room or offers
   row actions stays a table: a table is for comparing columns, and a name,
   a line and a value are not compared.
+- A figure on a record's page has a caption, not a heading: the label face in
+  the muted ink, 4px over the figure. A section title over one number was the
+  loudest thing on the page.
 - A metric that opens a list says so with an arrow after its label; the whole
   card is the link, and its hover is the look's, colour only.
 - A related list that has nothing may be left out (`empty: 'hide'`) or said in
@@ -1314,6 +1322,16 @@ every look, so the picture it keeps reads on whatever page shows it.
   a Select stand level; a picker is one field too — its box holds the chips
   and the words, and the words draw no second edge. Each look dresses the
   classes the primitives render, never a form's own.
+- **The door is the App's mark, its name and the fields.** No strip, tint or
+  gradient behind the name: the card is the only shape on that screen.
+- **A step is told by its mark.** Ahead: an empty ring. Here: a ring and a dot.
+  Done: a disc filled with the accent, its check in the accent's own ink, so
+  the check is seen by day and by night whatever the accent.
+- **Whose words come first on a form.** Over a public form the App's name
+  stands as an eyebrow where no bar over the page says it (an embedded form);
+  under a brand row, or signed in, the form starts with its title. The title's rule and the form's box are one width. A command
+  dialog's subject (the record it runs on) stands 4px under its title, as one
+  heading. A review's section with no answers says "Nothing filled in."
 - **A command form is quiet until touched.** In every form that runs a
   command or makes a record — a command dialog, a form page in the shell or
   on its own, a public form, a resource's New form, the stepper and the
@@ -1863,6 +1881,11 @@ every look, so the picture it keeps reads on whatever page shows it.
   narrowed, and the note was noise on a card never about time). On a phone the figures sit two to a row, a compact 24px figure that never breaks, an odd run's first taking the row as its lead, the rest in pairs (a lone last one read as an afterthought); one per row made eight figures a column three screens tall. At a desk, `stat: 'icon'` cards stand in equal columns, four to a row, and fold into pairs by the same rule where four do not fit: wrapped as they came, four stood three over one at 1280-1440px. A card's mark sits at its right, level with the label, in every look: standing over the label it set that card's figure 25-50px below its neighbour's, and on a phone each label keeps two lines so a wrapped one moves no figure. In a look on one sheet (Lumen) the label takes only the lines it has: with no icon circle to line up with, the kept line read as a hole. A record's figures under its name sit two to a row on a phone too, an odd run's first taking the row as its lead there as well, and in Lumen a tablet gives each figure at least 160px, so a strip that asks for three beside a side column stands two to a row there: three broke a name in the middle of a word. A row's own head in a table's body (a matrix's
   "Closed won") is a value: it takes the row's hairline and the body's face,
   never the header's rule or a look's label dress.
+- A value axis includes zero: a bar and an area are read as lengths from it.
+  The one exception is a line whose movement is the news and whose size is
+  said beside it, a price or a rate (`LineChart`'s `valueAxis="fit"`, the
+  workstation's trend): from $0, $168 to $184 was a flat line. It has no
+  fill, which would be an amount from a zero that is not there.
 - A card's summary is one line, ending in an ellipsis where it runs out, so
   the facts under it stand level across a row of cards.
 - A line of facts — a headline's, a card's summary — never opens a line with
@@ -2103,7 +2126,7 @@ every look, so the picture it keeps reads on whatever page shows it.
 
 ### The kicker over a form's heading
 
-A form's page opens with the App's name in a small line over its h1, said in
+A form's page with no brand row over it opens with the App's name in a small line over its h1, said in
 sentence case (`--text-sm`, `--ink-muted`, the UI face), never as a capitalized
 tag. It is the published part `kicker`: a theme sets its ground, ink, face,
 weight and case like any part (`kicker: { case: 'upper' }` brings the tag
