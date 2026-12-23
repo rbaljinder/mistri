@@ -60,6 +60,8 @@ export function FreePage({
   const rootBody = entry?.rootBody;
   const frame: UiPageFrame = useMemo(() => {
     const place = pagePlace(dashboard, rootBody);
+    /* The step this frame's own push made, where the handler that pushed goes on to change something else. */
+    let pushed: typeof entry;
     return {
       view: dashboard.id,
       label: dashboard.label,
@@ -76,7 +78,7 @@ export function FreePage({
       ...(page.rowsQuery ? { rowsQuery: page.rowsQuery } : {}),
       get: (name) => place[name],
       set: (name, value, options = {}) => {
-        const owned = entry ?? initial.current;
+        const owned = pushed ?? entry ?? initial.current;
         if (currentEntry() !== owned) return;
         /* Read live, so two changes in one handler (a line reset, then a list) both land. */
         const next = { ...pagePlace(dashboard, owned?.rootBody) };
@@ -93,11 +95,17 @@ export function FreePage({
         }
         if (!options.push) {
           owned.rootBody = body;
-          /* A refinement of the place the reader is on, not a step: replace. */
-          (state as unknown as { navMode: string }).navMode = 'replace';
+          /* A refinement of the place the reader is on, not a step: replace. Over a step just made whose address is
+             still to be written, that write is the step's: taken for a refinement, Back would skip the place left. */
+          if (!pushed) (state as unknown as { navMode: string }).navMode = 'replace';
           syncHash();
           setTick((n) => n + 1);
-        } else refine(() => go({ ...owned, rootBody: body }, 'push'));
+        } else {
+          const step = { ...owned, rootBody: body };
+          refine(() => go(step, 'push'));
+          /* A guard may have refused the step (unsaved answers): the reader is where they were. */
+          if (currentEntry() === step) pushed = step;
+        }
       },
     };
   }, [dashboard, entry, initialEntry, page, rootBody, tick]);

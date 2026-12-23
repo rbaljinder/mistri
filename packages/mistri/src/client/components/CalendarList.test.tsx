@@ -607,9 +607,9 @@ const meetings = [
   { id: 3, title: 'Lunch', starts_at: `${today}T12:00:00`, ends_at: null },
 ];
 const week: AppCalendarList = { kind: 'calendar', date: 'starts_at', end: 'ends_at', span: 'week', primary: 'title' };
-function drawTimed(drawn: AppCalendarList = week) {
+function drawTimed(drawn: AppCalendarList = week, rows: readonly Record<string, unknown>[] = meetings) {
   mocks.found = meeting;
-  mocks.api.mockImplementation(async () => ({ rows: meetings }));
+  mocks.api.mockImplementation(async () => ({ rows: rows.map((row) => ({ ...row })) }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
@@ -759,4 +759,40 @@ test('a moved moment keeps the form it is stored in: its separator, its seconds 
   expect(shifted('2026-11-03T09:00', -60)).toBe('2026-11-03T08:00');
   expect(momentOf('2026-11-03 09:15:00')).toEqual({ day: '2026-11-03', minute: 555 });
   expect(momentOf('not a day')).toBeNull();
+});
+
+test('a record moved off the end of the week keeps the focus where it lands', async () => {
+  const served = [{ id: 1, title: 'Standup', starts_at: `${monday}T09:00:00`, ends_at: `${monday}T09:30:00` }];
+  drawTimed(week, served);
+  mocks.apply.mockImplementation(async (_target: unknown, values: Record<string, string>) => {
+    Object.assign(served[0]!, values);
+    return { outcomes: [{ kind: 'applied', message: '' }] };
+  });
+  const user = userEvent.setup();
+  (await screen.findByRole('button', { name: /Standup/ })).focus();
+  await user.keyboard('{Alt>}{ArrowLeft}{/Alt}');
+  await vi.waitFor(() => expect(served[0]!.starts_at < monday).toBe(true));
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: /Standup/ })).toHaveFocus());
+});
+
+test('a record moved in the time grid does not take the focus later, when the window narrows to the agenda', async () => {
+  const { rerender } = drawTimed();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const draw = () => (
+    <QueryClientProvider client={client}>
+      <button type="button">Elsewhere</button>
+      <CalendarList table={meeting} spec={week} entry={{ kind: 'table', table: 'meeting', query: '' }} label="Meetings" />
+    </QueryClientProvider>
+  );
+  rerender(draw());
+  const user = userEvent.setup();
+  (await screen.findByRole('button', { name: /Standup/ })).focus();
+  await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: /Standup/ })).not.toHaveClass('is-moving'));
+  screen.getByRole('button', { name: 'Elsewhere' }).focus();
+  mocks.phone = true;
+  rerender(draw());
+  await vi.waitFor(() => expect(document.querySelector('.calendar-agenda')).not.toBeNull());
+  await screen.findByRole('button', { name: /Standup/ });
+  expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
 });

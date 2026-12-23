@@ -2,7 +2,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import type { AppLanding } from '../../../../mistri/src/shared/app.js';
-import { actionHref, LandingSurface, safeHref } from './LandingSurface.js';
+import { actionHref, LandingSurface } from './LandingSurface.js';
+import { safeHref } from './landingHref.js';
 
 const landing: AppLanding = {
   hero: {

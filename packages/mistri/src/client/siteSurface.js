@@ -314,6 +314,10 @@ export async function bootPublicSite(me, appId, path) {
     if (header instanceof HTMLElement) applyHeaderShell(header, content, undefined);
   };
 
+  /* The page is already off the screen when the next surface is asked for. One that does not come (a deploy since this
+     page was served, a dropped connection) left it blank; the address is the new one, so it is asked for whole. */
+  const startOver = () => window.location.reload();
+
   /** @param {string} routePath @param {boolean} syncAddress */
   const handOffToShell = (routePath, syncAddress) => {
     handedOff = true;
@@ -323,8 +327,9 @@ export async function bootPublicSite(me, appId, path) {
     clearSiteChrome();
     unmount(content);
     if (topnav) unmount(topnav);
-    void Promise.all([import('@mistriwork/kit/client/app.js'), import('./appnav.js')]).then(([{ boot }, { appChrome }]) =>
-      boot(me, landingRoute(routePath), { chrome: appChrome }),
+    void Promise.all([import('@mistriwork/kit/client/app.js'), import('./appnav.js')]).then(
+      ([{ boot }, { appChrome }]) => boot(me, landingRoute(routePath), { chrome: appChrome }),
+      startOver,
     );
   };
 
@@ -416,7 +421,7 @@ export async function bootPublicSite(me, appId, path) {
       clearSiteChrome();
       unmount(content);
       if (topnav) unmount(topnav);
-      void import('./publicSurface.js').then((surface) => surface.showSignInFor(me, nextLanding));
+      void import('./publicSurface.js').then((surface) => surface.showSignInFor(me, nextLanding), startOver);
       return;
     }
     const nextStack = resolveSiteStack(app, nextPath, hereSearch());

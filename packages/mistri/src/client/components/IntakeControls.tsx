@@ -74,7 +74,7 @@ function useSourced(
   source: ChoiceSource | undefined,
   answers: Readonly<Record<string, unknown>> | undefined,
   fill?: ChoiceFill,
-): readonly Choice[] | undefined {
+): { offered: readonly Choice[] | undefined; failed?: { again: () => void; asking: boolean } } {
   const from = (field.type === 'choice' || field.type === 'choices') && field.source ? field.source : undefined;
   const match = from?.match;
   const bound = match ? boundChoiceMatch(match, answers ?? {}) : undefined;
@@ -121,10 +121,12 @@ function useSourced(
       }));
     },
   });
-  if (!from) return undefined;
-  if (match && !bound) return [];
-  if (served && match) return served.filter((option) => choiceRowHolds(bound!, option.row));
-  return served ?? read.data;
+  if (!from) return { offered: undefined };
+  if (match && !bound) return { offered: [] };
+  if (served && match) return { offered: served.filter((option) => choiceRowHolds(bound!, option.row)) };
+  if (!served && read.isError && !read.data)
+    return { offered: undefined, failed: { again: () => void read.refetch(), asking: read.isFetching } };
+  return { offered: served ?? read.data };
 }
 
 /* A pick the narrowed list no longer offers — its parent answer changed — is cleared, so the form never sends a pairing
@@ -228,11 +230,22 @@ function cardFit(options: readonly Choice[]): 'short' | 'brief' | undefined {
 
 /* A choice from a table: its rows read (the one control here that reads anything), then drawn as written choices. */
 function SourcedControl(props: IntakeControlProps) {
-  const sourced = useSourced(props.field, props.source, props.answers, props.fill);
+  const { offered: sourced, failed } = useSourced(props.field, props.source, props.answers, props.fill);
   useStalePickCleared(props, sourced);
   useChoiceFill({ value: props.value, offered: sourced, fill: props.fill });
   const { field, id, value, disabled, onChange } = props;
   if (field.type !== 'choice' && field.type !== 'choices') return null;
+  /* A list that could not be read is said, with a way to ask again: drawn as nothing, a required question had no
+     control to answer and no word why. */
+  if (failed)
+    return (
+      <p data-slot="field-error" role="alert">
+        {say('couldNotRead')}{' '}
+        <Button size="sm" onClick={failed.again} loading={failed.asking}>
+          {say('tryAgain')}
+        </Button>
+      </p>
+    );
   if (!sourced) return null;
   const options = sourced;
   const drawn = { ...field, options, source: undefined } as typeof field;

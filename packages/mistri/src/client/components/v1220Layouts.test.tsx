@@ -317,6 +317,32 @@ describe('v1.22.0 Shell-First Layouts & Presentations', () => {
     expect(screen.queryByRole('tab', { name: /comments/i })).toBeNull();
   });
 
+  test('a search holds the document tree open: a fold pressed meanwhile folds nothing, then or after', () => {
+    render(
+      <DocsTree
+        table={DOC_TABLE}
+        rows={[
+          { id: 1, title: 'Engineering Handbook', parent_id: null },
+          { id: 2, title: 'Onboarding Guide', parent_id: 1 },
+        ]}
+        docs={{ body: 'body', parent: 'parent_id' }}
+        searchable
+      />,
+    );
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'onboarding' } });
+    const parent = screen.getByText('Engineering Handbook').closest('button')!;
+    fireEvent.keyDown(parent, { key: 'ArrowLeft' });
+    fireEvent.click(screen.getByRole('button', { name: /Toggle.*Engineering Handbook/ }));
+    fireEvent.keyDown(parent, { key: 'ArrowLeft' });
+    expect(screen.getByText('Onboarding Guide')).toBeTruthy();
+    fireEvent.change(search, { target: { value: '' } });
+    expect(screen.getByText('Onboarding Guide')).toBeTruthy();
+    // With no search the same key folds it.
+    fireEvent.keyDown(screen.getByText('Engineering Handbook').closest('button')!, { key: 'ArrowLeft' });
+    expect(screen.queryByText('Onboarding Guide')).toBeNull();
+  });
+
   test('DeckView orders slides, steps with keyboard arrows, displays KPI cards, and toggles Present mode', () => {
     render(
       <DeckView

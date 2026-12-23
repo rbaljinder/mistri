@@ -196,3 +196,12 @@ test('Delete asks first, and only Delete deletes', async () => {
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
   expect(onDelete).toHaveBeenCalledWith('c');
 });
+
+test('a search that got no answer says why, not that nothing matched', async () => {
+  fetcher.mockImplementation(async () => json({ error: 'The assistant is not available right now.' }, 503));
+  const user = userEvent.setup();
+  draw();
+  await user.type(screen.getByRole('searchbox', { name: 'Filter conversations' }), 'zebra');
+  expect(await screen.findByText('The assistant is not available right now.')).toBeInTheDocument();
+  expect(screen.queryByText('No conversations match')).toBeNull();
+});

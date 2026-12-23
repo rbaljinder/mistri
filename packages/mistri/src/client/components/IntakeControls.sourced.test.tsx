@@ -227,3 +227,12 @@ test('a choice other inputs start from reads their columns with its rows, and pu
   // Opened with the pick already made: filled as the form opens, where the input is still empty.
   await waitFor(() => expect(onFill).toHaveBeenCalledWith({ fee: 120 }, 'open'));
 });
+
+test('a list that could not be read is said, and can be asked for again', async () => {
+  run.mockRejectedValueOnce(new Error('Could not reach the server.'));
+  draw(make(false, []));
+  expect((await screen.findByRole('alert')).textContent).toContain('The choices could not be read.');
+  screen.getByRole('button', { name: 'Try again' }).click();
+  expect(await screen.findByText('Read by the page')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});

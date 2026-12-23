@@ -66,3 +66,39 @@ test('No burns the claim; a claim that names nothing is said so, and offers no Y
   expect(await screen.findByRole('heading', { name: 'Nothing to add' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Yes, add it' })).toBeNull();
 });
+
+test('an answer the network dropped leaves the question standing, to be sent again', async () => {
+  server('claim');
+  render(<FormClaimSurface form={form} appName="Ignition" onSignIn={vi.fn()} />);
+  const yes = await screen.findByRole('button', { name: 'Yes, add it' });
+  fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  yes.focus();
+  fireEvent.click(yes);
+  await waitFor(() => expect(screen.getByRole('alert')).not.toBeEmptyDOMElement());
+  expect(screen.getByRole('heading', { name: 'Add it to your account?' })).toBeInTheDocument();
+  expect(yes).toHaveFocus();
+  fireEvent.click(yes);
+  const added = await screen.findByRole('heading', { name: 'Added to your account' });
+  // The focus follows in an effect after the draw.
+  await waitFor(() => expect(added).toHaveFocus());
+});
+
+test('no answer is not "nothing to add": it is said, and asked again', async () => {
+  fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  render(<FormClaimSurface form={form} appName="Ignition" onSignIn={vi.fn()} />);
+  expect((await screen.findByRole('alert')).textContent).not.toBe('');
+  expect(screen.queryByRole('heading', { name: 'Nothing to add' })).toBeNull();
+  server('claim');
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('heading', { name: 'Add it to your account?' })).toBeInTheDocument();
+});
+
+test('signed out with no sign-in to draw, the page says so rather than look for ever', async () => {
+  server('signed-out');
+  const onSignIn = vi.fn().mockRejectedValueOnce(new Error('Sign-in could not be opened.')).mockResolvedValue(undefined);
+  render(<FormClaimSurface form={form} appName="Ignition" onSignIn={onSignIn} />);
+  expect(await screen.findByText('Sign-in could not be opened.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(onSignIn).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText('Sign-in could not be opened.')).toBeNull();
+});

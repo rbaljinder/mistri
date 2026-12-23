@@ -10,7 +10,7 @@ import { Button } from '@mistriwork/ui/Button.js';
 import { Select } from '@mistriwork/ui/Select.js';
 import { Switch } from '@mistriwork/ui/Switch.js';
 import { AiReasoning } from '@mistriwork/ui/views/AiReasoning.js';
-import { CitationPill, CitationsCard, MemoryEventChip } from './AssistantCitations.js';
+import { CitationPill, CitationsCard, citedCard, MemoryEventChip } from './AssistantCitations.js';
 import { EvalSuitePanel, RunTraceInspector } from './AssistantObservability.js';
 import { assistantApi, assistantOwner, executeExternalProposal } from './assistantRequest.js';
 import {
@@ -359,7 +359,7 @@ export function AssistantRunMonitor({
   const [traceItems, setTraceItems] = useState<PanelItem[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
-  const [highlightedCitation, setHighlightedCitation] = useState<number | null>(null);
+  const [cited, setCited] = useState<{ card: string | undefined; ref: number } | null>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
   /* The run on screen, one object per time it is opened: a read, a stream or an action answers for the one it was
      asked in, and what is drawn is what Cancel and Resume act on, so an answer for a run since left draws nothing. */
@@ -848,12 +848,22 @@ export function AssistantRunMonitor({
                         text={item.text}
                         onFollow={onFollow}
                         citations={turnCitations(traceItems, at)}
-                        onFocusCitation={(ref) => setHighlightedCitation(ref)}
+                        onFocusCitation={(ref) =>
+                          setCited({
+                            card: citedCard(
+                              traceItems,
+                              turnCitations(traceItems, at)?.find((c) => c.ref === ref),
+                            ),
+                            ref,
+                          })
+                        }
                       />
                     );
                   }
                   if (item.type === 'citations') {
-                    return <CitationsCard key={`cit${item.id}`} item={item} highlightedRef={highlightedCitation} onFollow={onFollow} />;
+                    return (
+                      <CitationsCard key={`cit${item.id}`} item={item} cited={cited?.card === item.id ? cited : null} onFollow={onFollow} />
+                    );
                   }
                   if (item.type === 'memory') {
                     return <MemoryEventChip key={`mem${item.id}`} item={item} />;

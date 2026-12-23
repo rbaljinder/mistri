@@ -8,7 +8,7 @@
  * page is the App's sign-in (or its sign-up, from "Create an account"), and
  * comes back here once there is a session. Yes adds it; No burns the claim.
  */
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@mistriwork/ui/Button.js';
 import { answerClaim, readClaim, type SavedFormFailure } from './savedFormApi.js';
 import './FormSurface.css';
@@ -18,6 +18,8 @@ type Phase =
   | { kind: 'asking' }
   | { kind: 'question'; reference: string }
   | { kind: 'none' }
+  /** Nothing was heard: whether there is an application is not known. */
+  | { kind: 'unheard' }
   | { kind: 'added'; reference: string }
   | { kind: 'declined' };
 
@@ -31,36 +33,38 @@ export function FormClaimSurface({
   appName: string;
   /** The form's status check page, when it has one: where an added application is followed. */
   statusHref?: string;
-  /** Nobody is signed in: draw the App's sign-in here instead. */
-  onSignIn: () => void;
+  /** Nobody is signed in: draw the App's sign-in here instead. Rejects with why it could not. */
+  onSignIn: () => Promise<void>;
 }) {
   const id = useId();
   const [phase, setPhase] = useState<Phase>({ kind: 'asking' });
   const [failure, setFailure] = useState('');
   const [pending, setPending] = useState(false);
+  const [asks, setAsks] = useState(0);
 
   useEffect(() => {
     let live = true;
-    readClaim(form.id).then(
-      (found) => {
-        if (!live) return;
-        if (!found.signedIn) {
-          onSignIn();
-          return;
-        }
-        setPhase(found.reference ? { kind: 'question', reference: found.reference } : { kind: 'none' });
-      },
-      (error) => {
-        if (live) {
-          setFailure((error as Error).message);
-          setPhase({ kind: 'none' });
-        }
-      },
-    );
+    const ask = async () => {
+      const found = await readClaim(form.id);
+      if (!live) return;
+      if (!found.signedIn) return onSignIn();
+      setPhase(found.reference ? { kind: 'question', reference: found.reference } : { kind: 'none' });
+    };
+    ask().catch((error) => {
+      if (!live) return;
+      setFailure((error as Error).message);
+      setPhase({ kind: 'unheard' });
+    });
     return () => {
       live = false;
     };
-  }, [form.id, onSignIn]);
+  }, [form.id, onSignIn, asks]);
+
+  const askAgain = () => {
+    setFailure('');
+    setPhase({ kind: 'asking' });
+    setAsks((n) => n + 1);
+  };
 
   const answer = async (said: 'yes' | 'no') => {
     if (pending || phase.kind !== 'question') return;
@@ -71,11 +75,18 @@ export function FormClaimSurface({
       setPhase(said === 'yes' ? { kind: 'added', reference: reference ?? phase.reference } : { kind: 'declined' });
     } catch (error) {
       setFailure((error as SavedFormFailure).message);
-      setPhase({ kind: 'none' });
+      // Only the server says the claim is gone. A request that got no answer spent nothing, and is the person's to send again.
+      if ((error as SavedFormFailure).gone) setPhase({ kind: 'none' });
     } finally {
       setPending(false);
     }
   };
+
+  /* The focus follows what the page says next, and never a repaint: it left the button that had just been pressed. */
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (phase.kind !== 'asking') heading.current?.focus();
+  }, [phase.kind]);
 
   const title =
     phase.kind === 'added'
@@ -91,13 +102,7 @@ export function FormClaimSurface({
     <section className="form-page form-page-done" aria-labelledby={`${id}-title`}>
       <div className="form-receipt-card">
         <p className="eyebrow">{appName}</p>
-        <h1
-          id={`${id}-title`}
-          tabIndex={-1}
-          ref={(node) => {
-            if (phase.kind !== 'asking') node?.focus();
-          }}
-        >
+        <h1 id={`${id}-title`} tabIndex={-1} ref={heading}>
           {title}
         </h1>
         {phase.kind === 'asking' && (
@@ -140,6 +145,13 @@ export function FormClaimSurface({
         <p className="form-page-failure" role="alert" aria-live="assertive" hidden={!failure}>
           {failure}
         </p>
+        {phase.kind === 'unheard' && (
+          <div className="form-claim-actions">
+            <Button variant="secondary" onClick={askAgain}>
+              {say('tryAgain')}
+            </Button>
+          </div>
+        )}
       </div>
     </section>
   );

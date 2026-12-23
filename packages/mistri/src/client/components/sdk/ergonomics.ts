@@ -359,7 +359,7 @@ export interface PersistedParamOptions {
   readonly storageKey: string;
   /** Default value used when neither URL param nor `localStorage` has a value. */
   readonly defaultValue?: string;
-  /** Omit the query parameter from the URL when the value matches `defaultValue` (default `true`). */
+  /** Omit the query parameter from the URL when the value matches `defaultValue` (default `true`); a `push` step says it. */
   readonly omitDefault?: boolean;
 }
 
@@ -427,18 +427,27 @@ export function usePersistedParam(
       const effective = normalized ?? defaultValue;
       writeStorage(storageKey, effective);
       setFallbackValue(effective);
-      const urlNext = omitDefault && effective === defaultValue ? undefined : effective;
+      /* A step says its pick in full, the default too, and so does the place it leaves: an address without the param is
+         read as a page just opened and is filled from storage, so Back to one put the pick straight back. */
+      const step = setOpts?.push === true;
+      const urlNext = omitDefault && !step && effective === defaultValue ? undefined : effective;
+      const leaves = step && urlValue === undefined && effective !== value ? value : undefined;
       if (hasPageParam) {
+        if (leaves !== undefined) page!.set(name, leaves);
         page!.set(name, urlNext, setOpts);
       } else if (typeof window !== 'undefined') {
         const url = new URL(window.location.href);
+        if (leaves !== undefined) {
+          url.searchParams.set(name, leaves);
+          navReplace(url.toString(), navState());
+        }
         if (urlNext === undefined) url.searchParams.delete(name);
         else url.searchParams.set(name, urlNext);
         if (setOpts?.push) navPush(url.toString(), navState());
         else navReplace(url.toString(), navState());
       }
     },
-    [defaultValue, storageKey, omitDefault, hasPageParam, page, name],
+    [value, urlValue, defaultValue, storageKey, omitDefault, hasPageParam, page, name],
   );
 
   return [value, set];

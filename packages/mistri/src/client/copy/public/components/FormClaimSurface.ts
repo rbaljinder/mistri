@@ -6,6 +6,7 @@ export const say = defineMessages({
   notAdded: 'Not added',
   addItToYourAccount: 'Add it to your account?',
   nothingToAdd: 'Nothing to add',
+  tryAgain: 'Try again',
   lookingForTheApplication: 'Looking for the application you just submitted…',
   addApplication: 'Add application',
   toTheAccountYouAreSigned: 'to the account you are signed in to? Only its status is shown there.',

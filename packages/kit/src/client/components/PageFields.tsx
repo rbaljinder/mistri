@@ -7,7 +7,7 @@
  */
 import { shell } from '../shellMode.js';
 import { useMessageLanguage } from './useMessageLanguage.js';
-import { cloneElement, useContext, useEffect, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { cloneElement, useContext, useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { readRecordSource, shareRecordSource } from '../recordSource.js';
 import { readPageFields } from './pageFieldsRead.js';
@@ -60,6 +60,7 @@ function ActionPick({
   onDone?: () => void;
   connection?: string;
 }) {
+  const [picked, setPicked] = useState<string | null>(null);
   const reachable = shell().slots.useReachable(tableId, recordKey, column, actions);
   const moves = actions.list.filter(
     (action): action is AppUpdateAction =>
@@ -76,7 +77,9 @@ function ActionPick({
   if (options.length < 2) return null;
   const move = async (next: string) => {
     const action = moves.find((candidate) => String(candidate.set[column]) === next);
-    if (!action?.set) return;
+    // One at a time: an arrow key held on the closed box picks at every step, and two writes may land in either order.
+    if (!action?.set || picked !== null) return;
+    setPicked(next);
     try {
       await callApi('/api/update', {
         ...ownedBy(connection ?? state.activeConnection ?? ''),
@@ -88,9 +91,16 @@ function ActionPick({
     } catch (error) {
       toast((error as Error).message, 'error');
     }
+    setPicked(null);
   };
   return (
-    <select className="page-field-pick" aria-label={caption} value={current} onChange={(event) => void move(event.target.value)}>
+    <select
+      className="page-field-pick"
+      aria-label={caption}
+      aria-busy={picked !== null || undefined}
+      value={picked ?? current}
+      onChange={(event) => void move(event.target.value)}
+    >
       {options.map((option) => (
         <option key={option} value={option}>
           {option}

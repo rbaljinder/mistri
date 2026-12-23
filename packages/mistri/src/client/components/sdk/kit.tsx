@@ -16,6 +16,7 @@ import { CopyValue } from '@mistriwork/kit/client/components/CopyValue.js';
 import { StackedColumns } from '@mistriwork/kit/client/components/Chart.js';
 import { useQuery } from '@tanstack/react-query';
 import { useFollow, useHostIfAny, useUiHost, type UiHost } from './context.js';
+import { unnamed } from './hooks.js';
 import { say as sayKit } from '../../copy/components/components/sdk/kit.js';
 
 export { useInCard };
@@ -130,7 +131,7 @@ function ReferenceName({ resource, value, fallback }: { resource: string; value:
   const host = useUiHost();
   const named = useQuery({
     queryKey: ['mistri-ui', 'reference-name', ...host.scope, resource, value],
-    queryFn: () => host.choiceName({ resource }, value).catch(() => null),
+    queryFn: () => host.choiceName({ resource }, value).catch(unnamed),
     retry: false,
   });
   if (named.isPending) return <span style={{ opacity: 0 }}>{fallback}</span>;

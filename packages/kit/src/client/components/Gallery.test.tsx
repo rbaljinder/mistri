@@ -163,3 +163,16 @@ test('one photo has nothing to step to', () => {
   expect(screen.queryByRole('button', { name: 'Show the next photo' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Show the previous photo' })).toBeNull();
 });
+
+test('a photo removed while it is being looked at gives way to the last one left', async () => {
+  const { rerender } = render(<Gallery items={items} label="Photos" emptyText="No photos yet." />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Show the previous photo' }));
+  await user.click(lead());
+  expect(within(await screen.findByRole('dialog')).getByText('4 of 4')).toBeInTheDocument();
+  rerender(<Gallery items={items.slice(0, 2)} label="Photos" emptyText="No photos yet." />);
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getByText('2 of 2')).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Previous photo' }));
+  expect(within(dialog).getByText('1 of 2')).toBeInTheDocument();
+});

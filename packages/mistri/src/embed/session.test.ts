@@ -111,4 +111,52 @@ describe('the embed session', () => {
     );
     expect(onUnauthenticated).toHaveBeenCalledTimes(1);
   });
+
+  it('a renewal the network dropped is asked again until it lands, so one lost request does not end the session', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const fetcher = vi.fn(async () => {
+      calls += 1;
+      if (calls === 2 || calls === 3) throw new TypeError('Failed to fetch');
+      return json(200, { token: `t${calls}`, expiresAt: Date.now() + 10 * 60_000 });
+    });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const session = startSession('https://mistri.example.com', { assertion: async () => 'signed' }, fetcher);
+    await session.ready;
+    expect(session.authorization()).toBe('Bearer t1');
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(session.authorization()).toBe('Bearer t4');
+    session.close();
+    const asked = calls;
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(calls).toBe(asked);
+    errors.mockRestore();
+  });
+
+  it('a renewal refused is not asked again: the host has been told', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const fetcher = vi.fn(async () =>
+      ++calls > 1 ? json(403, { error: 'No.' }) : json(200, { token: 't', expiresAt: Date.now() + 10 * 60_000 }),
+    );
+    const onUnauthenticated = vi.fn();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const session = startSession('https://mistri.example.com', { assertion: async () => 'signed', onUnauthenticated }, fetcher);
+    await session.ready;
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(calls).toBe(2);
+    expect(onUnauthenticated).toHaveBeenCalledTimes(1);
+    session.close();
+    errors.mockRestore();
+  });
+
+  it('a session longer than a timer can count is not renewed over and over', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn(async () => json(200, { expiresAt: Date.now() + 90 * 86_400_000 }));
+    const session = startSession('/api/mistri', { assertion: async () => 'signed' }, fetcher);
+    await session.ready;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    session.close();
+  });
 });

@@ -11,7 +11,7 @@
  * imported Pierre modules so Vite/Rolldown tree-shakes cleanly, and surfaces
  * fall back gracefully to built-in zero-dep primitives if omitted.
  */
-import { Component, useCallback, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { Component, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { Badge } from '@mistriwork/ui/HeroBlocks.js';
 import { DefaultFileTree, resolveFileTreeRoots, type FileTreeProps } from './fileTree.js';
 import {
@@ -220,29 +220,55 @@ function buildSelectionSnippet(path: string, content: string, range: PierreSelec
  * Pierre resets the active editor state. If a parent mirrors `onChange` into
  * state and passes the echoed text back as `contents`, this hook shields the
  * `file` object reference until `name`/`lang` changes, editing ends, or an
- * external update provides different contents.
+ * external update provides different contents: going back to what the file
+ * first said (a discarded edit) is one, though the text is the one it had.
  */
 function useStableEditableFile(
   name: string,
   contents: string,
   lang: string | undefined,
   editable: boolean,
-  lastEmittedRef: { current: { key: string; contents: string } | null },
+  sentRef: { current: SentEdit | null },
 ): PierreFileContents {
   const fileRef = useRef<PierreFileContents | null>(null);
-  return useMemo(() => {
+  const file = useMemo(() => {
     const prev = fileRef.current;
     if (prev && prev.name === name && prev.lang === lang) {
-      if (prev.contents === contents) return prev;
-      if (editable && lastEmittedRef.current?.key === name && lastEmittedRef.current.contents === contents) {
-        return prev;
-      }
+      const sent = editable && sentRef.current?.key === name ? sentRef.current : null;
+      if (sent ? sent.waiting.includes(contents) : prev.contents === contents) return prev;
     }
-    const next: PierreFileContents = { name, contents, ...(lang ? { lang } : {}) };
-    fileRef.current = next;
-    return next;
-  }, [name, contents, lang, editable, lastEmittedRef]);
+    return { name, contents, ...(lang ? { lang } : {}) };
+  }, [name, contents, lang, editable, sentRef]);
+  /* What has come back is settled once it is drawn, never while rendering: a render thrown away, or run twice, would
+     take the echo for a text of the host's own. A new file starts with nothing sent. */
+  useLayoutEffect(() => {
+    const sent = sentRef.current;
+    if (fileRef.current !== file) {
+      if (fileRef.current) sentRef.current = null;
+      fileRef.current = file;
+    } else if (sent) {
+      const at = sent.waiting.indexOf(contents);
+      if (at >= 0) sentRef.current = { ...sent, waiting: sent.waiting.slice(at + 1) };
+    }
+  }, [file, contents, sentRef]);
+  return file;
 }
+
+/** What the editor has said last for a file, and the texts sent that the host has not passed back yet, oldest first. */
+interface SentEdit {
+  readonly key: string;
+  readonly contents: string;
+  readonly waiting: readonly string[];
+}
+
+/** A host that keeps its own copy never passes one back, so only the latest are kept. */
+const WAITING_MOST = 20;
+
+const sentAfter = (sent: SentEdit | null, key: string, contents: string): SentEdit => ({
+  key,
+  contents,
+  waiting: [...(sent?.key === key ? sent.waiting : []), contents].slice(-WAITING_MOST),
+});
 
 /* ============================================================================
  * 2. Standalone Convenience Components (with automatic zero-dep fallback)
@@ -265,7 +291,7 @@ function PierreCodeSurfaceMounted({
   ...props
 }: PierreCodeSurfaceProps & { readonly diffs: PierreDiffsReactModule }) {
   const editable = Boolean(props.editable);
-  const lastEmittedRef = useRef<{ key: string; contents: string } | null>(null);
+  const sentRef = useRef<SentEdit | null>(null);
   const latestRef = useRef({
     path: props.path,
     content: props.content,
@@ -279,15 +305,15 @@ function PierreCodeSurfaceMounted({
     onAddToChat: props.onAddToChat,
   };
 
-  const file = useStableEditableFile(props.path, props.content, props.language, editable, lastEmittedRef);
+  const file = useStableEditableFile(props.path, props.content, props.language, editable, sentRef);
 
   const handleEditChange = useCallback((ev: PierreEditEvent) => {
-    lastEmittedRef.current = { key: latestRef.current.path, contents: ev.file.contents };
+    sentRef.current = sentAfter(sentRef.current, latestRef.current.path, ev.file.contents);
     latestRef.current.onChange?.(ev.file.contents);
   }, []);
 
   const handleEditComplete = useCallback((ev: PierreEditEvent): PierreEditCompleteResult => {
-    lastEmittedRef.current = { key: latestRef.current.path, contents: ev.file.contents };
+    sentRef.current = sentAfter(sentRef.current, latestRef.current.path, ev.file.contents);
     latestRef.current.onChange?.(ev.file.contents);
     return 'accept';
   }, []);
@@ -296,7 +322,7 @@ function PierreCodeSurfaceMounted({
   const handleGutterUtilityClick = useCallback((range: PierreSelectionRange) => {
     const { path, content, onAddToChat } = latestRef.current;
     if (!onAddToChat) return;
-    const activeContent = lastEmittedRef.current?.key === path ? lastEmittedRef.current.contents : content;
+    const activeContent = sentRef.current?.key === path ? sentRef.current.contents : content;
     onAddToChat(buildSelectionSnippet(path, activeContent, range));
   }, []);
 
@@ -392,7 +418,7 @@ function PierreDiffSurfaceMounted({
 }: PierreDiffSurfaceProps & { readonly diffs: PierreDiffsReactModule }) {
   const editable = Boolean(props.editable);
   const editKey = props.newFile?.name ?? props.selectedFile;
-  const lastEmittedRef = useRef<{ key: string; contents: string } | null>(null);
+  const sentRef = useRef<SentEdit | null>(null);
   const latestRef = useRef({
     editKey,
     oldFile: props.oldFile,
@@ -427,19 +453,19 @@ function PierreDiffSurfaceMounted({
     props.newFile?.contents ?? '',
     props.newFile?.lang,
     editable,
-    lastEmittedRef,
+    sentRef,
   );
   const newFile = props.newFile ? stableNewFile : undefined;
 
   const handleEditChange = useCallback((ev: PierreEditEvent) => {
     const key = latestRef.current.editKey ?? ev.file.name;
-    lastEmittedRef.current = { key, contents: ev.file.contents };
+    sentRef.current = sentAfter(sentRef.current, key, ev.file.contents);
     latestRef.current.onChange?.(ev.file.contents);
   }, []);
 
   const handleEditComplete = useCallback((ev: PierreEditEvent): PierreEditCompleteResult => {
     const key = latestRef.current.editKey ?? ev.file.name;
-    lastEmittedRef.current = { key, contents: ev.file.contents };
+    sentRef.current = sentAfter(sentRef.current, key, ev.file.contents);
     latestRef.current.onChange?.(ev.file.contents);
     return 'accept';
   }, []);
@@ -452,8 +478,8 @@ function PierreDiffSurfaceMounted({
     const sourceContent = newF
       ? isDeletion && oldF
         ? oldF.contents
-        : lastEmittedRef.current?.key === newF.name
-          ? lastEmittedRef.current.contents
+        : sentRef.current?.key === newF.name
+          ? sentRef.current.contents
           : newF.contents
       : (patch ?? '');
     const snippet = buildSelectionSnippet(targetPath, sourceContent, range);

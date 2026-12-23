@@ -1,6 +1,6 @@
 /** Preferences: each control writes only to the store that owns it. */
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import {
   configureVisualThemes,
@@ -18,7 +18,11 @@ import { compileAppTheme } from '../../../../mistri/src/shared/themeSpec.js';
 
 const set = { density: vi.fn(), typography: vi.fn(), colorMode: vi.fn(), pageSize: vi.fn(), render: vi.fn() };
 let colorMode = 'system';
+const update = vi.fn();
 vi.mock('../core.js', () => ({
+  api: (path: string, body: never) => update(path, body),
+  state: { activeConnection: 'app' },
+  toast: () => {},
   loadJson: (_key: string, fallback: unknown) => fallback,
   saveJson: vi.fn(),
   PAGE_SIZES: [20, 50, 100],
@@ -285,5 +289,46 @@ test('language changes update the open preferences without changing presentation
     cleanup();
     setMessageLanguage('en');
     setMessageScope();
+  }
+});
+
+test('of two languages picked while the first is still being kept, the second is the one kept and worn', async () => {
+  const messages = await import('../messages.js');
+  const { installShell } = await import('../shellMode.js');
+  const localeRow = { table: 'person', key: { id: 1 }, column: 'locale' };
+  installShell({ app: () => ({ ui: { localeRow } }) as never });
+  messages.setMessageScope('prefs-served-test', { locale: 'en', offered: ['en', 'es', 'fr'] });
+  const kept: string[] = [];
+  const answers: Array<() => void> = [];
+  update.mockImplementation(async (_path: string, body: { values: { locale: string } }) => {
+    await new Promise<void>((done) => answers.push(done));
+    kept.push(body.values.locale);
+    return {};
+  });
+  const worn: string[] = [];
+  const stop = messages.onLanguagePicked((tag) => worn.push(tag));
+  const user = userEvent.setup();
+  render(<PrefsDialog onClose={() => {}} />);
+  try {
+    for (const name of ['Español', 'Français']) {
+      await user.click(screen.getByRole('button', { name: /^Language\b/ }));
+      await user.click(screen.getByRole('option', { name }));
+    }
+    // Where both were sent, the second is answered first.
+    await waitFor(() => expect(answers.length).toBeGreaterThan(0));
+    const both = answers.length > 1;
+    if (both) answers[1]();
+    await new Promise((done) => setTimeout(done, 0));
+    answers[0]();
+    await waitFor(() => expect(answers).toHaveLength(2));
+    if (!both) answers[1]();
+    await waitFor(() => expect(kept).toHaveLength(2));
+    await waitFor(() => expect(worn.at(-1)).toBe('fr'));
+    expect(kept).toEqual(['es', 'fr']);
+  } finally {
+    cleanup();
+    stop?.();
+    installShell({ app: () => null as never });
+    messages.setMessageScope();
   }
 });

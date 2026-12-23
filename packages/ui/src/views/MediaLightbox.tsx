@@ -8,7 +8,6 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
   type TouchEvent as ReactTouchEvent,
-  type WheelEvent as ReactWheelEvent,
 } from 'react';
 import { Icon } from '../Icon.js';
 import { Modal } from '../Modal.js';
@@ -88,6 +87,9 @@ function clampFilter(v: number): number {
   return Math.max(0.5, Math.min(2, Math.round(v * 100) / 100));
 }
 
+/** A file as it opens: at its own size, in the middle. */
+const ACTUAL_SIZE = { zoom: 1, pan: { x: 0, y: 0 } };
+
 /** Fullscreen modal file preview lightbox with zoom/pan, side-by-side comparison, filters, SVG ruler, and keyboard navigation. */
 export function FileLightbox({
   open,
@@ -110,8 +112,7 @@ export function FileLightbox({
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   /* Zoom & pan state */
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [{ zoom, pan }, setView] = useState(ACTUAL_SIZE);
   const [dragging, setDragging] = useState(false);
   const dragOriginRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
@@ -144,8 +145,7 @@ export function FileLightbox({
   }, []);
 
   const resetTransform = useCallback(() => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
+    setView(ACTUAL_SIZE);
     setRulerAnchor(null);
     setMeasurement(null);
   }, []);
@@ -163,35 +163,60 @@ export function FileLightbox({
       const wrapped = ((next % safeLength) + safeLength) % safeLength;
       if (activeIndex === undefined) setInternalIndex(wrapped);
       onIndexChange?.(wrapped);
-      setCopiedCode(false);
-      resetTransform();
     },
-    [safeLength, activeIndex, onIndexChange, resetTransform],
+    [safeLength, activeIndex, onIndexChange],
   );
 
-  const zoomAtPoint = useCallback((nextZoomRaw: number, clientX?: number, clientY?: number) => {
-    const nextZoom = clampZoom(nextZoomRaw);
-    setZoom((prevZoom) => {
-      if (nextZoom === prevZoom) return prevZoom;
-      if (nextZoom <= 1) {
-        setPan({ x: 0, y: 0 });
-        return nextZoom;
-      }
-      const el = canvasRef.current;
-      if (el && clientX !== undefined && clientY !== undefined) {
-        /* screen-px: clientX/clientY and getBoundingClientRect share the viewport screen-pixel frame for pointer-centered zoom */
-        const rect = el.getBoundingClientRect();
-        const cxOffset = clientX - (rect.left + rect.width / 2);
-        const cyOffset = clientY - (rect.top + rect.height / 2);
-        const ratio = nextZoom / prevZoom;
-        setPan((prevPan) => ({
-          x: Math.round((prevPan.x - cxOffset) * ratio + cxOffset),
-          y: Math.round((prevPan.y - cyOffset) * ratio + cyOffset),
-        }));
-      }
-      return nextZoom;
+  /* A zoom, a measurement and a "Copied" belong to the file they were made on: the host turns the page too, and opens
+     the lightbox again on another file, and that one starts at its own size. */
+  const file = open ? items[resolvedIndex]?.id : undefined;
+  const [seenFile, setSeenFile] = useState(file);
+  if (seenFile !== file) {
+    setSeenFile(file);
+    setCopiedCode(false);
+    resetTransform();
+  }
+
+  /* The zoom and the pan are one state, moved by one pure step: a pan set from inside the zoom's own update ran twice
+     under StrictMode, and the picture slid away from the pointer. */
+  const zoomAtPoint = useCallback((to: (zoom: number) => number, clientX?: number, clientY?: number) => {
+    /* screen-px: clientX/clientY and getBoundingClientRect share the viewport screen-pixel frame for pointer-centered zoom */
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const about =
+      rect && clientX !== undefined && clientY !== undefined
+        ? { x: clientX - (rect.left + rect.width / 2), y: clientY - (rect.top + rect.height / 2) }
+        : undefined;
+    setView((view) => {
+      const next = clampZoom(to(view.zoom));
+      if (next === view.zoom) return view;
+      if (next <= 1) return { zoom: next, pan: ACTUAL_SIZE.pan };
+      if (!about) return { zoom: next, pan: view.pan };
+      const ratio = next / view.zoom;
+      return {
+        zoom: next,
+        pan: { x: Math.round((view.pan.x - about.x) * ratio + about.x), y: Math.round((view.pan.y - about.y) * ratio + about.y) },
+      };
     });
   }, []);
+  const panBy = (x: number, y: number) => setView((view) => ({ zoom: view.zoom, pan: { x: view.pan.x + x, y: view.pan.y + y } }));
+
+  /* React listens for the wheel passively, where a page cannot refuse the scroll: a pinch on a trackpad zoomed the
+     whole page along with the picture. */
+  const handleWheel = useCallback(
+    (event: WheelEvent) => {
+      event.preventDefault();
+      zoomAtPoint((zoom) => zoom + (event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP), event.clientX, event.clientY);
+    },
+    [zoomAtPoint],
+  );
+  const canvas = useCallback(
+    (node: HTMLDivElement | null) => {
+      canvasRef.current?.removeEventListener('wheel', handleWheel);
+      canvasRef.current = node;
+      node?.addEventListener('wheel', handleWheel, { passive: false });
+    },
+    [handleWheel],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -202,12 +227,12 @@ export function FileLightbox({
 
       if (event.key === '+' || event.key === '=') {
         event.preventDefault();
-        zoomAtPoint(zoom + ZOOM_STEP);
+        zoomAtPoint((at) => at + ZOOM_STEP);
         return;
       }
       if (event.key === '-' || event.key === '_') {
         event.preventDefault();
-        zoomAtPoint(zoom - ZOOM_STEP);
+        zoomAtPoint((at) => at - ZOOM_STEP);
         return;
       }
       if (event.key === '0') {
@@ -220,22 +245,22 @@ export function FileLightbox({
       if (zoom > 1) {
         if (event.key === 'ArrowLeft') {
           event.preventDefault();
-          setPan((p) => ({ x: p.x + PAN_KEY_STEP, y: p.y }));
+          panBy(PAN_KEY_STEP, 0);
           return;
         }
         if (event.key === 'ArrowRight') {
           event.preventDefault();
-          setPan((p) => ({ x: p.x - PAN_KEY_STEP, y: p.y }));
+          panBy(-PAN_KEY_STEP, 0);
           return;
         }
         if (event.key === 'ArrowUp') {
           event.preventDefault();
-          setPan((p) => ({ x: p.x, y: p.y + PAN_KEY_STEP }));
+          panBy(0, PAN_KEY_STEP);
           return;
         }
         if (event.key === 'ArrowDown') {
           event.preventDefault();
-          setPan((p) => ({ x: p.x, y: p.y - PAN_KEY_STEP }));
+          panBy(0, -PAN_KEY_STEP);
           return;
         }
       }
@@ -276,13 +301,6 @@ export function FileLightbox({
     });
   };
 
-  const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
-    if (!showImageStage) return;
-    event.preventDefault();
-    const delta = event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP;
-    zoomAtPoint(zoom + delta, event.clientX, event.clientY);
-  };
-
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!showImageStage) return;
     const el = canvasRef.current;
@@ -319,9 +337,9 @@ export function FileLightbox({
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!dragging || !dragOriginRef.current) return;
-    const dx = event.clientX - dragOriginRef.current.x;
-    const dy = event.clientY - dragOriginRef.current.y;
-    setPan({ x: dragOriginRef.current.panX + dx, y: dragOriginRef.current.panY + dy });
+    const { x, y, panX, panY } = dragOriginRef.current;
+    const next = { x: panX + event.clientX - x, y: panY + event.clientY - y };
+    setView((view) => ({ zoom: view.zoom, pan: next }));
   };
 
   const handlePointerUp = () => {
@@ -347,7 +365,8 @@ export function FileLightbox({
       const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
       const midX = (t0.clientX + t1.clientX) / 2;
       const midY = (t0.clientY + t1.clientY) / 2;
-      zoomAtPoint(pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist), midX, midY);
+      const next = pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist);
+      zoomAtPoint(() => next, midX, midY);
     }
   };
 
@@ -395,7 +414,7 @@ export function FileLightbox({
               <button
                 type="button"
                 aria-label="Zoom out"
-                onClick={() => zoomAtPoint(zoom - ZOOM_STEP)}
+                onClick={() => zoomAtPoint((at) => at - ZOOM_STEP)}
                 className="nx-lightbox-tool-btn nx-focusable"
               >
                 <span>−</span>
@@ -406,7 +425,7 @@ export function FileLightbox({
               <button
                 type="button"
                 aria-label="Zoom in"
-                onClick={() => zoomAtPoint(zoom + ZOOM_STEP)}
+                onClick={() => zoomAtPoint((at) => at + ZOOM_STEP)}
                 className="nx-lightbox-tool-btn nx-focusable"
               >
                 <span>+</span>
@@ -540,14 +559,14 @@ export function FileLightbox({
             <div className={cx('nx-lightbox-compare-grid', isComparing && canCompare && 'is-comparing')}>
               <figure className="nx-lightbox-figure">
                 <div
-                  ref={canvasRef}
+                  ref={canvas}
                   data-zoom={zoom}
                   data-ruler={rulerMode ? '' : undefined}
                   className="nx-lightbox-canvas"
-                  onWheel={handleWheel}
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
                   onPointerUp={handlePointerUp}
+                  onPointerCancel={handlePointerUp}
                   onTouchStart={handleTouchStart}
                   onTouchMove={handleTouchMove}
                   onTouchEnd={handleTouchEnd}

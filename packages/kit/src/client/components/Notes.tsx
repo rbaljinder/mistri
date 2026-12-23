@@ -16,9 +16,10 @@
  * read as five problems. Inside a `ProblemScope` the first place to say a
  * sentence says it in full; the rest say only that they are not loaded, for
  * that reason. Try again asks every failed question on the screen again,
- * not only its own, so the one full note can speak for all of them.
+ * not only its own, so the one full note can speak for all of them. When that
+ * place recovers or leaves, the next one takes the sentence and says it in full.
  */
-import { createContext, useContext, useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useReducer, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import { message } from '../messages.js';
 import { Button } from '@mistriwork/ui/Button.js';
@@ -26,13 +27,17 @@ import { Icon } from './Icon.js';
 import { useMessageLanguage } from './useMessageLanguage.js';
 import { addHostListener, removeHostListener } from '../shellHost.js';
 
-/** Which place first said each sentence, for the places that follow it. */
-const ProblemScope = createContext<Map<string, string> | null>(null);
+/** Which place says each sentence in full, and the places on the screen, each with how it takes over its sentence. */
+interface Said {
+  full: Map<string, string>;
+  places: Map<string, (inFull: boolean) => void>;
+}
+const ProblemScope = createContext<Said | null>(null);
 
 /** A fresh scope for one screen; a scope outlives none of its places. */
 export function ProblemScopeProvider({ children }: { children: ReactNode }) {
-  const [owners] = useState(() => new Map<string, string>());
-  return <ProblemScope.Provider value={owners}>{children}</ProblemScope.Provider>;
+  const [scope] = useState<Said>(() => ({ full: new Map(), places: new Map() }));
+  return <ProblemScope.Provider value={scope}>{children}</ProblemScope.Provider>;
 }
 
 function subscribeOnline(listener: () => void): () => void {
@@ -60,14 +65,28 @@ export function Problem({ text, retry, crashed = false }: { text: string; retry?
   const id = useId();
   /* Offline outranks whatever the request said: it is why, and the reader can act on it. */
   const said = !crashed && !isOnline ? message('problem.offline') : text;
-  if (scope && !scope.has(said)) scope.set(said, id);
-  const first = !scope || scope.get(said) === id;
-  useEffect(
-    () => () => {
-      if (scope?.get(said) === id) scope.delete(said);
-    },
-    [scope, said, id],
-  );
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  /* Claimed as it is drawn, so a screen's first paint says it once. A draw may be thrown away, or its place hidden and
+     shown again, so the claim is settled once the place stands: one held by no standing place is taken. */
+  if (scope && !scope.full.has(said)) scope.full.set(said, id);
+  const first = !scope || scope.full.get(said) === id;
+  useLayoutEffect(() => {
+    if (!scope) return;
+    const { full, places } = scope;
+    const take = (inFull: boolean) => {
+      if (!places.has(full.get(said) ?? '')) full.set(said, id);
+      if ((full.get(said) === id) !== inFull) redraw();
+    };
+    places.set(id, take);
+    take(first);
+    return () => {
+      places.delete(id);
+      if (full.get(said) !== id) return;
+      full.delete(said);
+      for (const next of places.values()) next(false);
+    };
+    // `first` is what this draw said; the settling is what follows it.
+  }, [scope, said, id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!first && !crashed) return <p className="problem problem-repeat">{message('problem.sameAbove')}</p>;
   const again = () => {
     retry?.();

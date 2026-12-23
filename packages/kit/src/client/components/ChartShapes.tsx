@@ -15,7 +15,7 @@
  */
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { axisMarks, periodTick } from './Chart.js';
-import { f1, levelGutter, measureOf, PERIOD, tickSay, tickWidth, type Say } from './chartAxes.js';
+import { f1, levelGutter, measureOf, nearOf, PERIOD, tickSay, tickWidth, type Say } from './chartAxes.js';
 import { orderGroups } from './dashboardModel.js';
 import { formatPercent as percentOf } from '../locale.js';
 import { say as sayCopy } from '../copy/dashboards/components/ChartShapes.js';
@@ -325,7 +325,7 @@ function Waterfall({ answer, say, label, vocabulary, wide, high, limit, target }
   const ordered = (
     periods ? [...rowsIn].sort((a, b) => String(a[key]).localeCompare(String(b[key]))) : orderGroups(rowsIn, key, value, vocabulary)
   ).slice(0, limit);
-  const [near, setNear] = useState<number | null>(null);
+  const [over, setNear] = useState<number | null>(null);
   if (!ordered.length) return null;
   let running = 0;
   const steps = ordered.map((row) => {
@@ -354,7 +354,7 @@ function Waterfall({ answer, say, label, vocabulary, wide, high, limit, target }
   } = bandsAlong(bars.length, PAD.left, W - PAD.left - PAD.right, { share: 0.64, widest: 48, narrowest: 2 });
   const y = (v: number) => PAD.top + (1 - (v - scale.min) / span) * (H - PAD.top - PAD.bottom);
   const marks = axisMarks(names, mid, { centered: true });
-  const active = near ?? bars.length - 1;
+  const active = nearOf(over, bars.length) ?? bars.length - 1;
   const said = (bar: (typeof bars)[number]) =>
     bar.total
       ? `${sayCopy('total')} · ${say(bar.to)}`
@@ -596,7 +596,7 @@ function Treemap({ answer, say, label, wide, high, limit }: ChartShapeProps) {
     .filter((group) => group.value > 0)
     .sort((a, b) => b.value - a.value)
     .slice(0, limit ?? undefined);
-  const [near, setNear] = useState<number | null>(null);
+  const [over, setNear] = useState<number | null>(null);
   /* The tiles' names are measured in the face they are set in, once it is known. */
   const map = useRef<HTMLDivElement>(null);
   const [face, setFace] = useState<string | null>(null);
@@ -616,13 +616,14 @@ function Treemap({ answer, say, label, wide, high, limit }: ChartShapeProps) {
     const [series, surface, text, ground] = ['var(--chart-1, var(--accent))', 'var(--surface)', 'var(--ink)', 'var(--ground)'].map(read);
     probe.remove();
     if (series && surface && text && ground) setInks({ series, surface, text, ground });
-  }, []);
+  }, [groups.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!groups.length) return null;
   const measured = face ? textMeasure(`500 12px ${face}`) : undefined;
   const measure = measured ?? ((text: string) => text.length * 6.6);
   const kept: Tile[] = groups.slice(0, groups.length > TILES ? TILES - 1 : TILES).map((group, i) => ({ ...group, series: i + 1 }));
   const rest = groups.slice(kept.length);
   if (rest.length) kept.push({ key: null, value: rest.reduce((sum, group) => sum + group.value, 0), series: 0, other: true });
+  const near = nearOf(over, kept.length);
   const W = wide;
   const H = high ? Math.max(160, Math.round(high)) : Math.max(200, Math.min(Math.round(W / 2), 320));
   const boxes = squarify(

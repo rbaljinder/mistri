@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@mistriwork/ui/Button.js';
 import { assistantContextSnapshot, subscribeAssistantContext, type AssistantContextEntry } from './assistantDoor.js';
-import type { Citation, CitationsItem, MemoryEventItem } from './assistantStream.js';
+import type { Citation, CitationsItem, MemoryEventItem, PanelItem } from './assistantStream.js';
 import { say } from '../copy/shell/components/AssistantCitations.js';
 import './AssistantCitations.css';
 
@@ -43,25 +43,38 @@ export function CitationPill({
   );
 }
 
+/** The list a source stands in: every answer numbers its own from 1, so a number alone names no one list. */
+export function citedCard(items: readonly PanelItem[], source: Citation | undefined): string | undefined {
+  const card = source && items.find((item) => item.type === 'citations' && item.items.includes(source));
+  return card?.type === 'citations' ? card.id : undefined;
+}
+
 /** Airy hairline Sources shelf displaying verifiable knowledge citations retrieved during the turn. */
 export function CitationsCard({
   item,
-  highlightedRef,
+  cited,
   onFollow,
 }: {
   item: CitationsItem;
-  highlightedRef?: number | null;
+  /** The source of this list whose number was pressed in the words: a new object for each press. */
+  cited?: { readonly ref: number } | null;
   onFollow: (address: string) => void;
 }) {
   const [expanded, setExpanded] = useState(item.items.length <= 4);
   const rootRef = useRef<HTMLElement>(null);
+  /* Each press is answered once: the list unfolds, then the source is brought into view. Answered on every draw, a
+     list folded again by hand unfolded itself. */
+  const answered = useRef<typeof cited>(null);
   useEffect(() => {
-    if (highlightedRef == null) return;
-    if (!item.items.some((c) => c.ref === highlightedRef)) return;
-    if (!expanded) setExpanded(true);
-    const el = rootRef.current?.querySelector<HTMLElement>(`[data-cite-ref="${highlightedRef}"]`);
+    if (!cited || answered.current === cited) return;
+    if (!expanded) {
+      setExpanded(true);
+      return;
+    }
+    answered.current = cited;
+    const el = rootRef.current?.querySelector<HTMLElement>(`[data-cite-ref="${cited.ref}"]`);
     el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [highlightedRef, expanded, item.items]);
+  }, [cited, expanded]);
   const shown = expanded ? item.items : item.items.slice(0, 3);
   return (
     <section ref={rootRef} className="assistant-citations" aria-label={say('sourcesRegion')}>
@@ -75,7 +88,7 @@ export function CitationsCard({
       </div>
       <div className="assistant-citations-list">
         {shown.map((citation) => {
-          const highlighted = highlightedRef === citation.ref;
+          const highlighted = cited?.ref === citation.ref;
           const distinctSnippet =
             citation.snippet && citation.snippet.trim().toLowerCase() !== citation.title.trim().toLowerCase()
               ? citation.snippet.trim()

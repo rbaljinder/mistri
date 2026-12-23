@@ -159,7 +159,8 @@ export function DeckStage<T>({
   const w: DeckStageWords = { ...defaultDeckStageWords, ...wordOverrides };
   const itemRefs = useRef(new Map<string, HTMLButtonElement>());
   const addButtonRef = useRef<HTMLButtonElement>(null);
-  const pendingFocusRef = useRef<string | '__add__' | null>(null);
+  /* Where the focus goes once `gone` has been deleted. */
+  const pendingFocusRef = useRef<{ gone: string; target: string | '__add__' } | null>(null);
 
   const [internalPresenting, setInternalPresenting] = useState(false);
   const [internalPresenter, setInternalPresenter] = useState(false);
@@ -202,8 +203,10 @@ export function DeckStage<T>({
   const resolvedActiveId = activeIndex >= 0 ? ids[activeIndex] : null;
 
   useEffect(() => {
-    const target = pendingFocusRef.current;
-    if (!target) return;
+    const pending = pendingFocusRef.current;
+    /* A host that asks first may still be asking, or have been told no: the focus moves when the slide goes. */
+    if (!pending || ids.includes(pending.gone)) return;
+    const { target } = pending;
     pendingFocusRef.current = null;
     if (target === '__add__') {
       addButtonRef.current?.focus();
@@ -262,7 +265,7 @@ export function DeckStage<T>({
     const idx = ids.indexOf(id);
     if (idx >= 0) {
       const nextTarget = ids[idx + 1] ?? ids[idx - 1] ?? '__add__';
-      pendingFocusRef.current = nextTarget;
+      pendingFocusRef.current = { gone: id, target: nextTarget };
     }
     onDelete(id);
   };

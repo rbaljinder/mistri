@@ -836,6 +836,7 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
       interactive={interactive}
       locale={locale}
       label={periodTitle}
+      refocus={refocus}
       onOpen={(record) => {
         const item = cardsById.get(record.id);
         if (item) open(item);

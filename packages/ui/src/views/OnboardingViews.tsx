@@ -69,6 +69,22 @@ export function OnboardingChecklist({
     if (defaultCompletedIds) return new Set(defaultCompletedIds);
     return new Set(steps.filter((s) => s.completed).map((s) => s.id));
   });
+  /* A step the host has since found done (or undone) is ticked (or not) as it is found; the person's own ticks on the
+     other steps stand. */
+  const [seenSteps, setSeenSteps] = useState(steps);
+  if (seenSteps !== steps) {
+    setSeenSteps(steps);
+    const was = new Map(seenSteps.map((s) => [s.id, Boolean(s.completed)]));
+    const moved = steps.filter((s) => Boolean(s.completed) !== (was.get(s.id) ?? false));
+    if (moved.length) {
+      const next = new Set(internalCompleted);
+      for (const s of moved) {
+        if (s.completed) next.add(s.id);
+        else next.delete(s.id);
+      }
+      setInternalCompleted(next);
+    }
+  }
   const [internalCollapsed, setInternalCollapsed] = useState(defaultCollapsed);
   const [internalDismissed, setInternalDismissed] = useState(false);
   const [expandedStepId, setExpandedStepId] = useState<string | null>(() => {

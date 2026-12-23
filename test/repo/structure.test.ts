@@ -451,11 +451,8 @@ const CLIENT_CROSSINGS = [
   'EnterDealerDialog',
   // A New form's lines, installed as the shell's slots by appnav.js and fetched the first time a form has them.
   'FormLines',
-  // A saved form's account screen and status check, each fetched when its page is shown.
-  'FormClaimSurface',
   // A signed-in form's room, named as the shell's `rooms` by appnav.js.
   'FormRoom',
-  'FormStatusSurface',
   'FormSurface',
   'HelpPanel',
   'History',
@@ -492,6 +489,8 @@ const CLIENT_CROSSINGS = [
   // For review's room, named as the shell's `rooms` by appnav.js and fetched on demand.
   'ReviewRoom',
   // A public form saved on every step, fetched when one is shown.
+  // A saved form's account screen and status check, fetched when either page is shown.
+  'SavedFormPage',
   'SavedFormSurface',
   // The reader's settings page, named as the shell's `rooms` by appnav.js and fetched on demand.
   'SettingsRoom',

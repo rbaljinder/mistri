@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useCommandHandle, useDeclared, useViewer } from './hooks.js';
+import { unnamed, useCommandHandle, useDeclared, useViewer } from './hooks.js';
 import { useUiHost, type UiCommandRef, type UiOption, type UiReferenceInput, type UiResourceChoices } from './context.js';
 import { say } from '../../copy/components/components/sdk/options.js';
 
@@ -112,17 +112,23 @@ function usePicker({ field: reference, key: source }: PickerSource): UiOptions {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
   const onPage = useMemo(() => pages.flat().find((option) => option.key === selected), [pages, selected]);
+  const unavailable = (): UiResolvedOption => ({ key: selected!, label: say('notAvailable'), available: false });
   const named = useQuery({
     queryKey: ['mistri-ui', 'option', ...host.scope, ...source, selected],
     /* A key the reader cannot read is answered as unavailable, as an access loss is: the picker never says it is gone. */
     queryFn: async (): Promise<UiResolvedOption> => {
-      const found = await host.choiceName(reference!, selected!).catch(() => null);
-      return found ? { ...found, available: true } : { key: selected!, label: say('notAvailable'), available: false };
+      const found = await host.choiceName(reference!, selected!).catch(unnamed);
+      return found ? { ...found, available: true } : unavailable();
     },
     enabled: Boolean(reference) && selected !== undefined && !onPage,
     retry: false,
   });
-  const resolved = selected === undefined ? undefined : onPage ? { ...onPage, available: true } : named.data;
+  const resolved =
+    selected === undefined
+      ? undefined
+      : onPage
+        ? { ...onPage, available: true }
+        : (named.data ?? (named.isError ? unavailable() : undefined));
   return {
     query,
     setQuery,

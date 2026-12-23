@@ -27,7 +27,9 @@ export default defineConfig(
     clients: [CLIENT],
     build: {
       outDir: resolve(HERE, 'packages/mistri/dist/client'),
-      index: [resolve(CLIENT, 'appShell.js')],
+      /* The landing's sheet with the entry's, though only the public pages draw it: apart, the two compress to more than
+         a public page's ceiling, and the landing's script is the half worth keeping off an App's first page. */
+      index: [resolve(CLIENT, 'appShell.js'), kitModule('components/LandingSurface.css')],
       surfaces: {
         public: [resolve(CLIENT, 'publicSurface.js')],
         site: [resolve(CLIENT, 'siteSurface.js')],
@@ -36,15 +38,16 @@ export default defineConfig(
       },
       sharedWithEntry: [['shell', 'public']],
       /* What a signed-out visit draws first and an App's shell draws only on demand: the form surface (a home that
-         is a form, the form room), the visitor's language (a landing home) and the sign-in request (the account
-         menu, a form dialog). They are neither surface's, or the shell's on-demand part would fetch the whole
-         public chunk to use one of them.
+         is a form, the form room), the landing (a landing home) and the visitor's language on it, and the sign-in
+         request (the account menu, a form dialog). They are neither surface's, or the shell's on-demand part would
+         fetch the whole public chunk to use one of them.
          Likewise, `sdk` holds the small shared primitives both `shell` and custom pages (`host.tsx`) import so a
          cold public `site` custom page never downloads the 726 KB staff `shell` chunk just to render a value or image. */
       parts: {
         guest: {
           roots: [
             resolve(CLIENT, 'components/FormSurface.tsx'),
+            kitModule('components/LandingSurface.tsx'),
             resolve(CLIENT, 'publicLanguage.js'),
             resolve(CLIENT, 'components/authRequest.ts'),
           ],

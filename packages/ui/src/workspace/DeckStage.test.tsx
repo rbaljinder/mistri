@@ -130,4 +130,24 @@ describe('DeckStage controlled headless deck authoring', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete slide' }));
     expect(document.activeElement?.textContent).toContain('Cover');
   });
+
+  it('leaves the focus alone when the host asked before deleting and the person said no', () => {
+    const deck = (activeId: string) => (
+      <DeckStage<Slide>
+        slides={INITIAL_SLIDES}
+        getId={(slide) => slide.id}
+        getTitle={(slide) => slide.title}
+        activeId={activeId}
+        onSelect={() => {}}
+        renderSlide={(slide) => <p>{slide.body}</p>}
+        onDelete={() => {}}
+      />
+    );
+    const { rerender } = render(deck('s1'));
+    const thumb = (name: string) => screen.getByRole('button', { name: new RegExp(name) });
+    fireEvent.keyDown(thumb('Cover'), { key: 'Delete' });
+    thumb('Roadmap').focus();
+    rerender(deck('s3'));
+    expect(document.activeElement).toBe(thumb('Roadmap'));
+  });
 });

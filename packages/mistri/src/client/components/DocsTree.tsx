@@ -143,7 +143,11 @@ export function DocsTree({
     [displayedRoots, collapsed, needle],
   );
 
+  /* A search holds every branch it found open, so there is nothing to fold until it is cleared: what was pressed
+     meanwhile showed nothing then, and folded the branch once the search was gone. */
+  const isOpen = (id: string) => Boolean(needle) || !collapsed.has(id);
   const toggleCollapsed = (id: string, forceCollapse?: boolean) => {
+    if (needle) return;
     setCollapsed((prev) => {
       const next = new Set(prev);
       const isCollapsed = next.has(id);
@@ -179,11 +183,11 @@ export function DocsTree({
       if (last) focusNode(last.id);
     } else if (e.key === 'ArrowRight' && node.children.length > 0) {
       e.preventDefault();
-      if (collapsed.has(node.id)) toggleCollapsed(node.id, false);
+      if (!isOpen(node.id)) toggleCollapsed(node.id, false);
       else focusNode(node.children[0]!.id);
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      if (node.children.length > 0 && !collapsed.has(node.id)) {
+      if (node.children.length > 0 && !needle && isOpen(node.id)) {
         toggleCollapsed(node.id, true);
       } else if (node.parentId) {
         focusNode(node.parentId);
@@ -193,10 +197,10 @@ export function DocsTree({
 
   const renderNode = (node: DocNode) => {
     const hasKids = node.children.length > 0;
-    const isOpen = Boolean(needle) || !collapsed.has(node.id);
+    const open = isOpen(node.id);
     const here = Boolean(node.key && current && keyText(node.key) === keyText(current));
     return (
-      <li key={node.id} role="treeitem" aria-expanded={hasKids ? isOpen : undefined} aria-selected={here} className="docs-tree-node">
+      <li key={node.id} role="treeitem" aria-expanded={hasKids ? open : undefined} aria-selected={here} className="docs-tree-node">
         <div className="docs-tree-row">
           {hasKids && (
             <Button
@@ -204,10 +208,10 @@ export function DocsTree({
               variant="ghost"
               className="docs-tree-toggle"
               ariaLabel={say('toggleFolder', { title: node.title })}
-              aria-expanded={isOpen}
+              aria-expanded={open}
               onClick={() => toggleCollapsed(node.id)}
             >
-              <Icon name={isOpen ? 'caret-down' : 'caret-right'} size={12} />
+              <Icon name={open ? 'caret-down' : 'caret-right'} size={12} />
             </Button>
           )}
           <Button
@@ -241,7 +245,7 @@ export function DocsTree({
             </Button>
           )}
         </div>
-        {hasKids && isOpen && (
+        {hasKids && open && (
           <ul role="group" className="docs-tree-children">
             {node.children.map(renderNode)}
           </ul>

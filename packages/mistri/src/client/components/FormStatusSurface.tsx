@@ -260,8 +260,8 @@ export function FormStatusSurface({
   appName: string;
   /** The page's App, for the language switch at its foot (LanguageSwitch.tsx). */
   appId?: string;
-  /** Draw the App's sign-in here; after it the page comes back to this check. */
-  onSignIn?: () => void;
+  /** Draw the App's sign-in here; after it the page comes back to this check. Rejects with why it could not. */
+  onSignIn?: () => Promise<void>;
 }) {
   const id = useId();
   const asked = [{ name: RECEIPT, label: appWord('mistri.status.reference', say('reference')) }, ...form.save.statusCheck.confirm];
@@ -342,6 +342,19 @@ export function FormStatusSurface({
     }
   };
 
+  const signIn = async () => {
+    if (pending || !onSignIn) return;
+    setPending(true);
+    setFailure('');
+    try {
+      await onSignIn();
+    } catch (error) {
+      setFailure((error as Error).message);
+    } finally {
+      setPending(false);
+    }
+  };
+
   return (
     <section className="form-page" aria-labelledby={`${id}-title`}>
       <p className="eyebrow">{appName}</p>
@@ -406,7 +419,7 @@ export function FormStatusSurface({
               ? onSignIn && (
                   <p className="form-page-done-message">
                     {appWord('mistri.status.signInToFollow', say('signInToAdd'))}{' '}
-                    <Button variant="ghost" size="sm" onClick={onSignIn}>
+                    <Button variant="ghost" size="sm" onClick={signIn} loading={pending}>
                       {appWord('mistri.status.signIn', say('signIn'))}
                     </Button>
                   </p>
