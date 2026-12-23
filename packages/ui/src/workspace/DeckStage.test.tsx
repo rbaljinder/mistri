@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DeckStage, type DeckStageProps } from '../workspace.js';
 
 afterEach(() => {
@@ -129,5 +129,41 @@ describe('DeckStage controlled headless deck authoring', () => {
     fireEvent.click(thumb2);
     fireEvent.click(screen.getByRole('button', { name: 'Delete slide' }));
     expect(document.activeElement?.textContent).toContain('Cover');
+  });
+
+  it('leaves the focus alone when the host asked before deleting and the person said no', () => {
+    const deck = (activeId: string) => (
+      <DeckStage<Slide>
+        slides={INITIAL_SLIDES}
+        getId={(slide) => slide.id}
+        getTitle={(slide) => slide.title}
+        activeId={activeId}
+        onSelect={() => {}}
+        renderSlide={(slide) => <p>{slide.body}</p>}
+        onDelete={() => {}}
+      />
+    );
+    const { rerender } = render(deck('s1'));
+    const thumb = (name: string) => screen.getByRole('button', { name: new RegExp(name) });
+    fireEvent.keyDown(thumb('Cover'), { key: 'Delete' });
+    thumb('Roadmap').focus();
+    rerender(deck('s3'));
+    expect(document.activeElement).toBe(thumb('Roadmap'));
+  });
+
+  it('leaves Space to a button of the bar while presenting, and takes it on the one that started it', () => {
+    const slides = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const onSelect = vi.fn();
+    render(
+      <DeckStage slides={slides} getId={(s) => s.id} getTitle={(s) => s.id} activeId="b" onSelect={onSelect} renderSlide={(s) => s.id} />,
+    );
+    const present = screen.getByRole('button', { name: 'Present' });
+    fireEvent.click(present);
+    fireEvent.keyDown(present, { key: ' ' });
+    expect(onSelect).toHaveBeenLastCalledWith('c');
+    onSelect.mockClear();
+    // Not prevented: the browser presses the button.
+    expect(fireEvent.keyDown(screen.getByRole('button', { name: /Previous/ }), { key: ' ' })).toBe(true);
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });

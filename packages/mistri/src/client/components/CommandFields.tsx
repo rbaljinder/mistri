@@ -39,7 +39,6 @@ import { InputSlot, builtInInputId } from '@mistriwork/kit/client/components/inp
 import { appWord } from '@mistriwork/kit/client/messages.js';
 import { say } from '../copy/forms/components/CommandFields.js';
 import { ChoiceRadios } from './ChoiceRadios.js';
-import { MemberPicker } from './MemberPicker.js';
 import { useChoiceFill, useListFills, type ChoiceFill } from './choiceFill.js';
 import type { DefinedField } from '@mistriwork/engine/shared/definedFields.js';
 import type { HeldTarget } from './HeldFiles.js';
@@ -181,6 +180,9 @@ const isLines = (value: unknown): value is LineDraft[] =>
    reader's connection, or a public form's App read signed out. Loaded when drawn, so a public form without one carries
    neither it nor the combobox. */
 const CommandReferenceField = onDemand(() => import('./CommandReference.js'), 'CommandReferenceField', { quiet: true });
+
+/* A member of the team: its names are read for a signed-in member, so no first page of a visitor's carries the picker. */
+const MemberPicker = onDemand(() => import('./MemberPicker.js'), 'MemberPicker', { quiet: true });
 
 /* Files and a signature, each held for the command as it is sent (HeldFiles.tsx): the drop area and the pad are
    fetched the first time a form asks one, so no first page carries either. */

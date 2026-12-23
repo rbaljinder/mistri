@@ -293,3 +293,14 @@ test('two applications answered Yes together each stay busy until their own answ
   const asked = fetchMock.mock.calls.filter(([, init]) => JSON.parse(String(init.body)).reference === 'APP-2');
   expect(asked).toHaveLength(1);
 });
+
+test('a sign-in that could not be opened is said where it was pressed', async () => {
+  server(false);
+  const onSignIn = vi.fn().mockRejectedValue(new Error('Sign-in could not be opened.'));
+  render(<FormStatusSurface form={form({ statusCheck: true, sameDevice: true })} appName="Ignition" onSignIn={onSignIn} />);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  fill(RIGHT);
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+  expect(await screen.findByText('Sign-in could not be opened.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+});

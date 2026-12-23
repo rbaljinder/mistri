@@ -320,12 +320,21 @@ export function ConversationList({ app, conversations, current, working, onOpen,
         <p className="assistant-empty">{say('noConversations')}</p>
       ) : shown.length === 0 ? (
         <p className="assistant-empty" role="status">
-          {settling ? '' : say('noMatches')}
+          {/* A search that never answered is not one that found nothing. */}
+          {settling ? '' : searched.isError ? (searched.error as Error).message : say('noMatches')}
         </p>
       ) : term ? (
-        <ul className="assistant-conv-list" aria-label={say('searchResults')}>
-          {shown.map(row)}
-        </ul>
+        <>
+          <ul className="assistant-conv-list" aria-label={say('searchResults')}>
+            {shown.map(row)}
+          </ul>
+          {/* The titles are this list's own; the words said in the conversations were not searched. */}
+          {!settling && searched.isError && (
+            <p className="assistant-empty" role="status">
+              {(searched.error as Error).message}
+            </p>
+          )}
+        </>
       ) : (
         groups.map(({ group, rows }) => (
           <section key={group} className="assistant-conv-group" aria-labelledby={`assistant-conv-${group}`}>

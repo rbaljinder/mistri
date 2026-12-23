@@ -12,6 +12,7 @@ import { createElement } from 'react';
 import type { TableMeta } from '../../../../engine/src/shared/schema.js';
 
 const calls: Array<Record<string, unknown>> = [];
+let hold: Promise<void> | undefined;
 const opened = vi.fn();
 const col = (name: string, type: string, extra = {}) => ({ name, type, nullable: true, primaryKey: false, ...extra });
 const tables: Record<string, TableMeta> = {
@@ -79,6 +80,7 @@ const entries = [
 vi.mock('../../../../kit/src/client/core.js', () => ({
   api: async (_path: string, body: Record<string, unknown>) => {
     calls.push(body);
+    if (body.period === 'week') await hold;
     return { entries: body.period === 'today' ? entries : [] };
   },
   columnLabel: (_t: string, column: string) => ({ status: 'Status', carrier: 'Carrier' } as Record<string, string>)[column] ?? null,
@@ -151,5 +153,20 @@ describe('the activity feed', () => {
     await waitFor(() => expect(calls.some((call) => call.period === 'yesterday')).toBe(true));
     expect(screen.getByRole('button', { name: 'Yesterday' }).getAttribute('aria-pressed')).toBe('true');
     expect(await screen.findByText(/No changes yesterday/)).toBeTruthy();
+  });
+
+  test("while the week is read, today's rows are still today's: counted, dated and marked as being read again", async () => {
+    let answer = () => {};
+    hold = new Promise((resolve) => (answer = resolve));
+    draw();
+    await screen.findByText('Ship');
+    const time = document.querySelector('.activity-when')!.textContent;
+    await userEvent.click(screen.getByRole('button', { name: 'This week' }));
+    await waitFor(() => expect(calls.some((call) => call.period === 'week')).toBe(true));
+    expect(document.querySelector('.activity-count')!.textContent).toBe('3 changes today');
+    expect(document.querySelector('.activity-when')!.textContent).toBe(time);
+    expect(document.querySelector('.activity-list')!.getAttribute('aria-busy')).toBe('true');
+    answer();
+    expect(await screen.findByText(/No changes this week/)).toBeTruthy();
   });
 });

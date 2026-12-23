@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { StrictMode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 afterEach(cleanup);
 import { CountedLabel, GhostTrigger, LinkEndedCard, Modal, PageHead, ScopeChoice, ToneMark, Waiting, WhyNot } from './primitives.js';
@@ -210,6 +211,49 @@ describe('Wave 4 composite views', () => {
     fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10 });
     fireEvent.pointerDown(canvas, { clientX: 40, clientY: 50 });
     expect(onMeasure).toHaveBeenCalledWith(expect.objectContaining({ pixels: 50 }));
+  });
+
+  test('FileLightbox opens the next file at its own size: a zoom belongs to the file it was made on', () => {
+    const items = [
+      { id: 'img-1', name: 'scan-a.png', kind: 'png' as const, size: 1024, previewUrl: 'https://example.com/a.png' },
+      { id: 'img-2', name: 'scan-b.png', kind: 'png' as const, size: 1024, previewUrl: 'https://example.com/b.png' },
+    ];
+    const draw = (open: boolean, activeIndex: number) => (
+      <FileLightbox open={open} onOpenChange={() => {}} items={items} activeIndex={activeIndex} />
+    );
+    const { rerender } = render(draw(true, 0));
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(screen.getByRole('button', { name: 'Reset zoom' }).textContent).toBe('125%');
+    rerender(draw(false, 0));
+    rerender(draw(true, 1));
+    expect(screen.getByRole('button', { name: 'Reset zoom' }).textContent).toBe('100%');
+  });
+
+  test('FileLightbox zooms about the pointer once, StrictMode or not', () => {
+    const placed = (strict: boolean) => {
+      const box = (
+        <FileLightbox
+          open
+          onOpenChange={() => {}}
+          items={[{ id: 'img-1', name: 'scan-a.png', kind: 'png', size: 1024, previewUrl: 'https://example.com/a.png' }]}
+        />
+      );
+      const { unmount } = render(strict ? <StrictMode>{box}</StrictMode> : box);
+      const canvas = document.querySelector('.nx-lightbox-canvas') as HTMLElement;
+      canvas.getBoundingClientRect = () => new DOMRect(0, 0, 200, 200);
+      for (let turns = 0; turns < 2; turns++) {
+        const wheel = createEvent.wheel(canvas, { deltaY: -1 });
+        // happy-dom's wheel carries no pointer: this one is over the top left corner.
+        Object.defineProperties(wheel, { clientX: { value: 0 }, clientY: { value: 0 } });
+        fireEvent(canvas, wheel);
+      }
+      const style = canvas.querySelector<HTMLElement>('[style*="scale"]')!.style.transform;
+      unmount();
+      return style;
+    };
+    // The corner stays under the pointer: half the box, grown by a half.
+    expect(placed(false)).toBe('translate(50px, 50px) scale(1.5)');
+    expect(placed(true)).toBe('translate(50px, 50px) scale(1.5)');
   });
 
   test('ResourceScheduleBoard renders now-line, open-gap slots, buffered date input, and optimistic move rollback', async () => {

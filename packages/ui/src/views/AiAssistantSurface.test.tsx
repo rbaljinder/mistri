@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { AiAssistantPanel, AiAssistantSurface, AiModeSwitcher, AiReasoning } from '../views.js';
 
@@ -18,6 +18,37 @@ describe('AiReasoning', () => {
 
     await user.click(screen.getByRole('button', { name: 'Thought for 2.4s' }));
     expect(screen.getByRole('button', { name: 'Thought for 2.4s' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('follows the newest line while it streams, until the reader scrolls up to read', async () => {
+    const frame = () => act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+    const { rerender } = render(<AiReasoning text="one" streaming defaultOpen />);
+    const view = document.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    let height = 500;
+    Object.defineProperties(view, { scrollHeight: { get: () => height }, clientHeight: { get: () => 100 } });
+    let top = 0;
+    Object.defineProperty(view, 'scrollTop', {
+      get: () => top,
+      set: (next: number) => {
+        top = Math.min(next, height - 100);
+      },
+    });
+    rerender(<AiReasoning text="one two" streaming defaultOpen />);
+    await frame();
+    expect(top).toBe(400);
+    top = 120;
+    view.dispatchEvent(new Event('scroll'));
+    height = 700;
+    rerender(<AiReasoning text="one two three" streaming defaultOpen />);
+    await frame();
+    expect(top).toBe(120);
+    // Back at the foot, it follows again.
+    top = 600;
+    view.dispatchEvent(new Event('scroll'));
+    height = 900;
+    rerender(<AiReasoning text="one two three four" streaming defaultOpen />);
+    await frame();
+    expect(top).toBe(800);
   });
 
   test('renders a quiet non-expandable note when reasoning is redacted', () => {

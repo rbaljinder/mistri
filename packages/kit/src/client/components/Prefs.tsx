@@ -77,7 +77,24 @@ function LanguageRow({ language }: { language: string }) {
   const value = offered.length
     ? (offered.find((tag) => tag === served) ?? offered.find((tag) => served?.split('-')[0] === tag.split('-')[0]) ?? offered[0])
     : language;
+  /* A pick waits for the one before it, and only the last is worn: answered out of order, the language picked first
+     was the one the page, and the reader's row, were left in. */
+  const picks = useRef(0);
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
   const pick = async (tag: string) => {
+    const turn = ++picks.current;
+    const before = saving.current;
+    let saved = () => {};
+    saving.current = new Promise<void>((done) => (saved = done));
+    try {
+      await before;
+      await keep(tag);
+    } finally {
+      saved();
+    }
+    if (turn === picks.current) await setMessageLanguage(tag);
+  };
+  const keep = async (tag: string) => {
     if (offered.length && row) {
       try {
         const reply = (await api('/api/update', {
@@ -92,7 +109,6 @@ function LanguageRow({ language }: { language: string }) {
         toast((error as Error).message || say('notSaved'), 'error');
       }
     }
-    await setMessageLanguage(tag);
   };
   return (
     <Row label={message('preferences.language')} hint={message(row ? 'preferences.languageHintPerson' : 'preferences.languageHint')}>

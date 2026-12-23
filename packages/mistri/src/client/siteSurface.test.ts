@@ -77,3 +77,41 @@ test('bootPublicSite applies app-site, app-topnav, app-hide-search, and app-hide
   expect(document.body.classList.contains('app-top-nav')).toBe(false);
   expect(document.getElementById('topnav')?.hidden).toBe(false);
 }, 30_000);
+
+test('a room whose surface does not load starts the page over at its address, never a blank one', async () => {
+  const app = {
+    id: 'storefront',
+    name: 'Storefront',
+    home: 'home',
+    nav: [],
+    resources: {},
+    views: {
+      home: { label: 'Home', sections: [], page: { kind: 'free', public: true, path: '/', module: '/__test__/noop-page.js' } },
+    },
+    ui: {},
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const body = url.includes('/api/app') ? { app, live: false } : url.includes('/api/schema') ? { tables: [], relationships: [] } : {};
+      return new Response(JSON.stringify(body), { status: 200 });
+    }),
+  );
+  // The file a page from before the last deploy names is gone.
+  vi.doMock('./appnav.js', () => {
+    throw new Error('Failed to fetch dynamically imported module');
+  });
+  const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+  const { bootPublicSite } = await import('./siteSurface.js');
+  const { go, tableView } = await import('../../../kit/src/client/core.js');
+  await act(async () => {
+    expect(await bootPublicSite({ signedIn: false }, 'storefront', '/storefront/')).toBe(true);
+  });
+  await act(async () => {
+    go(tableView('order'), 'push');
+  });
+  // Another surface of this file may still be standing and hand off too; what matters is that the page is asked for.
+  await vi.waitFor(() => expect(reload).toHaveBeenCalled(), 20_000);
+  vi.doUnmock('./appnav.js');
+}, 30_000);

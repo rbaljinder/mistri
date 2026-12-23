@@ -27,6 +27,7 @@ import {
   type PartialPeriods,
   type Point,
   type Say,
+  nearOf,
 } from './chartAxes.js';
 
 /**
@@ -120,7 +121,8 @@ function OneLine({
     }),
   ) as Point[];
   const svg = useRef<SVGSVGElement>(null);
-  const [near, setNear] = useState<number | null>(null);
+  const [over, setNear] = useState<number | null>(null);
+  const near = nearOf(over, points.length);
   const [measured, setMeasured] = useState(0);
   /* Roving tabindex for drillable points: one tab stop for the whole
      line, not one per point. The tabbable point is the roved-to one, or
@@ -362,11 +364,12 @@ function MultiLine({
   vocabulary?: readonly string[];
 }) {
   const svg = useRef<SVGSVGElement>(null);
-  const [near, setNear] = useState<number | null>(null);
+  const [over, setNear] = useState<number | null>(null);
   const [measured, setMeasured] = useState(0);
   const [only, setOnly] = useState<string>('');
   const keys = [...new Set(rows.map((r) => (r.key == null ? '—' : String(r.key))))];
   if (keys.every((key) => PERIOD.test(key))) keys.sort();
+  const near = nearOf(over, keys.length);
   const totals = new Map<string, number>();
   const named = new Map<string, unknown>();
   for (const r of rows) {

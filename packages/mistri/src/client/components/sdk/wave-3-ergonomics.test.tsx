@@ -99,6 +99,31 @@ describe('Wave 3: client SDK hooks, confirm formatting, zero display & +New page
     expect(new URLSearchParams(window.location.search).get('lens')).toBeNull();
   });
 
+  test('a pushed usePersistedParam pick is a step Back undoes, though the pick is stored', () => {
+    window.localStorage.clear();
+    window.history.replaceState(null, '', '/app/board');
+    const steps: string[] = [];
+    const push = window.history.pushState.bind(window.history);
+    vi.spyOn(window.history, 'pushState').mockImplementation((...given) => {
+      steps.push(window.location.search);
+      push(...given);
+    });
+    const draw = () => renderHook(() => usePersistedParam('lens', { storageKey: 'wave3:back', defaultValue: 'all' }));
+    const first = draw();
+    act(() => first.result.current[1]('active', { push: true }));
+    expect(new URLSearchParams(window.location.search).get('lens')).toBe('active');
+    first.unmount();
+    // Back: the room is drawn afresh at the address the step left, which says the pick it was left with.
+    window.history.replaceState(null, '', `/app/board${steps[0]}`);
+    const back = draw();
+    expect(back.result.current[0]).toBe('all');
+    expect(window.localStorage.getItem('wave3:back')).toBe('all');
+    // Picked back to the default as a step, that address says so too: Forward returns to it.
+    act(() => back.result.current[1]('active', { push: true }));
+    act(() => back.result.current[1]('all', { push: true }));
+    expect(new URLSearchParams(window.location.search).get('lens')).toBe('all');
+  });
+
   test('useShortcuts honors WCAG 2.1.4 (ignores inputs and dialogs, supports modifiers)', () => {
     const onN = vi.fn();
     const onModK = vi.fn();

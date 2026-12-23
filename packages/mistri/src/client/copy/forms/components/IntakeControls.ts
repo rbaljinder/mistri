@@ -8,5 +8,7 @@ export const say = defineMessages({
   hideValue: 'Hide',
   yesWord: 'Yes',
   noWord: 'No',
+  couldNotRead: 'The choices could not be read.',
+  tryAgain: 'Try again',
   // A month's box, before anything is typed: the order its digits go in.
 });

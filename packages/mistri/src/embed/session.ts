@@ -34,6 +34,8 @@ export const SIGN_OUT_PATH = '/api/auth/embed/sign-out';
 /** Ask again this long before the session would lapse; never sooner than the floor. */
 const EARLY_MS = 60_000;
 const FLOOR_MS = 5_000;
+/** The longest one timer can count: past it, `setTimeout` fires at once, and a long session was renewed without rest. */
+const CEILING_MS = 2 ** 31 - 1;
 
 export interface EmbedSession {
   /** Settles once the exchange is done (at once for the cookie); rejects with a sentence. */
@@ -62,6 +64,24 @@ export function startSession(endpoint: string, auth: Auth | undefined, fetcher: 
   let token: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
+  /* The host's person is gone, or the server refused them: the host was told, and nothing is asked again. */
+  let over = false;
+
+  /* Renewed until the host's person is gone or the server refuses. A request the network dropped is asked again, a
+     little later each time: given up on, the session lapsed under a page still open. */
+  const renew = (after: number, again = FLOOR_MS) => {
+    clearTimeout(timer);
+    timer = setTimeout(
+      () => {
+        void exchange().catch((error: unknown) => {
+          if (closed) return;
+          console.error('mistri: the embed session could not be renewed.', error);
+          if (!over) renew(again, Math.min(again * 2, EARLY_MS));
+        });
+      },
+      Math.min(CEILING_MS, after),
+    );
+  };
 
   const signOut = async () => {
     /* Another origin's session is the bearer it was given: the server ends the one it is shown, and no other. */
@@ -88,6 +108,7 @@ export function startSession(endpoint: string, auth: Auth | undefined, fetcher: 
     } catch (error) {
       if (closed) return;
       if (statusOf(error) === 401) {
+        over = true;
         await signOut();
         throw new Error('The host says no one is signed in, so mistri has signed out too.');
       }
@@ -105,7 +126,10 @@ export function startSession(endpoint: string, auth: Auth | undefined, fetcher: 
     const body = (await reply.json().catch(() => ({}))) as { token?: unknown; expiresAt?: unknown; error?: unknown };
     if (closed) return;
     if (!reply.ok) {
-      if (reply.status === 401 || reply.status === 403) auth.onUnauthenticated?.();
+      if (reply.status === 401 || reply.status === 403) {
+        over = true;
+        auth.onUnauthenticated?.();
+      }
       throw new Error(typeof body.error === 'string' ? body.error : `mistri refused the host's sign-in (${reply.status}).`);
     }
     if (remote) {
@@ -113,15 +137,7 @@ export function startSession(endpoint: string, auth: Auth | undefined, fetcher: 
       token = body.token;
     }
     const expires = typeof body.expiresAt === 'string' || typeof body.expiresAt === 'number' ? new Date(body.expiresAt).getTime() : NaN;
-    if (!closed && Number.isFinite(expires)) {
-      clearTimeout(timer);
-      timer = setTimeout(
-        () => {
-          void exchange().catch((error: unknown) => console.error('mistri: the embed session could not be renewed.', error));
-        },
-        Math.max(FLOOR_MS, expires - Date.now() - EARLY_MS),
-      );
-    }
+    if (!closed && Number.isFinite(expires)) renew(Math.max(FLOOR_MS, expires - Date.now() - EARLY_MS));
   };
 
   return {

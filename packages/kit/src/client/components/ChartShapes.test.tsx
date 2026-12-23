@@ -136,3 +136,23 @@ describe('the treemap', () => {
     expect(tileLabel('Bags', 80, 20, measure)).toBeNull();
   });
 });
+
+describe('a shape read again under the pointer', () => {
+  const answer = (count: number) => ({
+    columns: ['site', 'sum cost'],
+    rows: Array.from({ length: count }, (_, i) => ({ site: `Site ${i + 1}`, 'sum cost': 60 - i })),
+  });
+  test.each(['waterfall', 'treemap'] as const)('a %s of fewer groups says nothing of the one that went', (shape) => {
+    const draw = (count: number) => <ChartShape shape={shape} answer={answer(count)} say={money} label={plain} wide={600} limit={12} />;
+    const { container, rerender } = render(draw(6));
+    if (shape === 'treemap') fireEvent.pointerEnter([...container.querySelectorAll('.chart-tile')].at(-1)!);
+    else {
+      const svg = container.querySelector('svg')!;
+      svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 200 }) as DOMRect;
+      fireEvent.pointerMove(svg, { clientX: 590 });
+    }
+    rerender(draw(2));
+    expect(container.innerHTML).not.toMatch(/NaN|undefined/);
+    expect(container.textContent).toContain('Site 2');
+  });
+});

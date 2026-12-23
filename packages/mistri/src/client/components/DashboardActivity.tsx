@@ -12,7 +12,7 @@
  * Loaded the first time a dashboard holds a feed (onDemand.tsx).
  */
 import { useDeferredValue, useId, useState, type ReactNode } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { api, columnLabel, findTable, openRecord } from '@mistriwork/kit/client/core.js';
 import { activeApp } from '../appState.js';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
@@ -113,11 +113,12 @@ export function ActivityFeed({ section, dashboard, at }: { section: Section; das
   const [all, setAll] = useState(false);
   const typed = useDeferredValue(search.trim().toLowerCase());
   const searchId = useId();
-  const answer = useQuery<{ entries: ActivityEntry[] }>({
+  const answer = useQuery<{ entries: ActivityEntry[]; period: Period }>({
     queryKey: ['record-activity', dashboard, at, period],
-    queryFn: () => api('/api/record-activity', { view: dashboard, section: at, period }),
+    queryFn: async () => ({ ...(await api('/api/record-activity', { view: dashboard, section: at, period })), period }),
     enabled: at >= 0,
-    placeholderData: keepPreviousData,
+    /* The rows on screen stay while the next period is read, this feed's own only. */
+    placeholderData: (kept, query) => (query?.queryKey[1] === dashboard && query.queryKey[2] === at ? kept : undefined),
     staleTime: 30_000,
   });
   const app = activeApp();
@@ -130,7 +131,10 @@ export function ActivityFeed({ section, dashboard, at }: { section: Section; das
     .map((entry) => ({ entry, title: titleOf(entry, nounOf(entry.table)) }))
     .filter(({ entry, title }) => !typed || searched(entry, title).includes(typed));
   const shown = all ? entries : entries.slice(0, limit);
-  const said = PERIODS.find((each) => each.value === period)!.said;
+  /* Counted, dated and named by the period the rows were read for, not the one just pressed: today's rows, kept while
+     the week is read, were "3 changes this week". */
+  const read = answer.data?.period ?? period;
+  const said = PERIODS.find((each) => each.value === read)!.said;
   let body: ReactNode;
   if (answer.isError) body = <Problem text={(answer.error as Error).message} />;
   else if (!answer.data) body = <div className="activity-list" aria-busy="true" />;
@@ -146,7 +150,7 @@ export function ActivityFeed({ section, dashboard, at }: { section: Section; das
           </strong>{' '}
           {say(entries.length === 1 ? 'changeNoun' : 'changesNoun')} {said}
         </p>
-        <ol className="activity-list">
+        <ol className="activity-list" aria-busy={answer.isPlaceholderData || undefined}>
           {shown.map(({ entry, title }, i) => {
             const table = findTable(entry.table) as TableMeta | undefined;
             const icon = section.resources?.[entry.table]?.icon;
@@ -159,7 +163,7 @@ export function ActivityFeed({ section, dashboard, at }: { section: Section; das
                   <span className="activity-head">
                     <span className="activity-what">{title}</span>
                     <time className="activity-when" dateTime={entry.at} title={formatDateTime(new Date(entry.at))}>
-                      {when(entry.at, period)}
+                      {when(entry.at, read)}
                     </time>
                   </span>
                   <span className="activity-detail">

@@ -693,6 +693,9 @@ export function CsvImportWizard({
       const content = typeof reader.result === 'string' ? reader.result : '';
       applyCsvSource(content, file.name);
     };
+    reader.onerror = () => {
+      if (!passed()) setXlsxError(`Unable to read "${file.name}".`);
+    };
     reader.readAsText(file);
   };
 

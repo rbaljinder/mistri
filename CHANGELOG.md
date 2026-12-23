@@ -111,6 +111,34 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 - **A workspace fills its frame.** Under a sidebar shell the panes of a workstation, docs or an inbox, and a deck, stood in a white gutter and scrolled 20px over nothing. They reach the edges now, their heads share one line, and the side pane no longer cuts its first label at a corner.
 - **A deck reads on a phone.** The slide was held at 16:9 and centered, so its title was cut off and could not be scrolled to, and Present ran off the screen. The presenter's view shows the whole next slide.
 - **⌘K, j and k in the Console answer as soon as its header is drawn.** A key pressed in the instant before was lost.
+- **A chart read again under the pointer no longer fails.** A line, bar, stacked, waterfall or treemap chart whose new answer had fewer points than the one being pointed at threw, and took its section with it. A photo removed while the viewer was open on it did the same.
+- **A long session is renewed when it is due.** An embedded App's session of more than 24 days was exchanged again every millisecond, and a renewal lost to a dropped network was never tried again; it is now, more slowly each time, until the session is refused or closed.
+- **A record moved past the end of the week in a calendar keeps the focus**, and one moved in the time grid no longer takes it back when the window narrows to the agenda.
+- **Two filters picked quickly on a dashboard both stand**, and a state picked in place on a record is saved one pick at a time.
+- **A failure stays said in full once.** When the place that said it left the page, the others went on pointing at it.
+- **A dropped network is not an answer.** "Yes, add it" on a form's claim said there was nothing to add, and a reference in an App's own component was drawn as one with no name, where the request had only been lost.
+- **A public page whose next room does not load is loaded whole**, where it was left blank (a deploy since the page was served).
+- **Views that keep a copy of their rows take the host's newer ones.** `GanttView`, `DataTable` and `OnboardingChecklist` hid what the host changed after the first drag, edit or tick; `TreeView` stores, and tells, only what the person opened or closed, not what a search opened.
+- **`FileLightbox` opens each file at its own size**, where a zoom was kept for the next one, and a pinch on a trackpad no longer zooms the page with the picture. `DeckStage` leaves the focus alone when a slide's deletion is refused.
+- **An App's first page carries 2.6 KB less script** (compressed): the landing page's was in it for one rule its footer shares.
+- **A discarded edit leaves the Pierre editor too.** Going back to what the file first said kept the edited text on screen, and a host that answered late took back what was typed since.
+- **A form being filled in stays open through a failed refresh.** A form that prepares its answers was replaced by an error, with what was typed or its receipt, when they could not be read again after another write or a reconnect.
+- **A dashboard's activity says the period it shows.** While a new period was being read, the last one's count stood under the new words.
+- **Two changes of a page's own address in one handler both stand** (a param's setter), and `usePersistedParam` with `push` can be undone with Back.
+- **Enter in a choice's search waits for the search.** Pressed before the answer, it took the first row of the last search. A table choice in a public form that cannot be read says so, with Try again.
+- **Two picks made quickly are kept in the order they were made**, for an App's `choice` and for the reader's language, where the first could land last and stand.
+- **Sign-in from a form's status or claim page says when it could not be opened**, and a claim whose answer was lost can be asked again.
+- **Searching conversations says when the search failed**, where it said that none match. A number pressed in an answer lights that answer's source, not every answer's, and a list of sources folded by hand stays folded.
+- **An assistant's reasoning no longer pulls a reader who scrolled up back down** as it is written, a docs tree does not fold a branch the search holds open, and pinned columns keep their place when the columns change.
+- **The view composer keeps to the view on screen.** Closed, or opened on another table, while the server was still answering, it could open again, change the address or draw the first view's rows in the second. A field ticked while a typed query was being read is no longer lost.
+- **A form's choice from a long table keeps the row it started from.** Narrowed by another answer and past the first 200 rows, it was cleared as the form opened.
+- **A step whose needed file is still uploading says so**, where it said the file was missing.
+- **A move that is refused takes the focus back with it**, on a calendar and in a grouped list.
+- **A deck's Space presses the button it is on while presenting**, where it always showed the next slide, and a slide move refused half way is put back, where two slides were left on one place.
+- **Arranging a form's fields by drag or menu keeps to the field picked** when the fields above it change, and a field carried to another group no longer leaves its old group dimmed.
+- **A copy the browser refuses is said** for a grid's cell, a rich text's Markdown and a domain's records. A failed search for words in conversations is said when titles matched, and a CSV that cannot be read says so.
+- **A record's opened difference stays open** when a newer change arrives above it, and an answer's reasoning folds by itself again after one opened by hand.
+- **`mistri dev` follows saves again after its server was away behind a proxy.** The page's stream, once refused, was never opened again.
 
 ## 1.27.1 — 2026-12-23
 

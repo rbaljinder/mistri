@@ -352,7 +352,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const [internalHidden, setInternalHidden] = useState<string[]>(initialHidden);
   const [internalPage, setInternalPage] = useState<number>(defaultPage);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
-  const [localEdits, setLocalEdits] = useState<Record<string, string>>({});
+  /* An edit, and what the host's data has said there since: its value before, and the edits it replaced. */
+  const [localEdits, setLocalEdits] = useState<Record<string, { text: string; over: readonly string[] }>>({});
 
   const sort = controlledSort !== undefined ? controlledSort : internalSort;
   const selectedIds = controlledSelected !== undefined ? controlledSelected : internalSelected;
@@ -461,8 +462,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
     const dir = sort.direction === 'asc' ? 1 : -1;
     return [...indexed].sort((a, b) => {
-      const editA = localEdits[`${a.id}${CELL_SEP}${col.id}`];
-      const editB = localEdits[`${b.id}${CELL_SEP}${col.id}`];
+      const editA = localEdits[`${a.id}${CELL_SEP}${col.id}`]?.text;
+      const editB = localEdits[`${b.id}${CELL_SEP}${col.id}`]?.text;
       const valA = editA !== undefined ? editA : col.sortValue ? col.sortValue(a.row) : readColumnRawValue(a.row, col);
       const valB = editB !== undefined ? editB : col.sortValue ? col.sortValue(b.row) : readColumnRawValue(b.row, col);
       return compareCells(valA, valB, dir);
@@ -596,8 +597,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   };
 
   const getCellText = (cellKey: string): string => {
-    if (localEdits[cellKey] !== undefined) return localEdits[cellKey]!;
-    return upstreamCellText(cellKey) ?? '';
+    return localEdits[cellKey]?.text ?? upstreamCellText(cellKey) ?? '';
   };
 
   /* Rows known only by position cannot keep what was said of them once the rows change: after a filter, "row 2" is
@@ -616,14 +616,15 @@ export function DataTable<T>(props: DataTableProps<T>) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, idsArePositional]);
 
-  /* An edit is held here only until the host's data says the same thing, or until its row is gone. Held for good, it
-     shadowed every later value of that cell: a correction made upstream, a refetch, another person's change. */
+  /* An edit is held here only until the host's data says something new there, or until its row is gone. Held until the
+     data said the same text, one the host stored in its own spelling (10 as 10.00) or corrected shadowed every later
+     value of that cell. What the data said before, and an earlier edit still landing, are not new. */
   useEffect(() => {
     setLocalEdits((prev) => {
       const keys = Object.keys(prev);
       const stale = keys.filter((key) => {
         const upstream = upstreamCellText(key);
-        return upstream === undefined || upstream === prev[key];
+        return upstream === undefined || upstream === prev[key]!.text || !prev[key]!.over.includes(upstream);
       });
       if (stale.length === 0) return prev;
       const next = { ...prev };
@@ -643,7 +644,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
     if (!row) return false;
     const accepted = onCellEdit?.(rowId, colId, nextValue, row);
     if (accepted === false) return false;
-    setLocalEdits((prev) => ({ ...prev, [cellKey]: nextValue }));
+    const before = upstreamCellText(cellKey) ?? '';
+    setLocalEdits((prev) => {
+      const was = prev[cellKey];
+      return { ...prev, [cellKey]: { text: nextValue, over: was ? [...was.over, was.text] : [before] } };
+    });
     return true;
   };
 
@@ -849,7 +854,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
           {visibleColumns.map((col, colIdx) => {
             const cellKey = `${rowId}${CELL_SEP}${col.id}`;
-            const editedText = localEdits[cellKey];
+            const editedText = localEdits[cellKey]?.text;
             const displayContent =
               editedText !== undefined ? editedText : col.cell ? col.cell(row, index) : String(readColumnRawValue(row, col) ?? '—');
 

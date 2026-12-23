@@ -20,6 +20,7 @@ import { type Span, Spans, SpansAxis, SpansNow, SpansRegion, SpansSpan, SpansTra
 import { cx, toDataTone, type EmptyStateSpec, type Tone } from '../internal/cx.js';
 import { resolveLocale } from '../internal/locale.js';
 import { labelEvery, useElementWidth } from './axisLabels.js';
+import { sameRows } from './tableRules.js';
 
 /* ========================================================================== */
 /* 1. GanttView (Built on Spans axis="x" stay)                                */
@@ -168,6 +169,13 @@ export function GanttView({
   }, [explicitFormatTick, startDate, locale, dayLabel]);
 
   const [localTasks, setLocalTasks] = useState<GanttTask[] | null>(null);
+  /* The copy stands until the host's tasks say something new, as a calendar's does (CalendarView): kept for good, it
+     hid every task loaded or changed after the first drag. */
+  const [seenTasks, setSeenTasks] = useState(propTasks);
+  if (seenTasks !== propTasks) {
+    setSeenTasks(propTasks);
+    if (localTasks !== null && !sameRows(seenTasks, propTasks)) setLocalTasks(null);
+  }
   const tasks = onTasksChange ? propTasks : (localTasks ?? propTasks);
 
   const computedMax = useMemo(() => {

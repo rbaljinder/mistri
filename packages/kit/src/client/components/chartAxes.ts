@@ -26,6 +26,9 @@ export interface ChartRow {
 /** How a figure is said; its `tick`, where it has one, is how an axis says a round level ("$2K", not "$2,000.00"). */
 export type Say = ((v: unknown) => string) & { tick?: ((v: unknown) => string) & { steps?: readonly number[] } };
 
+/** The mark the pointer is on, while the figure still has it: one read again with fewer under a resting pointer has not. */
+export const nearOf = (at: number | null, count: number): number | null => (at !== null && at < count ? at : null);
+
 /** An axis's words for a level: the sayer's axis form, else the sayer itself. */
 export const tickSay = (say: Say) => say.tick ?? say;
 

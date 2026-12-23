@@ -331,6 +331,38 @@ describe('@mistriwork/agent-ui/pierre adapter', () => {
     expect(receivedOptions[1]).toBe(receivedOptions[0]);
   });
 
+  test('PierreCodeSurface takes the host text back after an edit: a discarded change leaves the editor too', () => {
+    const { diffs, receivedFiles } = createMockPierre();
+    const draw = (content: string) => <PierreCodeSurface diffs={diffs} path="src/doc.ts" content={content} editable onChange={() => {}} />;
+    const { rerender } = render(draw('initial'));
+    fireEvent.click(screen.getByRole('button', { name: 'Emit Edit Change' }));
+    rerender(draw('edited-live'));
+    expect(receivedFiles.at(-1)).toBe(receivedFiles[0]);
+    // "Discard": the host goes back to what the file said, which the open editor no longer shows.
+    rerender(draw('initial'));
+    expect(receivedFiles.at(-1)).not.toBe(receivedFiles[0]);
+    expect(receivedFiles.at(-1)).toMatchObject({ name: 'src/doc.ts', contents: 'initial' });
+    // And to a version typed earlier, restored by the host: no echo is due any more.
+    fireEvent.click(screen.getByRole('button', { name: 'Emit Edit Change' }));
+    rerender(draw('edited-live'));
+    fireEvent.click(screen.getByRole('button', { name: 'Emit Edit Complete' }));
+    rerender(draw('edited-final'));
+    rerender(draw('edited-live'));
+    expect(receivedFiles.at(-1)).toMatchObject({ contents: 'edited-live' });
+  });
+
+  test('PierreCodeSurface is not reset by an echo that comes late, after more was typed', () => {
+    const { diffs, receivedFiles } = createMockPierre();
+    const draw = (content: string) => <PierreCodeSurface diffs={diffs} path="src/doc.ts" content={content} editable onChange={() => {}} />;
+    const { rerender } = render(draw('initial'));
+    fireEvent.click(screen.getByRole('button', { name: 'Emit Edit Change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Emit Edit Complete' }));
+    rerender(draw('edited-live'));
+    expect(receivedFiles.at(-1)).toBe(receivedFiles[0]);
+    rerender(draw('edited-final'));
+    expect(receivedFiles.at(-1)).toBe(receivedFiles[0]);
+  });
+
   test('PierreFileTree remounts when async file paths arrive after initial empty mount', () => {
     const { trees } = createMockPierre();
     const onSelect = vi.fn();

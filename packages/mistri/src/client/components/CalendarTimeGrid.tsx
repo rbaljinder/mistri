@@ -22,6 +22,7 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { usePointerDrag } from '@mistriwork/kit/client/components/usePointerDrag.js';
 import { DAY_MINUTES, SLOT_MINUTES, minutesBetween, nowMoment, type Moment } from './calendarTime.js';
@@ -111,6 +112,9 @@ interface TimeGridProps {
   interactive: boolean;
   locale: string | undefined;
   label: string;
+  /** The record the focus follows once it is drawn where it was moved. The list's, not the grid's: a move past the end
+      of the period turns the page, and the grid is gone while the next one is read. */
+  refocus: RefObject<string | null>;
   onOpen: (record: TimedRecord) => void;
   /** Move a record's start and its end by these minutes. */
   onMove: (record: TimedRecord, start: number, end: number) => void;
@@ -134,6 +138,7 @@ export function CalendarTimeGrid({
   interactive,
   locale,
   label,
+  refocus,
   onOpen,
   onMove,
 }: TimeGridProps) {
@@ -165,7 +170,6 @@ export function CalendarTimeGrid({
   const tabStop = active && order.some((piece) => pieceKey(piece) === active) ? active : order[0] && pieceKey(order[0]);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   /* A moved record is drawn anew in its new place; the focus follows it there once it is. */
-  const refocus = useRef<string | null>(null);
   useEffect(() => {
     if (!refocus.current) return;
     const piece = order.find((candidate) => candidate.record.id === refocus.current);
@@ -175,7 +179,7 @@ export function CalendarTimeGrid({
       setActive(pieceKey(piece!));
       button.focus();
     }
-  }, [order]);
+  }, [order, refocus]);
 
   const hourWords = new Intl.DateTimeFormat(locale, { hour: 'numeric', timeZone: 'UTC' });
   const clock = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
@@ -185,7 +189,6 @@ export function CalendarTimeGrid({
 
   const move = (record: TimedRecord, start: number, end: number) => {
     if (!start && !end) return;
-    refocus.current = record.id;
     onMove(record, start, end);
   };
 

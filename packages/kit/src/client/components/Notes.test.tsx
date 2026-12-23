@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { StrictMode, useState, type ReactNode } from 'react';
 import { Empty, Problem, ProblemScopeProvider } from './Notes.js';
 import { ErrorBoundary, SECTION_ERROR } from './ErrorBoundary.js';
 
@@ -154,4 +154,41 @@ test('an empty place stands as one block (mark, then sentence) that a card can s
   const block = container.querySelector('.panel > .empty-note')!;
   expect(block).not.toHaveClass('is-room');
   expect([...block.children].map((child) => child.className)).toEqual([expect.stringContaining('empty-note-mark'), 'empty-note-text']);
+});
+
+test('when the place that said a failure in full recovers, the next one says it in full', () => {
+  const page = (first: boolean) =>
+    withClient(
+      <ProblemScopeProvider>
+        {first && <Problem text="The server is not answering." />}
+        <Problem text="The server is not answering." />
+        <Problem text="The server is not answering." />
+      </ProblemScopeProvider>,
+    );
+  const { rerender } = render(page(true));
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  expect(document.querySelectorAll('.problem-repeat')).toHaveLength(2);
+  rerender(page(false));
+  // "Not loaded, for the same reason" would point at nothing, and nothing on the screen would offer Try again.
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  expect(document.querySelectorAll('.problem-repeat')).toHaveLength(1);
+});
+
+test('one failure is said once under StrictMode too, whose rehearsed unmount gives the sentence up', () => {
+  const page = (more: boolean) => (
+    <StrictMode>
+      {withClient(
+        <ProblemScopeProvider>
+          <Problem text="The server is not answering." />
+          <Problem text="The server is not answering." />
+          {more && <Problem text="The server is not answering." />}
+        </ProblemScopeProvider>,
+      )}
+    </StrictMode>
+  );
+  const { rerender } = render(page(false));
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  rerender(page(true));
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
 });

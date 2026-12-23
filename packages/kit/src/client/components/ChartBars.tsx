@@ -28,6 +28,7 @@ import {
   type PartialPeriods,
   type Point,
   type Say,
+  nearOf,
 } from './chartAxes.js';
 
 /** How few bars count as a handful, and the most room a handful takes. */
@@ -85,7 +86,8 @@ export function BarChart({
       }))
     : read;
   const svg = useRef<SVGSVGElement>(null);
-  const [near, setNear] = useState<number | null>(null);
+  const [over, setNear] = useState<number | null>(null);
+  const near = nearOf(over, bars.length);
   const [measured, setMeasured] = useState(0);
   useLayoutEffect(() => {
     const element = svg.current?.parentElement;
@@ -298,7 +300,8 @@ export function StackedColumns({
   const [roved, setRoved] = useState<number | null>(null);
   const tabbable = roved !== null && doors.includes(roved) ? roved : doors[0];
   const svg = useRef<SVGSVGElement>(null);
-  const [near, setNear] = useState<number | null>(null);
+  const [over, setNear] = useState<number | null>(null);
+  const near = nearOf(over, columns.length);
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   const [measured, setMeasured] = useState(0);
   useLayoutEffect(() => {

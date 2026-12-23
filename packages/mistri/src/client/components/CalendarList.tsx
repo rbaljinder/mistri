@@ -269,6 +269,8 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
   const locale = formatLocale();
   const first = span === 'week' ? weekOf(periodDay) : span === 'day' ? periodDay : iso(month);
   const next = span === 'week' ? addDays(first, 7) : span === 'day' ? addDays(first, 1) : iso(addMonths(month, 1));
+  const period = useRef({ first, next });
+  period.current = { first, next };
   const columns = [...new Set([...primaryKey(table), ...listPresentationColumns(spec), ...Object.values(referenceLabels ?? {})])];
   /* A range is in the month when it starts before the month ends and ends in
      it or after; a record with no end is on its one day. */
@@ -527,6 +529,14 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
     }
     refocus.current = card.id;
     const move = optimistic.begin([[card.id, values]]);
+    /* Taken back, the card is a new element on the day it came from: the focus goes back with it if it is still on it, and
+       that day is one of those drawn. */
+    const undo = () => {
+      const drawn = cardRefs.current.get(card.id);
+      const { first, next } = period.current;
+      if (drawn && drawn === document.activeElement && card.day >= first && card.day < next) refocus.current = card.id;
+      optimistic.undo(move);
+    };
     optimistic.enqueue(async () => {
       try {
         const result = await applyBulk(
@@ -543,11 +553,11 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
           void client.invalidateQueries({ queryKey: ['count', connection] });
         } else {
           // Refused, or uncertain (the update route's to settle, as on a board): drawn where the server has it.
-          optimistic.undo(move);
+          undo();
           if (outcome.kind === 'rejected' || outcome.kind === 'blocked') toast(outcome.message, 'error');
         }
       } catch (error) {
-        optimistic.undo(move);
+        undo();
         throw error;
       }
     });
@@ -836,6 +846,7 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
       interactive={interactive}
       locale={locale}
       label={periodTitle}
+      refocus={refocus}
       onOpen={(record) => {
         const item = cardsById.get(record.id);
         if (item) open(item);

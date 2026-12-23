@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
     appId: 'clinic',
   } as import('@mistriwork/kit/client/sessionIdentity.js').SessionIdentitySnapshot,
 }));
+const appPicks = vi.hoisted(() => ({ picks: undefined as Record<string, string> | undefined }));
+vi.mock('../appState.js', () => ({ activeApp: () => appPicks }));
 vi.mock('../../../../kit/src/client/core.js', () => ({
   api: mocks.api,
   findTable: (id: string) => (id === 'sites' ? mocks.sites : undefined),
@@ -118,5 +120,53 @@ test('nothing is drawn for a signed-out visitor, whose pick there is nowhere to 
     expect(container.innerHTML).toBe('');
   } finally {
     mocks.owner = was;
+  }
+});
+
+test('Enter before the typed search answers does not pick the first row of the last one', async () => {
+  let answer = () => {};
+  const hold = new Promise<void>((resolve) => (answer = resolve));
+  mocks.api.mockImplementation(async (_path: string, body: { q: string }) => {
+    if (body.q.includes('contains')) {
+      await hold;
+      return { rows: [sites[1]] };
+    }
+    return { rows: sites };
+  });
+  draw();
+  await userEvent.click(screen.getByRole('button', { name: 'Choose site' }));
+  await screen.findByRole('option', { name: /Northside/ });
+  await userEvent.type(screen.getByRole('combobox'), 'South');
+  // Only the row the box names is offered meanwhile, and nothing is said not to match.
+  expect(screen.queryByRole('option', { name: /Northside/ })).toBeNull();
+  await userEvent.keyboard('{Enter}');
+  expect(choices.heldChoice(mocks.owner, 'site')).not.toBe('1');
+  answer();
+});
+
+test('two picks reach the server in the order they were made', async () => {
+  appPicks.picks = {};
+  const sent: string[] = [];
+  const answers: Array<() => void> = [];
+  mocks.api.mockImplementation(async (path: string, body: { q: string; value: string }) => {
+    if (path !== '/api/choose') return { rows: sites };
+    sent.push(body.value);
+    await new Promise<void>((resolve) => answers.push(resolve));
+    return {};
+  });
+  try {
+    draw();
+    for (const name of [/Northside/, /Southside/]) {
+      await userEvent.click(screen.getByRole('button', { name: /site/i }));
+      await userEvent.click(await screen.findByRole('option', { name }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+    // The second waits: sent beside the first, it could land before it.
+    expect(sent).toEqual(['1']);
+    answers[0]();
+    await waitFor(() => expect(sent).toEqual(['1', '2']));
+  } finally {
+    answers.at(-1)?.();
+    appPicks.picks = undefined;
   }
 });

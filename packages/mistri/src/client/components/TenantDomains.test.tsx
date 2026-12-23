@@ -161,3 +161,12 @@ test('the first read, answered after a change, does not put the older list back,
   await act(async () => reads[0]!(listing([subdomain])));
   expect(screen.getByText('shop.example.com', { selector: 'bdi' })).toBeInTheDocument();
 });
+
+test('a copy the browser refuses is said', async () => {
+  api.mockResolvedValue({ domains: [custom()], limit: 2, editor: true });
+  const user = userEvent.setup();
+  vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
+  render(<TenantDomains />);
+  await user.click((await screen.findAllByRole('button', { name: /copy/i }))[0]!);
+  expect(await screen.findByText(/refused clipboard access/)).toBeInTheDocument();
+});

@@ -306,3 +306,38 @@ test('a write a model or a job made names its maker, and a proposal carried out 
   expect(job.querySelector('.ai-mark')).toBeNull();
   expect(whoWrote({ via: 'system', maker: 'job' })).toBe('Made by a job');
 });
+
+test('a new entry on top leaves a difference that was opened below it open', async () => {
+  const long = (word: string) => `The boiler is to be looked at on ${word} by the plumber`;
+  const entry = (at: string, word: string) => ({
+    at,
+    kind: 'update',
+    via: 'app',
+    by: 'Maya Chen',
+    fields: [{ column: 'title', before: long('Monday'), after: long(word) }],
+  });
+  const old = entry('2026-09-19T09:00:00.000Z', 'Tuesday');
+  pages = [{ entries: [old] }];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(RecordHistory, {
+        section: { kind: 'history' } as PageSection,
+        base: task,
+        recordKey: { id: 1 },
+        api: api as never,
+        loading: null,
+        frame: (body) => createElement('div', null, body),
+      }),
+    ),
+  );
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Diff' }));
+  pages = [{ entries: [entry('2026-09-20T09:00:00.000Z', 'Friday'), old] }];
+  await client.invalidateQueries();
+  await vi.waitFor(() => expect(document.querySelectorAll('.history-entry')).toHaveLength(2));
+  const [first, second] = document.querySelectorAll('.history-entry');
+  expect(first!.querySelector('.history-diff')).toBeNull();
+  expect(second!.querySelector('.history-diff')).not.toBeNull();
+});

@@ -32,12 +32,12 @@ export function forgetHeldFile(id: string): void {
 
 /* The files on their way, by the form they are for (its fields' `idPrefix`). Said here rather than by the input that
    sends them, which a step gone on from takes down while its file is still going. */
-const going = new Map<string, Set<object>>();
+const going = new Map<string, Set<{ field: string }>>();
 
-/** A file of `form` sets out; what is answered is called once it has arrived, been refused or been cancelled. */
-export function fileGoing(form: string): () => void {
-  const file = {};
-  const files = going.get(form) ?? new Set();
+/** A file for `field` of `form` sets out; what is answered is called once it has arrived, been refused or been cancelled. */
+export function fileGoing(form: string, field: string): () => void {
+  const file = { field };
+  const files = going.get(form) ?? new Set<typeof file>();
   going.set(form, files.add(file));
   return () => {
     files.delete(file);
@@ -47,6 +47,9 @@ export function fileGoing(form: string): () => void {
 
 /** Whether a file of `form` is still on its way: sent now, the form would go without it. */
 export const filesGoing = (form: string): boolean => going.has(form);
+/** Whether one is for the field at `path`, a repeating group's rows by `[]`. */
+export const fileGoingFor = (form: string, path: string): boolean =>
+  [...(going.get(form) ?? [])].some(({ field }) => field === path.replace(/\[\d+\]/g, '[]'));
 
 /** A repeating group's row takes the files still going for it, so taking the row away cancels them. */
 export type RowFiles = Set<() => void>;

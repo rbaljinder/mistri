@@ -14,6 +14,7 @@ import { shown } from '../addressMount.js';
 import { imageSources, imageFallbackSet, MEDIA_IMAGE_SIZES } from '@mistriwork/engine/shared/imageWidths.js';
 import { Icon } from './Icon.js';
 import { Badge, IconRows, PhotoTiles } from '@mistriwork/ui/HeroBlocks.js';
+import { safeHref } from './landingHref.js';
 
 /** A call to action that opens one of the App's views: its address, and how to follow it in place. */
 type ViewLink = { href: string; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void };
@@ -112,11 +113,6 @@ function Hero({ landing, app, id, host }: { landing: AppLanding; app: { id: stri
 export function actionHref(appId: string, action: LandingAction): string {
   const app = `/${encodeURIComponent(appId)}`;
   return shown('view' in action ? `${app}/form/${encodeURIComponent(action.view)}` : `${app}/sign-in`);
-}
-
-/** The parser's rule, said again at the last moment an href can do harm. */
-export function safeHref(href: string): string | undefined {
-  return /^(?:https:\/\/|mailto:|tel:)/i.test(href) ? href : undefined;
 }
 
 /** A blank line starts a paragraph; that is the whole of the formatting. */

@@ -261,6 +261,7 @@ export function RichTextEditor({
   const [linkProblem, setLinkProblem] = useState(false);
   const [adding, setAdding] = useState(0);
   const [exported, setExported] = useState(false);
+  const [exportRefused, setExportRefused] = useState(false);
   const canEdit = !disabled && (review?.canEdit ?? true);
   const canSuggest = Boolean(review?.canSuggest && (review.onPropose || onAnchorComment));
   const canReview = Boolean(review?.canReview);
@@ -950,6 +951,7 @@ export function RichTextEditor({
               ) : (
                 <span />
               )}
+              {exportRefused && <span role="alert">{say('common.theBrowserRefusedClipboard')}</span>}
               {allowExport && (
                 <button
                   type="button"
@@ -965,10 +967,11 @@ export function RichTextEditor({
                       done();
                       return;
                     }
+                    setExportRefused(false);
                     // Said only once the clipboard has it: a browser can refuse.
                     Promise.resolve()
                       .then(() => navigator.clipboard.writeText(md))
-                      .then(done, () => {});
+                      .then(done, () => setExportRefused(true));
                   }}
                 >
                   {exported ? say('copiedMarkdown') : say('exportMarkdown')}

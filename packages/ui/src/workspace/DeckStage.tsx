@@ -159,7 +159,8 @@ export function DeckStage<T>({
   const w: DeckStageWords = { ...defaultDeckStageWords, ...wordOverrides };
   const itemRefs = useRef(new Map<string, HTMLButtonElement>());
   const addButtonRef = useRef<HTMLButtonElement>(null);
-  const pendingFocusRef = useRef<string | '__add__' | null>(null);
+  /* Where the focus goes once `gone` has been deleted. */
+  const pendingFocusRef = useRef<{ gone: string; target: string | '__add__' } | null>(null);
 
   const [internalPresenting, setInternalPresenting] = useState(false);
   const [internalPresenter, setInternalPresenter] = useState(false);
@@ -168,6 +169,8 @@ export function DeckStage<T>({
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
   const [printing, setPrinting] = useState(false);
+  /* The button that started the show. */
+  const startedAt = useRef<Element | null>(null);
 
   useEffect(() => {
     const onBefore = () => setPrinting(true);
@@ -202,8 +205,10 @@ export function DeckStage<T>({
   const resolvedActiveId = activeIndex >= 0 ? ids[activeIndex] : null;
 
   useEffect(() => {
-    const target = pendingFocusRef.current;
-    if (!target) return;
+    const pending = pendingFocusRef.current;
+    /* A host that asks first may still be asking, or have been told no: the focus moves when the slide goes. */
+    if (!pending || ids.includes(pending.gone)) return;
+    const { target } = pending;
     pendingFocusRef.current = null;
     if (target === '__add__') {
       addButtonRef.current?.focus();
@@ -226,6 +231,10 @@ export function DeckStage<T>({
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      /* Space presses the button the keyboard is on; on the one that started the show it shows the next slide, since
+         that is where a click on it leaves the focus. */
+      const button = event.key === ' ' && target instanceof Element ? target.closest('button, summary, [role="button"]') : null;
+      if (button && button !== startedAt.current) return;
       if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
         event.preventDefault();
         const next = ids[Math.min(ids.length - 1, activeIndex + 1)];
@@ -262,7 +271,7 @@ export function DeckStage<T>({
     const idx = ids.indexOf(id);
     if (idx >= 0) {
       const nextTarget = ids[idx + 1] ?? ids[idx - 1] ?? '__add__';
-      pendingFocusRef.current = nextTarget;
+      pendingFocusRef.current = { gone: id, target: nextTarget };
     }
     onDelete(id);
   };
@@ -440,7 +449,8 @@ export function DeckStage<T>({
                 <button
                   type="button"
                   aria-pressed={presenterMode}
-                  onClick={() => {
+                  onClick={(event) => {
+                    startedAt.current = event.currentTarget;
                     const next = !presenterMode;
                     setPresenterMode(next);
                     if (next && presenting) setPresenting(false);
@@ -452,7 +462,8 @@ export function DeckStage<T>({
                   type="button"
                   className="mw-primary"
                   aria-pressed={presenting}
-                  onClick={() => {
+                  onClick={(event) => {
+                    startedAt.current = event.currentTarget;
                     const next = !presenting;
                     setPresenting(next);
                     if (next && presenterMode) setPresenterMode(false);

@@ -1053,7 +1053,10 @@ export function Dashboard({
   const [periods, setPeriods] = useState<Periods>(periodsFromLink);
   /* Where each section stands among the dashboard's as it was served, before a first run is taken out below. */
   const served = useMemo(() => new Map(allSections(dashboard).map((section, at) => [section, at])), [dashboard]);
+  /* What was said last, before it is drawn: a change is drawn in a transition, so a second one made meanwhile starts
+     from here and not from what is still on the screen. */
   const periodsNow = useRef(periods);
+  const picksNow = useRef(picks);
   const onPeriod = useMemo(
     () => (key: string, phrase: string) => {
       const next = { ...periodsNow.current, [key]: phrase };
@@ -1119,9 +1122,10 @@ export function Dashboard({
                     column={column}
                     picks={picks}
                     onChange={(c, value) => {
-                      const next = { ...picks };
+                      const next = { ...picksNow.current };
                       if (value === '') delete next[c];
                       else next[c] = value;
+                      picksNow.current = next;
                       startTransition(() => setPicks(next));
                       onPick?.(next);
                     }}

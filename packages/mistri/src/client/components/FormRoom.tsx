@@ -225,7 +225,9 @@ export function FormBody({
       />
     );
   }
-  if (prepares && prepared.error) return <p className="note">{prepared.error.message}</p>;
+  /* Only a form that never opened is replaced by the refusal. It is asked again after any write and as a dropped network
+     returns, and one of those failing took the open form with it, the answers typed so far or the receipt just given. */
+  if (prepares && prepared.error && !prepared.data) return <p className="note">{prepared.error.message}</p>;
   if (prepares && !prepared.data) return <p className="note" aria-busy="true" />;
   const presented = formPresentation(form);
   return (

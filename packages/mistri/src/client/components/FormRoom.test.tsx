@@ -1,15 +1,17 @@
 /** A signed-in form: drawn from the served view, submitted through the signed-in command route with no record named. */
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const calls: Array<[string, Record<string, unknown>]> = [];
 let answered: unknown = { reference: 'CALL-7' };
 let refused: Error | undefined;
+let unprepared: Error | undefined;
 vi.mock('../../../../kit/src/client/core.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../../kit/src/client/core.js')>()),
   api: vi.fn(async (path: string, body: Record<string, unknown>) => {
     calls.push([path, body]);
+    if (path === '/api/commands/prepare' && unprepared) throw unprepared;
     if (path === '/api/commands/prepare') return { expectedVersion: 0, initial: { subject: 'Evening window', minutes: 30 } };
     if (refused) throw refused;
     return { status: 'applied', receiptId: 'r1', command: 'logCall', commandVersion: 2, result: answered };
@@ -41,12 +43,14 @@ function draw(served: Omit<typeof form, 'command'> & { command: typeof form.comm
       <FormBody form={served} appName="Compass" />
     </QueryClientProvider>,
   );
+  return client;
 }
 afterEach(() => {
   cleanup();
   calls.length = 0;
   answered = { reference: 'CALL-7' };
   refused = undefined;
+  unprepared = undefined;
 });
 
 test('steps and a done screen, submitted as the signed-in command envelope that names no record', async () => {
@@ -116,4 +120,22 @@ test("a signed-in form names no record, so its state refusal reads for the answe
   expect(await screen.findByText('This call is already closed.')).toBeVisible();
   expect(screen.getByText(/Review your answers and send again/)).toBeVisible();
   expect(screen.queryByText(/Refresh to see where it stands/)).toBeNull();
+});
+
+test('a form already open keeps its answers when its preparing is asked again and refused', async () => {
+  const client = draw({ ...form, steps: undefined, command: { ...form.command, prepares: true } } as never);
+  fireEvent.change(await screen.findByLabelText('Subject (required)'), { target: { value: 'Renewal' } });
+  // Any write asks every open read again, and so does a dropped network returning.
+  unprepared = new Error('Could not reach the server.');
+  await act(() => client.invalidateQueries());
+  await waitFor(() => expect(calls.filter(([asked]) => asked === '/api/commands/prepare')).toHaveLength(2));
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(screen.getByLabelText('Subject (required)')).toHaveValue('Renewal');
+  expect(screen.queryByText('Could not reach the server.')).toBeNull();
+});
+
+test('a form that could not be prepared as it opened says why', async () => {
+  unprepared = new Error('Nothing is due this month.');
+  draw({ ...form, command: { ...form.command, prepares: true } });
+  expect(await screen.findByText('Nothing is due this month.')).toBeInTheDocument();
 });

@@ -168,6 +168,13 @@ interface UiRowsPaging {
 /* A refusal is the reader's grant, not a failure: the read answered 401 (signed out) or 403 (not this reader's). */
 const refusedRead = (error: unknown) => [401, 403].includes((error as { status?: number } | null)?.status ?? 0);
 
+/** A name the server would not give is null, and kept. One the network dropped is thrown: kept as null, it was drawn as
+ * "not available" long after the connection was back, and thrown it is asked again then. */
+export const unnamed = (error: unknown): null => {
+  if (error instanceof TypeError) throw error;
+  return null;
+};
+
 /** What an `optional: true` read adds: the reader was refused it (401 or 403), which is neither an error nor an empty result. */
 export interface UiRefusable {
   refused: boolean;

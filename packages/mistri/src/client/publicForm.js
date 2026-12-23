@@ -12,7 +12,6 @@ import { isMounted, mount } from '@mistriwork/kit/client/components/mount.js';
 import { takeServerDrawing } from './serverDrawing.js';
 import { FormSurface, formArrives, submitPublicForm } from './components/FormSurface.js';
 import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
-import { showSignIn } from './signin.js';
 import { say } from './copy/public/publicForm.js';
 import { served, shown } from '@mistriwork/kit/client/addressMount.js';
 import { firstPaintRead } from '@mistriwork/kit/client/firstPaint.js';
@@ -32,25 +31,10 @@ export { pickedLanguage };
    shell, whose first paint no saved form is ever on. */
 const SavedFormSurface = onDemand(() => import('./components/SavedFormSurface.js'), 'SavedFormSurface');
 /* A saved form's status check and account screen, each its own page under the form's address. */
-const FormStatusSurface = onDemand(() => import('./components/FormStatusSurface.js'), 'FormStatusSurface');
-const FormClaimSurface = onDemand(() => import('./components/FormClaimSurface.js'), 'FormClaimSurface');
+const SavedFormPage = onDemand(() => import('./components/SavedFormPage.js'), 'SavedFormPage');
 const PlacedFormSurface = onDemand(() => import('./components/PlacedFormSurface.js'), 'PlacedFormSurface');
 /** @type {typeof import('./publicPlacement.js') | undefined} */
 let placements;
-
-/**
- * The App's own sign-in, drawn where a saved form's page stands; once there
- * is a session the page reloads to itself (SignIn.tsx), so the check or the
- * question it was on comes back signed in. The door's shape is who-am-I's.
- * @param {string} back the form's own address, the door's way back
- * @param {{ start?: 'up'; lead?: string }} opening
- */
-async function signInHere(back, opening) {
-  const res = await fetchServer('/api/whoami', { credentials: 'same-origin', signal: AbortSignal.timeout(15_000) });
-  const me = await res.json();
-  if (!me?.signIn) return;
-  showSignIn(me.signIn, { href: back }, opening);
-}
 
 /**
  * The staff door, on a form served as the App's home: a quiet Sign in at the
@@ -225,31 +209,9 @@ export function showPublicForm(prepared, page, options = {}) {
     mount(host, createElement(PlacedFormSurface, { prepared, review: Boolean(form.steps?.length) }));
     return true;
   }
-  if (page === 'status') {
-    setTabTitle(say('checkYourApplicationName', { name }));
-    mount(
-      host,
-      createElement(FormStatusSurface, {
-        form: saved,
-        appName: name,
-        appId: app.id,
-        onSignIn: () => void signInHere(`${base}/status`, { lead: say('signInToAddYourApplication') }),
-      }),
-    );
-    return true;
-  }
-  if (page === 'claim') {
-    setTabTitle(say('addYourApplication', { name }));
-    const start = new URLSearchParams(window.location.search).get('account') === 'new' ? 'up' : undefined;
-    mount(
-      host,
-      createElement(FormClaimSurface, {
-        form,
-        appName: name,
-        ...(saved.save?.statusCheck ? { statusHref: `${base}/status` } : {}),
-        onSignIn: () => void signInHere(base, { ...(start ? { start } : {}), lead: say('signInToAddTheApplication') }),
-      }),
-    );
+  if (page) {
+    setTabTitle(say(page === 'status' ? 'checkYourApplicationName' : 'addYourApplication', { name }));
+    mount(host, createElement(SavedFormPage, { page, form: saved, appId: app.id, appName: name, base }));
     return true;
   }
   // A form saved on every step draws its own stepper, review and leave guard.

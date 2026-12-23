@@ -17,7 +17,7 @@ import type { MouseEvent } from 'react';
 import type { LandingLink } from '@mistriwork/engine/shared/servedApp.js';
 import { resolveInAppSpaHref } from '../inAppLink.js';
 import { navFollow } from '../shellHost.js';
-import { safeHref } from './LandingSurface.js';
+import { safeHref } from './landingHref.js';
 import './AppFooter.css';
 
 function followFooterLink(event: MouseEvent<HTMLAnchorElement>, href: string) {

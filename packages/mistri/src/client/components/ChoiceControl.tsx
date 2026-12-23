@@ -13,6 +13,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@mistriwork/ui/Modal.js';
 import { Typeahead } from '@mistriwork/ui/Typeahead.js';
+import { offeredChoices } from '@mistriwork/kit/client/components/pickerStaleness.js';
 import type { ServedChoice } from '@mistriwork/engine/shared/servedApp.js';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { primaryKey, type TableMeta } from '@mistriwork/engine/shared/schema.js';
@@ -40,6 +41,14 @@ async function rowsOf(table: TableMeta, naming: string, key: string, where: stri
   return ((data.rows ?? []) as Array<Record<string, unknown>>)
     .filter((row) => row[key] !== null && row[key] !== undefined)
     .map((row) => ({ value: String(row[key]), label: String(row[naming] ?? row[key]) }));
+}
+
+/* One at a time, in the order they were made: two sent at once may land the other way round, and the next device
+   would open on the pick the person had moved off. */
+let keeping: Promise<unknown> = Promise.resolve();
+function keepPick(owner: ReturnType<typeof sessionIdentity>, pick: { name: string; value: string | null }): void {
+  // Whoever has signed in since has picked nothing.
+  keeping = keeping.then(() => (sessionIdentity() === owner ? api('/api/choose', pick) : undefined)).catch(() => undefined);
 }
 
 interface ChoiceControlProps {
@@ -91,6 +100,16 @@ export function ChoiceControl({ app, name, choice }: ChoiceControlProps) {
     placeholderData: keepPreviousData,
   });
 
+  /* Until the typed search answers, the list holds the last one's rows with the first of them lit: only those the box's
+     text names are offered, so Enter cannot move every page to a row nobody typed. */
+  const { choices: offered, answered } = offeredChoices({
+    typed: text,
+    asked: text.trim(),
+    placeholder: found.isPlaceholderData,
+    rows: found.data,
+    label: (row) => row.label,
+  });
+
   const label = current === null || gone ? undefined : picked.data?.label;
   const said = label ?? say('choose', { thing: lower });
   /* The list closes on a pick (Typeahead), and this control outlives its dialog: each opening starts with it open. */
@@ -116,7 +135,7 @@ export function ChoiceControl({ app, name, choice }: ChoiceControlProps) {
   const pick = (value: string | null) => {
     writeChoice(owner, name, value, picks !== undefined);
     /* The person's own store, for their next device: a refusal leaves the pick the tab's, which is all it was before. */
-    if (picks !== undefined) void api('/api/choose', { name, value }).catch(() => undefined);
+    if (picks !== undefined) keepPick(owner, { name, value });
     setOpen(false);
     setText('');
     void client.invalidateQueries();
@@ -167,7 +186,7 @@ export function ChoiceControl({ app, name, choice }: ChoiceControlProps) {
               }}
               open={listOpen}
               onOpenChange={setListOpen}
-              items={found.data ?? []}
+              items={offered}
               itemKey={(row) => row.value}
               itemLabel={(row) => row.label}
               itemClassName={(_row, highlighted) => `picker-option choice-option${highlighted ? ' active' : ''}`}
@@ -190,7 +209,7 @@ export function ChoiceControl({ app, name, choice }: ChoiceControlProps) {
               fit="width"
               popupClassName="picker-popup choice-popup"
               listClassName="picker-list"
-              empty={found.isError ? say('couldNotSearch') : found.isFetching ? undefined : say('noMatch', { thing: lower })}
+              empty={found.isError ? say('couldNotSearch') : found.isFetching || !answered ? undefined : say('noMatch', { thing: lower })}
               emptyClassName="picker-empty"
             />
           </section>

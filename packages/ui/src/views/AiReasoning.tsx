@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon.js';
+import { readFoot, toFoot, type Foot } from '../foot.js';
 import { cx } from '../internal/cx.js';
 import { Collapsible } from '../primitives/layout.js';
 import { ScrollArea } from '../ScrollArea.js';
@@ -96,26 +97,39 @@ export function AiReasoning({
       if (controlledOpen === undefined) setInternalOpen(false);
       onOpenChange?.(false);
     }
+    // What the reader chose, they chose of this trace: the next one to stream folds by itself again.
+    if (!streaming) userToggledRef.current = false;
     wasStreamingRef.current = streaming;
   }, [autoCollapse, streaming, controlledOpen, onOpenChange]);
 
-  /* Keep the newest reasoning lines in view while streaming into an open pane, coalesced per animation frame. */
+  /* Keep the newest reasoning lines in view while streaming into an open pane, coalesced per animation frame, unless the
+     reader has scrolled up to read. */
   const viewportRef = useRef<HTMLElement | null>(null);
+  const foot = useRef<Foot>({ at: true, top: 0 });
   useEffect(() => {
     if (!isOpen || !streaming) return;
-    if (typeof requestAnimationFrame !== 'function') {
-      const vp =
-        viewportRef.current ??
-        (viewportRef.current = bodyRef.current?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]') ?? null);
-      if (vp) vp.scrollTop = vp.scrollHeight;
-      return;
-    }
-    const id = requestAnimationFrame(() => {
+    foot.current = { at: true, top: 0 };
+    const body = bodyRef.current;
+    const read = (event: Event) => {
+      if (event.target === viewportRef.current) readFoot(viewportRef.current!, foot.current, 24);
+    };
+    // A scroll does not bubble: heard on its way down.
+    body?.addEventListener('scroll', read, true);
+    return () => body?.removeEventListener('scroll', read, true);
+  }, [isOpen, streaming]);
+  useEffect(() => {
+    if (!isOpen || !streaming) return;
+    const follow = () => {
       const vp =
         (viewportRef.current?.isConnected ? viewportRef.current : null) ??
         (viewportRef.current = bodyRef.current?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]') ?? null);
-      if (vp) vp.scrollTop = vp.scrollHeight;
-    });
+      if (vp && foot.current.at) toFoot(vp, foot.current);
+    };
+    if (typeof requestAnimationFrame !== 'function') {
+      follow();
+      return;
+    }
+    const id = requestAnimationFrame(follow);
     return () => cancelAnimationFrame(id);
   }, [isOpen, streaming, text]);
 

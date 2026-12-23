@@ -7,7 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as ui from './index.js';
 import * as primitives from './primitives.js';
@@ -114,6 +114,44 @@ describe('the kit', () => {
     expect(await screen.findByText('Dr. Leo Martinez')).toBeInTheDocument();
     expect(await screen.findByText('3')).toBeVisible();
     expect(screen.queryByText('2')).toBeNull();
+  });
+
+  test('a name the network dropped is asked again when the connection is back; one refused is not', async () => {
+    const column = {
+      meta: { name: 'provider_id', type: 'integer', references: { table: 'provider', column: 'id' } },
+      rule: null,
+      label: 'Provider',
+    };
+    const asked: unknown[] = [];
+    let dropped = true;
+    const refs = {
+      column: () => column,
+      app: true,
+      scope: [],
+      choiceName: async (_field: unknown, key: string | number) => {
+        asked.push(key);
+        if (key === 41) throw Object.assign(new Error('Not yours.'), { status: 403 });
+        if (dropped) throw new TypeError('Failed to fetch');
+        return { key, label: 'Dr. Ada Quist' };
+      },
+    } as unknown as UiHost;
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <UiHostContext.Provider value={refs}>
+          <Value value={40} resource="appointment" column="provider_id" />
+          <Value value={41} resource="appointment" column="provider_id" />
+        </UiHostContext.Provider>
+      </QueryClientProvider>,
+    );
+    // The key's place is held, unseen, until the read has settled.
+    await waitFor(() => expect(screen.getByText('40')).toBeVisible());
+    await waitFor(() => expect(screen.getByText('41')).toBeVisible());
+    dropped = false;
+    // What React Query asks again once the browser is online: the reads that failed.
+    await act(() => client.refetchQueries({ predicate: (query) => query.state.status === 'error' }));
+    expect(await screen.findByText('Dr. Ada Quist')).toBeInTheDocument();
+    expect(asked).toEqual([40, 41, 40]);
   });
 
   describe('a table', () => {

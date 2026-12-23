@@ -68,7 +68,8 @@ export function usePins(
       size.disconnect();
       wrap.removeEventListener('scroll', mark);
     };
-  }, [wrapRef, pinned.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The order and the shift too: a resize measured with the ones it began with laid the pins over the wrong widths.
+  }, [wrapRef, drawn.join(','), pinned.join(','), shift]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return lefts;
 }

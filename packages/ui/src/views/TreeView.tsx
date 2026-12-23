@@ -276,13 +276,19 @@ export function TreeView(props: TreeViewProps) {
     onSelectNode?.(nextVal ? (nodeMap.get(nextVal) ?? null) : null, nextVal);
   };
 
-  const handleExpandedChange = (nextExpanded: string[]) => {
-    const prevSet = new Set(expandedIds);
+  const handleExpandedChange = (shown: string[]) => {
+    /* The tree hands back every open branch, a search's own among them. Only what the person opened or closed is
+       kept, so the branches a search opened close with it, and none is loaded for having been opened by one. */
+    const wasOpen = new Set(effectiveExpanded);
+    const isOpen = new Set(shown);
+    const opened = shown.filter((id) => !wasOpen.has(id));
+    const kept = expandedIds.filter((id) => isOpen.has(id));
+    if (!opened.length && kept.length === expandedIds.length) return;
+    const nextExpanded = [...kept, ...opened];
     if (controlledExpanded === undefined) setInternalExpanded(nextExpanded);
     onExpandedIdsChange?.(nextExpanded);
     if (onLoadChildren) {
-      for (const id of nextExpanded) {
-        if (prevSet.has(id)) continue;
+      for (const id of opened) {
         const node = nodeMap.get(id);
         if (node?.hasChildren && (!node.children || node.children.length === 0) && !loadingIds.has(id)) {
           setLoadingIds((prev) => new Set(prev).add(id));

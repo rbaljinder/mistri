@@ -60,7 +60,7 @@ import {
   type ProposalOutcome,
   type StreamEvent,
 } from './assistantStream.js';
-import { CitationsCard, MemoryEventChip, PageContextChips, usePageContextChips } from './AssistantCitations.js';
+import { CitationsCard, citedCard, MemoryEventChip, PageContextChips, usePageContextChips } from './AssistantCitations.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { readFoot, toFoot, type Foot } from '@mistriwork/ui/foot.js';
 import { Resizable } from '@mistriwork/ui/Resizable.js';
@@ -179,7 +179,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [runsOpen, setRunsOpen] = useState(false);
   const [initialRunId, setInitialRunId] = useState<string | null>(null);
-  const [highlightedCitation, setHighlightedCitation] = useState<number | null>(null);
+  const [cited, setCited] = useState<{ card: string | undefined; ref: number } | null>(null);
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<AssistantAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -1061,7 +1061,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
                       text={item.text}
                       onFollow={onFollow}
                       citations={turnCitations(items, at)}
-                      onFocusCitation={(ref) => setHighlightedCitation(ref)}
+                      onFocusCitation={(ref) => setCited({ card: citedCard(items, turnCitations(items, at)?.get(ref)), ref })}
                     />
                   </div>
                 );
@@ -1072,7 +1072,9 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
                   </p>
                 );
               if (item.type === 'citations')
-                return <CitationsCard key={`cit${item.id}`} item={item} highlightedRef={highlightedCitation} onFollow={onFollow} />;
+                return (
+                  <CitationsCard key={`cit${item.id}`} item={item} cited={cited?.card === item.id ? cited : null} onFollow={onFollow} />
+                );
               if (item.type === 'memory')
                 return (
                   <MemoryEventChip

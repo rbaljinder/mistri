@@ -14,6 +14,7 @@ import { say as outcomeWords } from '../copy/forms/components/outcomeModel.js';
 import { personFacing } from '@mistriwork/kit/client/audience.js';
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AppCommandField } from '../../shared/command.js';
+import { fileGoingFor } from '../heldFileNames.js';
 import type { FormStep, FormStyle } from '../../shared/formRules.js';
 import type { AppIconName } from '@mistriwork/engine/shared/appIcons.js';
 import type { CommandInputValue } from '../commandState.js';
@@ -566,6 +567,8 @@ export function FormSurface({
       whole: { fields, values },
       ...(form.rules ? { rules: form.rules } : {}),
     });
+    // A needed file that has not arrived yet is on its way, not missing.
+    for (const path in found) if (fileGoingFor(id, path)) found[path] = goingWords();
     setProblems((before) => ({ ...Object.fromEntries(Object.entries(before).filter(([path]) => !names.has(rootOf(path)))), ...found }));
     if (!form.steps && Object.keys(found).length) requestFocus('invalid');
     return Object.keys(found).length === 0;

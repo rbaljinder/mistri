@@ -5,7 +5,7 @@
  * Renders a numbered left filmstrip, a 16:9 live-data slide canvas with KPI cards, collapsible
  * speaker notes, keyboard stepping (`ArrowLeft` / `ArrowRight` / `Escape`), and fullscreen Present mode.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppDeckList } from '@mistriwork/engine/shared/listPresentations.js';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { api, keyOf, openRecord, toast } from '@mistriwork/kit/client/core.js';
@@ -72,6 +72,8 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
   const [draftBody, setDraftBody] = useState('');
   const [draftNotes, setDraftNotes] = useState('');
   const [printing, setPrinting] = useState(false);
+  /* The button that started the show. */
+  const startedAt = useRef<Element | null>(null);
 
   useEffect(() => {
     const onBefore = () => setPrinting(true);
@@ -122,6 +124,10 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      /* Space presses the button the keyboard is on; on the one that started the show it shows the next slide, since
+         that is where a click on it leaves the focus. */
+      const button = event.key === ' ' && target instanceof Element ? target.closest('button, summary, [role="button"]') : null;
+      if (button && button !== startedAt.current) return;
       // The words typed are this slide's: it is left by saving them, or by Cancel, never by a key pressed off its boxes.
       if (editing) return;
       if (event.key === 'ArrowRight' || event.key === 'PageDown' || (event.key === ' ' && (presenting || presenterMode))) {
@@ -235,11 +241,17 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
       // The slide moved is the one still on show, wherever the rows put it once they are back.
       setAt({ index: safeIndex, slide: slideOf(current) });
       await persistPatch(slideKey, { [spec.order]: nextCur }, current);
-      await persistPatch(otherKey, { [spec.order]: nextOther }, other);
+      try {
+        await persistPatch(otherKey, { [spec.order]: nextOther }, other);
+      } catch (error) {
+        // Half a swap leaves two slides on one place: the first goes back, unless it has been moved again since.
+        await persistPatch(slideKey, { [spec.order]: curOrder }, { ...current, [spec.order]: nextCur }).catch(() => {});
+        throw error;
+      }
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error));
     } finally {
-      // Read again though the second half was refused: the first is in the table.
+      // Read again though a half was refused: what the table holds now is its own to say.
       readAgain();
       setSaving(false);
     }
@@ -392,7 +404,8 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
                 size="sm"
                 variant="secondary"
                 aria-pressed={presenterMode}
-                onClick={() => {
+                onClick={(event) => {
+                  startedAt.current = event.currentTarget;
                   const next = !presenterMode;
                   setPresenterMode(next);
                   if (next) {
@@ -407,7 +420,8 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list, onUp
               <Button
                 size="sm"
                 variant="primary"
-                onClick={() => {
+                onClick={(event) => {
+                  startedAt.current = event.currentTarget;
                   const next = !presenting;
                   setPresenting(next);
                   setBlackout(false);

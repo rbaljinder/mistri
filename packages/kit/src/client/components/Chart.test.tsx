@@ -1173,3 +1173,33 @@ describe('a measure as the shared chart rules read it', () => {
     expect(() => render(<Sparkline rows={long} />)).not.toThrow();
   });
 });
+
+describe('a figure read again under the pointer', () => {
+  /* A live dashboard, or a filter picked by the keyboard, brings fewer points while the pointer rests on the last. */
+  const weeks = (count: number) => Array.from({ length: count }, (_, i) => ({ key: `2026-0${i + 1}`, value: 10 + i, series: 'Email' }));
+  const shapes = {
+    'a line': (rows: ReturnType<typeof weeks>) => (
+      <LineChart rows={rows.map(({ key, value }) => ({ key, value }))} say={money} wide={600} />
+    ),
+    'lines by a second key': (rows: ReturnType<typeof weeks>) => <LineChart rows={rows} say={money} wide={600} />,
+    bars: (rows: ReturnType<typeof weeks>) => <BarChart rows={rows} say={money} wide={600} />,
+    'stacked columns': (rows: ReturnType<typeof weeks>) => (
+      <StackedColumns
+        rows={rows.map(({ key, value }) => ({ key, values: { mail: value } }))}
+        series={[{ key: 'mail', label: 'Email' }]}
+        say={money}
+        wide={600}
+      />
+    ),
+  };
+  test.each(Object.entries(shapes))('%s of fewer points says nothing of the one that went', (_name, draw) => {
+    const { container, rerender } = render(draw(weeks(6)));
+    const svg = container.querySelector('svg')!;
+    svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 200 }) as DOMRect;
+    fireEvent.pointerMove(svg, { clientX: 580 });
+    expect(container.textContent).toContain('Jun');
+    rerender(draw(weeks(3)));
+    expect(container.textContent).not.toContain('Jun');
+    expect(container.innerHTML).not.toMatch(/NaN|undefined/);
+  });
+});

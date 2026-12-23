@@ -35,13 +35,15 @@ const SWIPE = 40;
 
 export function Lightbox({ images, start, onClose, label, finalFocus }: LightboxProps) {
   const count = images.length;
-  const [index, setIndex] = useState(() => Math.max(0, Math.min(start, count - 1)));
+  const [at, setIndex] = useState(() => Math.max(0, start));
+  /* A photo removed while it is being looked at: the last one still there is shown in its place. */
+  const index = Math.min(at, count - 1);
   const shown = useRef(index);
   shown.current = index;
   const modal = useRef<ModalHandle>(null);
   const closer = useRef<HTMLButtonElement>(null);
   const touch = useRef<{ x: number; y: number; id: number } | null>(null);
-  const step = (by: number) => setIndex((current) => (current + by + count) % count);
+  const step = (by: number) => setIndex((current) => (Math.min(current, count - 1) + by + count) % count);
 
   /* The photos either side, asked for now, so the next step is already here. */
   useEffect(() => {
