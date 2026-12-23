@@ -116,7 +116,8 @@ What Compass asks is counted per request, on SQLite and PostgreSQL, so an
 unintended statement fails a test.
 
 - **Few statements.** The catalog is read once per connection: Compass's first
-  view after start is 1 statement, a list page 2.
+  view after start is 1 statement, a list page 2. (On SQLite each read also
+  looks at the file's change counter, below; it is not counted.)
 - **Bounded counts.** A filtered list counts to 10,000 and says `10,000+`;
   turning a page does not recount. A list's tab badges are one `/api/counts`
   request and, where each tab's conditions are on the table's own columns, one
@@ -178,6 +179,86 @@ unintended statement fails a test.
   and tenant replies are never stored); a signed-in reader's images are
   `private, no-cache` with `Vary: Cookie`; exports stream in batches.
 - **Inlined row scopes** on PostgreSQL 12+ (`NOT MATERIALIZED`).
+
+## What a page document costs the server
+
+A first page is composed by asking the server's own routes in memory, so its
+CPU is theirs added up. What only the App and its served catalog decide is
+made once and kept with them: the plain form and text of the schema, the App
+and its pages (`http/keptJson.ts`), a view's, a count's and a breakdown's
+statement and the parse of a line (`fixedViewCatalog`), the rooms a reader can
+open and each page checked against the catalog (`http/appProjection.ts`).
+Each is kept by the identity of the object it was made from, so a new App,
+catalog or role is a new one, and nothing that read the clock or the reader is
+kept (`readsOf`).
+
+A SQLite file's rows are kept too, until anyone commits to it: before each
+statement the read-only handle asks `PRAGMA data_version`, which moves with
+every commit another connection makes, and forgets everything when it has
+(`adapters/sqliteKeptReads.ts`). A statement that reads the clock, chance, a
+view or a virtual table is never kept, and rows are kept from the second time
+they are asked for. It holds 8 MB at most for a connection. Where every read
+follows a commit it costs a few microseconds a read. A read under a row scope or a
+tenant's snapshot goes by its own path and is not kept.
+
+PostgreSQL's rows are kept until anyone on the server commits a write
+(`adapters/postgresKeptReads.ts`): `pg_current_snapshot()` says so, at the
+price of a round trip. So a read looks only when rows are kept that could answer
+it, one look answers for every read asked in the same turn, and a read never
+uses a look sent before it was asked. A statement is kept only if every function
+in it is known to depend on its arguments alone and it names no view, foreign
+table, sequence or table under row security. Nothing is kept with replicas,
+behind a transaction-mode pooler, on a standby, or on Citus or YugabyteDB, where
+the snapshot does not say enough. After six looks in a row that answered nothing
+the reads stop looking for a quarter of a second, doubling to 8 seconds, so a
+database always being written is read as it was before. 8 MB at most for a
+connection; `MISTRI_PG_KEPT_READS=off` turns it off.
+
+Compass on SQLite, the built server on Node 24, four requests at a time, the
+server's own CPU per request: the lower of two runs' medians, the two builds
+alternated on one 4-core container. Nothing was written while it ran, so the
+rows of a repeated page were there to find.
+
+| Request | 1.26.0 | After |
+| --- | --- | --- |
+| `/sales-dashboard` | 25.2 ms | 12.1 ms |
+| `/leads` | 9.4 ms | 5.9 ms |
+| `/leads/127` | 13.2 ms | 8.5 ms |
+| `/accounts/13` | 14.6 ms | 9.1 ms |
+| `/api/pages/compose` | 5.1 ms | 4.1 ms |
+| `/api/breakdown` | 1.6 ms | 0.7 ms |
+
+The same on PostgreSQL 16, with what a repeated page asks of the database
+(its own log, `log_min_duration_statement`; the looks are counted):
+
+| Request | 1.26.0 | After | Statements | Database time |
+| --- | --- | --- | --- | --- |
+| `/sales-dashboard` | 25.0 ms | 14.0 ms | 24 to 6 | 7.0 to 0.5 ms |
+| `/leads` | 10.0 ms | 6.1 ms | 3 to 1 | 0.5 to 0.2 ms |
+| `/leads/127` | 15.4 ms | 8.1 ms | 9 to 1 | 2.3 to 0.2 ms |
+| `/accounts/13` | 15.2 ms | 8.4 ms | 11 to 1 | 3.5 to 0.2 ms |
+
+How long one visitor waited, at the median, with the database beside the server
+and with 10 ms added to each round trip (`MISTRI_DEV_DB_LATENCY`), when nothing
+is written and when a row is committed before every page:
+
+| Request | 1.26.0 | After |
+| --- | --- | --- |
+| `/sales-dashboard`, beside, quiet | 26.5 ms | 16.6 ms |
+| `/sales-dashboard`, beside, written | 24.0 ms | 17.7 ms |
+| `/sales-dashboard`, 10 ms, quiet | 84.4 ms | 81.0 ms |
+| `/sales-dashboard`, 10 ms, written | 84.0 ms | 78.5 ms |
+| `/leads/127`, 10 ms, quiet | 25.7 ms | 21.8 ms |
+| `/leads/127`, 10 ms, written | 26.0 ms | 21.0 ms |
+
+A look is a round trip too, so a page far from its database gains least.
+
+On SQLite without the kept rows, which is about what a page asked just after a commit
+costs, the four pages were 32 to 36% under 1.26.0 in a run of their own. A
+tenant App on PostgreSQL already compiled against captured catalogs, and is
+where it was (`scripts/capacity-harness.mjs`, 25 people: 3.9 ms before, 3.8 ms
+after). What is left of a page is spread thin: no function is over 6% of a
+dashboard.
 
 ## The load harness's flags
 

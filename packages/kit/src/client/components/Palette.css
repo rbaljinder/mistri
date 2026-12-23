@@ -8,7 +8,7 @@
 }
 .palette-item.active { background: var(--accent-soft); }
 .palette-kind {
-  font: var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.06em;
+  font: var(--label-size) var(--label-face, var(--mono)); text-transform: var(--label-case); letter-spacing: var(--label-track);
   color: var(--ink-subtle);
 }
 .palette-kind.kind-view, .palette-kind.kind-filter { color: var(--link); }

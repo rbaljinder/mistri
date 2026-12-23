@@ -143,9 +143,9 @@ test.describe('Atelier back office', () => {
           await page.setViewportSize({ width, height: 900 });
           await page.goto(`${sample.origin}/`);
           const strip = page.locator('.dash-strip').first();
-          /* Lumen (`stat: 'icon'`), Mono, and Sage all draw the card's section mark,
-             so removing every other mark mixes marked and unmarked cards on one row. */
-          const marked = true;
+          /* Mono and Sage draw the card's section mark, so removing every other mark mixes marked and unmarked cards on
+             one row. Lumen's strip is figures between hairlines (`stat: 'divided'`) and draws none. */
+          const marked = look !== 'lumen';
           const mark = strip.locator('.home-card .dash-section-icon').first();
           await expect(mark).toBeAttached();
           if (marked) await expect(mark).toBeVisible();
@@ -180,7 +180,10 @@ test.describe('Atelier back office', () => {
           await expect(figures.first()).toBeVisible();
           const tops = await figures.evaluateAll((fields) => fields.map((field) => Math.round(field.getBoundingClientRect().top)));
           expect(tops.length, look).toBeGreaterThanOrEqual(2);
-          expect(tops[1], `${look}: the second figure beside the first`).toBe(tops[0]);
+          /* Pairs, with an odd run's first figure taking the row as its lead (docs/design.md), so the last two always
+             share a line and no figure below the lead stands alone. */
+          expect(tops.at(-1), `${look}: the last two figures share a line`).toBe(tops.at(-2));
+          expect(new Set(tops).size, `${look}: two to a row`).toBe(Math.ceil(tops.length / 2));
         }
       }
     } finally {

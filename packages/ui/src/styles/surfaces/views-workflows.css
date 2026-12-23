@@ -99,7 +99,7 @@
     gap: var(--space-3h);
     padding: var(--space-4h);
     border-radius: var(--radius-card);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     background: var(--surface);
     box-shadow: var(--shadow-control);
     min-width: 0;
@@ -302,7 +302,7 @@
     display: flex;
     flex-direction: column;
     border-radius: var(--radius-card);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     background: var(--surface);
     box-shadow: var(--shadow-control);
     overflow: hidden;
@@ -430,10 +430,10 @@
     justify-content: space-between;
     padding: var(--space-2h) var(--space-3h);
     border-bottom: 1px solid var(--nx-view-line-soft);
-    font-size: var(--text-xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    letter-spacing: var(--track-caps);
-    text-transform: uppercase;
+    letter-spacing: var(--label-track);
+    text-transform: var(--label-case);
     color: var(--ink-muted);
   }
 
@@ -678,10 +678,10 @@
     & th {
       padding: var(--space-2h) var(--space-4);
       text-align: left;
-      font-size: var(--text-xs);
+      font-size: var(--label-size);
       font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: var(--track-caps);
+      text-transform: var(--label-case);
+      letter-spacing: var(--label-track);
       color: var(--ink-muted);
       background: var(--raised);
       border-bottom: 1px solid var(--line);
@@ -915,7 +915,7 @@
     display: flex;
     flex-direction: column;
     border-radius: var(--radius-card);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     background: var(--surface);
     box-shadow: var(--shadow-control);
     overflow: hidden;
@@ -1114,10 +1114,10 @@
     & th {
       padding: var(--space-3) var(--space-4);
       text-align: left;
-      font-size: var(--text-xs);
+      font-size: var(--label-size);
       font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: var(--track-caps);
+      text-transform: var(--label-case);
+      letter-spacing: var(--label-track);
       color: var(--ink-muted);
       background: var(--raised);
       border-bottom: 1px solid var(--line);
@@ -1199,10 +1199,10 @@
   }
 
   .nx-csv-stat-label {
-    font-size: var(--text-xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: var(--track-caps);
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink-muted);
   }
 
@@ -1632,7 +1632,7 @@
 
     &[data-status='complete'] {
       border-color: color-mix(in srgb, var(--status-good) 32%, transparent);
-      background: color-mix(in srgb, var(--status-good) 14%, var(--surface));
+      background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
       color: var(--status-good);
     }
   }

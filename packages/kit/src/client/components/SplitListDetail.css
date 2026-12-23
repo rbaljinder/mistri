@@ -66,9 +66,9 @@
   flex: 1 1 auto;
   min-width: 0;
   margin: 0;
-  font: 600 var(--text-sm) var(--mono);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font: 600 var(--text-sm) var(--label-face, var(--mono));
+  letter-spacing: var(--label-track);
+  text-transform: var(--label-case);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

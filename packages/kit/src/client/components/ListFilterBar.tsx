@@ -33,6 +33,7 @@ import { useArrived } from './onDemand.js';
 import { SuggestBox } from './suggestPart.js';
 import { FacetFor, useDraftCount, type FacetUnit } from './FilterRail.js';
 import { clearFacets, facetActive } from './filterRailModel.js';
+import { Icon } from './Icon.js';
 import { say } from '../copy/filters/components/ListFilterBar.js';
 import { popupContainer, portalRoot } from '../shellHost.js';
 
@@ -213,9 +214,7 @@ export function ListFilterBar(props: ListFilterBarProps) {
           >
             {say('moreFiltersButton')}
             {heldSet > 0 && <span className="applist-add-count">{heldSet}</span>}
-            <span className="applist-add-mark" aria-hidden="true">
-              ▾
-            </span>
+            <Icon name="caret-down" size={12} className="applist-add-mark" />
           </button>
         </span>
       )}
@@ -302,9 +301,7 @@ function FilterSlot(props: SlotProps) {
   const plus = (
     <>
       {box.label}
-      <span className="applist-add-mark" aria-hidden="true">
-        ▾
-      </span>
+      <Icon name="caret-down" size={12} className="applist-add-mark" />
     </>
   );
   if (box.kind === 'flag') {

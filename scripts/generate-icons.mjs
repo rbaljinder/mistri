@@ -40,6 +40,7 @@ const require = createRequire(join(ROOT, 'package.json'));
 /** What the tool's own chrome draws, whatever App is running. */
 export const CHROME_ICONS = [
   'arrow-left',
+  'arrow-up',
   'caret-down',
   'caret-left',
   'caret-right',

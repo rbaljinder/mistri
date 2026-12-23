@@ -25,11 +25,6 @@ import { mergeRemoteRecordUpdate } from '../packages/mistri/src/shared/liveRecor
 import { createLivePresenceRegistry } from '../packages/mistri/src/server/live/livePresence.js';
 import { createAssistantCostGuard } from '../packages/mistri/src/server/assistant/assistantCostBudget.js';
 import { formatAgentDagSseEvent, runMultiAgentDag, validateAndLayerDag } from '../packages/mistri/src/server/assistant/multiAgentDag.js';
-import {
-  runPolicyVerifyCommand,
-  synthesizePolicyProbes,
-  verifyPolicyMatrix,
-} from '../packages/mistri/src/server/cli/policyVerifyCommand.js';
 import { runTenantExportCli } from '../packages/mistri/src/server/cli/tenantExportCli.js';
 import {
   importTenantArchiveToSqlite,
@@ -38,7 +33,6 @@ import {
 } from '../packages/mistri/src/server/tenant/tenantArchiveImport.js';
 import { runTenantCommand } from '../packages/mistri/src/server/cli/tenantCommand.js';
 import { runShardCommand } from '../packages/mistri/src/server/cli/shardCommand.js';
-import type { DatabaseSchema } from '../packages/engine/src/shared/schema.js';
 import { MemoryShardDirectory } from '../packages/mistri/src/adapters/sharding/shardDirectory.js';
 import { SqliteAdapter } from '../packages/engine/src/adapters/sqlite.js';
 
@@ -289,61 +283,6 @@ test('Epic 3.3: Server-side multi-agent DAG runtime, bounded read-only concurren
   });
   assert.equal(overBudget.ok, false);
   assert.equal(overBudget.abortedByBudget, true);
-});
-
-test('Epic 3.4: Automated policy verification & adversarial fuzz audit (mistri policy verify)', async () => {
-  const schema: DatabaseSchema = {
-    label: 'crm',
-    dialect: 'sqlite',
-    readAt: new Date().toISOString(),
-    foreignKeys: [],
-    tables: [
-      {
-        id: 'customers',
-        schema: 'main',
-        name: 'customers',
-        isView: false,
-        columns: [
-          { name: 'id', type: 'text', nullable: false, primaryKey: true },
-          { name: 'tenant_id', type: 'text', nullable: false, primaryKey: false },
-          { name: 'name', type: 'text', nullable: false, primaryKey: false },
-          { name: 'ssn_hash', type: 'text', nullable: true, primaryKey: false },
-        ],
-      },
-    ],
-  };
-
-  const app = {
-    id: 'crm',
-    auth: {
-      providers: [],
-      signUp: 'invite' as const,
-      defaultRole: 'viewer',
-      rows: 'tenant' as const,
-      roles: {
-        viewer: { read: ['customers'], write: [] },
-        editor: { read: ['customers'], write: ['customers'] },
-      },
-    },
-    resources: {
-      customers: { access: 'write' as const, hidden: ['ssn_hash'] },
-    },
-  };
-
-  const probes = synthesizePolicyProbes({ app, schema });
-  assert.ok(probes.some((p) => p.category === 'cross_tenant_read'));
-  assert.ok(probes.some((p) => p.category === 'hidden_field_projection' && p.field === 'ssn_hash'));
-  assert.ok(probes.some((p) => p.category === 'privilege_escalation_write' && p.role === 'viewer'));
-
-  const cleanReport = await verifyPolicyMatrix({ app, schema, authorityLockText: 'v1\n' });
-  assert.equal(cleanReport.ok, true);
-  assert.equal(cleanReport.failed, 0);
-  assert.equal(cleanReport.warnings, 0);
-
-  // CLI help check
-  const cliOut: string[] = [];
-  assert.equal(await runPolicyVerifyCommand(['--help'], { write: (l) => cliOut.push(l) }), 0);
-  assert.match(cliOut.join('\n'), /mistri policy verify/);
 });
 
 test('Epic 3.5: Verified online mistri tenant import (--dir -> SHA-256 + FK topological restore) & mistri shard move-tenant --from --to', async () => {

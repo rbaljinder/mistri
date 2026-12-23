@@ -26,8 +26,9 @@
     background: transparent;
   }
 
+  /* On the pane's own ground, which in the dark is as light as the soft accent: that marked the open row by nothing. */
   .ws-watchlist-btn[aria-current="true"] {
-    background: var(--accent-soft);
+    background: var(--chosen, color-mix(in srgb, var(--accent) 14%, var(--surface)));
     color: var(--accent-ink);
   }
 
@@ -103,11 +104,11 @@
 
   .ws-watchlist-delta[data-delta="positive"] {
     color: var(--status-good);
-    background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
+    background: color-mix(in srgb, var(--status-good) 10%, var(--surface));
   }
 
   .ws-watchlist-delta[data-delta="negative"] {
     color: var(--status-critical);
-    background: color-mix(in srgb, var(--status-critical) 12%, var(--surface));
+    background: color-mix(in srgb, var(--status-critical) 10%, var(--surface));
   }
 }

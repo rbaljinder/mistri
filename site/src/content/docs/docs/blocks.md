@@ -70,7 +70,7 @@ chart('Bookings by month', 'opportunity', 'month close_date', {
 })
 ```
 
-![A CRM App: bookings by month as a line with a washed area.](../../../assets/gallery/line-chart.webp)
+![A CRM App: bookings by month as a line, its last month dashed.](../../../assets/gallery/line-chart.webp)
 
 ### Bar chart
 
@@ -204,7 +204,7 @@ breakdown('Pipeline by stage', 'opportunity', 'stage', {
 
 See it in the sample (`examples/apps/lintel/dashboards.ts:33`); the picture is a warehouse App's pick lists.
 
-![A warehouse App: four steps from To pick to Shipped, each with its count and a line.](../../../assets/gallery/steps.webp)
+![A warehouse App: three steps from To pick to Packed, each with its count and a line, and what has shipped under them.](../../../assets/gallery/steps.webp)
 
 ### Banner
 
@@ -230,7 +230,7 @@ dashboard('Sales dashboard', sections, {
 })
 ```
 
-![A CRM App: the window button at the left, the owner and stage filters at the right.](../../../assets/gallery/window-button.webp)
+![A CRM App: the window button, with the owner and stage filters beside it.](../../../assets/gallery/window-button.webp)
 
 ## List presentations
 

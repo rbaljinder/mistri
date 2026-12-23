@@ -15,7 +15,7 @@
  *   node scripts/docs-shots.mjs --list          print the manifest, run nothing
  *   node scripts/docs-shots.mjs --out <dir>     write there instead of site/src/assets (to compare before replacing)
  *   node scripts/docs-shots.mjs --whole --out <dir>  each picture uncropped, its clip ignored (to choose a clip)
- *   node scripts/docs-shots.mjs --look bloom --out <dir>  every App picture in one look (to try it before changing the manifest)
+ *   node scripts/docs-shots.mjs --look parlor --out <dir>  every App picture in one look (to try it before changing the manifest)
  *
  * An entry is { file, app, route, viewport: "desk" | "phone", width?, full?: true, scheme?: "light" | "dark",
  * look?, compare?, as?, clip?: { x, y, width, height } } with the clip in CSS pixels, so a
@@ -28,7 +28,8 @@
  *
  * An entry with "served": true is an App's address `shot` does not take, such as its sign-in screen: the App is
  * served here, signed out, and captured as `shot` captures: the tour dismissed, motion reduced, fonts loaded, the
- * network idle.
+ * network idle, in `look` if the entry names one, in a window `height` tall if it says so. A public site's pages (the
+ * storefront's) are these too: the picture is what a visitor sees.
  *
  * An entry with "story": "<id>" instead of an App is that story of the component library (Storybook, built into
  * site/dist/components by `npm run build:site` — build it first), in `look` (the library's Look button) and light,
@@ -61,6 +62,7 @@ const PINNED = {
   COMMONS_TODAY: TODAY,
   ATELIER_TODAY: TODAY,
   LINTEL_TODAY: TODAY,
+  FORECOURT_TODAY: TODAY,
   TABLEWALK_CLOCK: CLOCK,
   MISTRI_CLOCK: CLOCK,
   /* The pin is a test's: a server refuses it outside mistri dev and NODE_ENV=test (http/clock.ts). */
@@ -84,6 +86,9 @@ export const SEEDS = {
   atelier: (db) => ['--import', 'tsx', 'test/fixtures/databases/atelier/seed.mjs', db],
   /* Its stores (auth, jobs, history) are provisioned through the App's own TypeScript. */
   lintel: (db) => ['--import', 'tsx', 'examples/databases/lintel/seed.mjs', db],
+  storefront: (db) => ['examples/storefront/seed.mjs', db],
+  'forecourt-market': (db) => ['--import', 'tsx', 'test/fixtures/databases/forecourt/seed.mjs', db],
+  'page-kit': (db) => ['test/fixtures/apps/page-kit/seed.mjs', db],
 };
 
 /** What an App is served with beyond its directory and database, as its README starts it: Lintel's jobs module and
@@ -100,12 +105,23 @@ export const SERVE = {
       { name: 'Andre Okoye', email: 'andre.okoye@example.test', role: 'resident' },
     ],
   },
+  /* `stores`: its seed makes the catalog alone, and the command journal and the rest are migrated in, as its README does.
+     `connection` is the name its resources read, where that is not the App's own. */
+  storefront: { args: ['--policy', 'examples/storefront/policy.ts'], env: () => ({}), stores: true, connection: 'main' },
+  'forecourt-market': {
+    args: ['--commands', 'test/fixtures/apps/forecourt-market/commands.ts', '--policy', 'test/fixtures/apps/forecourt-market/policy.ts'],
+    env: () => ({}),
+  },
 };
 
-/** Where each App's source is: Tick and Lintel ship as examples; the rest are fixtures that were examples until
+/** Where each App's source is: Tick, Lintel and the storefront ship as examples; the rest are fixtures that were examples until
  * 0.9.2, whose pictures the docs still show (Compass is the CRM fixture). */
 export const appDirectory = (app) =>
-  app === 'tick' || app === 'lintel' ? `examples/apps/${app}` : `test/fixtures/apps/${app === 'compass' ? 'crm' : app}`;
+  app === 'storefront'
+    ? 'examples/storefront'
+    : app === 'tick' || app === 'lintel'
+      ? `examples/apps/${app}`
+      : `test/fixtures/apps/${app === 'compass' ? 'crm' : app}`;
 
 const SIZE = { desk: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } };
 
@@ -172,13 +188,15 @@ async function listening(child, port, what) {
 
 /** One picture of a page served here (an App's door) as PNG bytes, taken the way `shot` takes an App's. */
 async function servedShot(browser, origin, entry) {
-  const viewport = { width: entry.width ?? SIZE[entry.viewport].width, height: SIZE[entry.viewport].height };
+  const viewport = { width: entry.width ?? SIZE[entry.viewport].width, height: entry.height ?? SIZE[entry.viewport].height };
+  const localStorage = [{ name: 'mistri.tour.v1', value: 'done' }];
+  if (entry.look) localStorage.push({ name: 'mistri.visual-theme', value: entry.look });
   const context = await browser.newContext({
     viewport,
-    deviceScaleFactor: 2,
+    deviceScaleFactor: entry.scale ?? 2,
     colorScheme: entry.scheme === 'dark' ? 'dark' : 'light',
     reducedMotion: 'reduce',
-    storageState: { cookies: [], origins: [{ origin, localStorage: [{ name: 'mistri.tour.v1', value: 'done' }] }] },
+    storageState: { cookies: [], origins: [{ origin, localStorage }] },
   });
   try {
     const page = await context.newPage();
@@ -315,7 +333,36 @@ function seed(app, directory) {
   const made = spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8', env: { ...process.env, ...PINNED } });
   if (made.status !== 0) throw new Error(`seeding ${app} failed: ${made.stderr}`);
   /* Compass's seeder writes only the database; the rest write their own writable connection. */
-  if (!existsSync(`${db}.json`)) writeFileSync(`${db}.json`, JSON.stringify({ connections: [{ name: app, url: db, writable: true }] }));
+  if (!existsSync(`${db}.json`))
+    writeFileSync(`${db}.json`, JSON.stringify({ connections: [{ name: SERVE[app]?.connection ?? app, url: db, writable: true }] }));
+  if (SERVE[app]?.stores) {
+    const up = spawnSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        'packages/mistri/src/server/index.ts',
+        'migrate',
+        'stores',
+        'up',
+        '--app',
+        appDirectory(app),
+        '--config',
+        `${db}.json`,
+      ],
+      {
+        cwd: ROOT,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          ...PINNED,
+          BETTER_AUTH_SECRET: randomBytes(32).toString('base64'),
+          XDG_CONFIG_HOME: join(directory, 'config'),
+        },
+      },
+    );
+    if (up.status !== 0) throw new Error(`migrating ${app}'s stores failed: ${up.stderr}`);
+  }
   return `${db}.json`;
 }
 

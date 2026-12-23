@@ -60,7 +60,7 @@ test("a page's first paint is guessed for its audience: a visitor's public theme
   assert.deepEqual(lookSheetsFor(ui), ['lumen', 'inter']);
   assert.deepEqual(lookSheetsFor(ui, { public: true }), ['sage', 'brand', 'lumen', 'newsreader']);
   assert.equal(lookDensityFor(ui, { public: true }), 'spacious');
-  assert.deepEqual(lookSheetsFor(ui, { roles: ['mechanic'] }), []);
+  assert.deepEqual(lookSheetsFor(ui, { roles: ['mechanic'] }), ['brand', 'lumen']);
   assert.deepEqual(lookSheetsFor(ui, { roles: ['manager'] }), ['lumen', 'inter']);
 });
 

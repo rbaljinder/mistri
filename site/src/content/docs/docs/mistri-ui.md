@@ -42,11 +42,11 @@ A primitive reads no data, no address and no message catalog: its words, its ico
 - Accessible fields with silky 3px accent focus halos, distinct muted `readOnly` surfaces, unified `FileField` input bars, and automatic `id` / `aria-describedby` / `aria-invalid` wiring.
 - Composite product views (`DataTable`, `KanbanBoard`, `CalendarView`, `GanttView`, `SplitView`) and 13 responsive SVG charts that adopt all 11 themes automatically.
 
-![Mistri UI actions, buttons, segmented controls, toggles, badges, chips, status dots, and avatars in Porcelain Light.](../../../assets/guide/ui-actions-light.webp)
+![Mistri UI buttons in Porcelain: primary, secondary, ghost and danger in three sizes, each at rest, loading as a ring in place of its words, and disabled, then two at full width.](../../../assets/guide/ui-actions-light.webp)
 
-![Mistri UI form controls showing live accent focus halo, validation states, readOnly surface distinction, OTP input, token chips, unified FileField bar, switches, radio cards, and sliders.](../../../assets/guide/ui-forms-light.webp)
+![Mistri UI form controls in Porcelain: text and number boxes with their icons inside, one refused with its reason, tags, a six-digit code, a file box, a switch, a slider, and radio and checkbox cards.](../../../assets/guide/ui-forms-light.webp)
 
-![Mistri UI composite views and charts: AreaChart, BarChart, RadialGauge, sortable DataTable, KanbanBoard, CalendarView, and GanttView.](../../../assets/guide/ui-views-light.webp)
+![Mistri UI views in Porcelain: a filter bar over a sortable DataTable, CardGridView, KanbanBoard, a week in CalendarView, TreeView, GanttView, and WaterfallView.](../../../assets/guide/ui-views-light.webp)
 
 ## What it holds
 

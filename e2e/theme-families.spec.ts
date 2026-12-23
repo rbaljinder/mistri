@@ -95,9 +95,8 @@ for (const theme of THEME_PRESETS)
         };
       });
       expect(bar).toEqual({ inside: true, underline: false });
-      /* A record's tabs are in sentence case, the look's own; Mono and Ledger set them as a label. Ledger's label
-       role is monospace capitals (its `label` type role, themeLooks.ts), as a ruled book heads its columns; Workshop's
-       label is in sentence case since rc.18, its capitals kept for the App's name. */
+      /* A record's tabs are in sentence case in every look, whatever its `label` role says (themeLooks.ts): a tab is a
+       word to choose between, not a column's head. */
       const recordTab = await page.evaluate(() => {
         const tab = document.createElement('button');
         tab.className = 'page-tab';
@@ -109,8 +108,6 @@ for (const theme of THEME_PRESETS)
       });
       // Graphite's labels are tracked capitals too, and its tabs are not among them: a key in its track says what it
       // opens in sentence case (docs/design.md, its exceptions; tilesLook.css).
-      /* Mono's and Ledger's tabs are words to choose between, the text face in sentence case, where the label role
-         would set them in capitals (themeFamilies.css, ledgerLook.css). */
       expect(recordTab).toBe('none');
 
       // Room at every width, on the room with the most in it.
@@ -280,6 +277,7 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
           lookHeader: document.documentElement.dataset.lookHeader,
           controls: style(document.querySelector('.applist-host > .applist-controls'))?.backgroundColor,
           pageGround: style(document.body)?.backgroundColor,
+          sheet: style(document.querySelector('#content'))?.backgroundColor,
           boxedTones: [...document.querySelectorAll('.tone:not(.record-tag)')]
             .filter((el) => el.checkVisibility())
             .filter((el) => {
@@ -317,15 +315,13 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
         expect(shape.boxedNeutral).toEqual([]);
         expect(shape.boxedTones).toEqual([]);
       } else if (id === 'lumen') {
-        /* Lumen (`blocks: 'card'`, `status: 'pill-dot'`, docs/design.md):
-       the list is a bordered surface card with its heads over a hairline, and
-       meaningful statuses wear tinted dot-pills while neutral values stay plain. */
-        expect(shape.box!.border).toBe('1px');
-        expect(shape.box!.fill).not.toBe('rgba(0, 0, 0, 0)');
+        /* Lumen's (`table: 'quiet'`, `status: 'quiet'`, docs/design.md): the list lies open on its one sheet, its
+       heads over a hairline, and every status a dot and its word. */
+        expect(shape.box).toEqual({ border: '0px', shadow: 'none', fill: 'rgba(0, 0, 0, 0)' });
         expect(shape.rule).toBeGreaterThan(0.5);
         expect(shape.rule).toBeLessThan(1.5);
         expect(shape.boxedNeutral).toEqual([]);
-        expect(shape.boxedTones.length).toBe(shape.meaningfulTones);
+        expect(shape.boxedTones).toEqual([]);
       } else if (id === 'atelier') {
         /* Atelier's recorded exceptions (docs/design.md): a printed table, open on the paper, its head row over the
        one rule in the ink (`table: 'open'`; it was a hairline under capital heads on a band), and every status a
@@ -337,23 +333,24 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
         expect(shape.boxedTones).toEqual([]);
       } else if (id === 'graphite') {
         /* Graphite's (docs/design.md): the list is one of its cards (`blocks: 'card'`), an edge round the surface's
-       own fill, its heads over a hairline, and a status a dot in a pill, the neutral ones too. */
+       own fill, its heads over a hairline, and a status a dot and its word: the hue is its one lit thing. */
         expect(shape.box!.border).toBe('1px');
         expect(shape.box!.fill).not.toBe('rgba(0, 0, 0, 0)');
         expect(shape.rule).toBeGreaterThan(0.5);
         expect(shape.rule).toBeLessThan(1.5);
-        expect(shape.boxedTones.length).toBeGreaterThanOrEqual(shape.meaningfulTones);
+        expect(shape.boxedNeutral).toEqual([]);
+        expect(shape.boxedTones).toEqual([]);
       } else if (id === 'gallery') {
-        /* Gallery's: open table on warm linen paper with a hairline head rule and meaningful tinted status pills. */
+        /* Gallery's: open table on the white page with a hairline head rule and meaningful tinted status pills. */
         expect(shape.box).toEqual({ border: '0px', shadow: 'none', fill: 'rgba(0, 0, 0, 0)' });
         expect(shape.rule).toBeGreaterThan(0.5);
         expect(shape.rule).toBeLessThan(1.5);
         expect(shape.boxedNeutral).toEqual([]);
         expect(shape.boxedTones.length).toBe(shape.meaningfulTones);
       } else if (id === 'parlor') {
-        /* Parlor's: soft card table (`table: 'card'`, `elevation: 'soft'`) with a hairline head rule and meaningful
-       tinted status pills. */
-        expect(shape.box!.border).toBe('1px');
+        /* Parlor's: the list is a white tile on the peach page (`table: 'rows'`, `elevation: 'soft'`), held by its fall
+       and a ring in it and not by a border, with a hairline head rule and meaningful tinted status pills. */
+        expect(shape.box!.border).toBe('0px');
         expect(shape.box!.fill).not.toBe('rgba(0, 0, 0, 0)');
         expect(shape.box!.shadow).not.toBe('none');
         expect(shape.rule).toBeGreaterThan(0.5);
@@ -370,7 +367,7 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
         expect(shape.boxedNeutral).toEqual([]);
         expect(shape.boxedTones).toEqual([]);
       } else if (id === 'porcelain') {
-        /* Porcelain's: open hairline table (`table: 'hairline'`) directly on porcelain/obsidian with a hairline head
+        /* Porcelain's: open hairline table (`table: 'hairline'`) directly on the plate with a hairline head
        rule and quiet unboxed dot statuses. */
         expect(shape.box).toEqual({ border: '0px', shadow: 'none', fill: 'rgba(0, 0, 0, 0)' });
         expect(shape.rule).toBeGreaterThan(0.5);
@@ -399,7 +396,8 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
         expect(['rgba(0, 0, 0, 0)', shape.pageGround]).toContain(shape.controls);
         const onBand = await readings(page, [['.crumbs h1.applist-title', 4.5]]);
         expect(onBand.filter((reading) => reading.ratio < reading.need)).toEqual([]);
-      } else expect(shape.crumbs).toBe(shape.pageGround);
+        // Lumen's page is one sheet laid on the window's ground, and the trail's ground is that sheet's.
+      } else expect(shape.crumbs).toBe(id === 'lumen' ? shape.sheet : shape.pageGround);
       expect(shape.clippedHeads).toEqual([]);
 
       /* A looked field's border is the look's own hairline, so focus is the ring
@@ -445,8 +443,8 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
       await expect(page.getByRole('dialog', { name: 'New lead' })).toHaveCount(0);
       await expect(create).toBeFocused();
 
-      /* A record's verbs stand at the far end of the crumb bar at a laptop's
-     width, so the name beneath has its line (PageHead.tsx). */
+      /* Under a trail that is the room's own bar, a record's verbs stand at its far end at a laptop's width, so the
+         name beneath has its line (PageHead.tsx). */
       await page.setViewportSize({ width: 1280, height: 924 });
       await page.goto(`${CRM}/@lead~127`);
       const head = page.locator('.page-head.has-record');

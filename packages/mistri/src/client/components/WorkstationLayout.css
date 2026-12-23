@@ -118,17 +118,17 @@
   }
 
   .ws-hero-status[data-tone="positive"] {
-    background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
+    background: color-mix(in srgb, var(--status-good) 10%, var(--surface));
     color: var(--status-good);
   }
 
   .ws-hero-status[data-tone="negative"] {
-    background: color-mix(in srgb, var(--status-critical) 12%, var(--surface));
+    background: color-mix(in srgb, var(--status-critical) 10%, var(--surface));
     color: var(--status-critical);
   }
 
   .ws-hero-status[data-tone="warn"] {
-    background: color-mix(in srgb, var(--status-warning) 14%, var(--surface));
+    background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
     color: var(--status-warning);
   }
 
@@ -184,12 +184,12 @@
   }
 
   .ws-delta-pill[data-tone="positive"] {
-    background: color-mix(in srgb, var(--status-good) 13%, var(--surface));
+    background: color-mix(in srgb, var(--status-good) 10%, var(--surface));
     color: var(--status-good);
   }
 
   .ws-delta-pill[data-tone="negative"] {
-    background: color-mix(in srgb, var(--status-critical) 13%, var(--surface));
+    background: color-mix(in srgb, var(--status-critical) 10%, var(--surface));
     color: var(--status-critical);
   }
 
@@ -205,7 +205,7 @@
     flex-direction: column;
     gap: var(--space-2h);
     padding: var(--space-4) var(--space-4h);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card);
     background: var(--surface);
     box-shadow: var(--shadow-control);
@@ -324,7 +324,7 @@
     padding: var(--space-3) var(--space-3);
     border: 1px solid var(--line);
     border-radius: var(--radius-card);
-    background: var(--nav-ground, var(--ground));
+    background: color-mix(in srgb, var(--raised) 55%, var(--surface));
     min-width: 0;
   }
 
@@ -402,17 +402,27 @@
     flex-direction: column;
     gap: var(--space-1h);
     padding: var(--space-3h) var(--space-4);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-inline-start: 2px solid color-mix(in srgb, var(--ai) 52%, var(--line));
     border-radius: var(--radius-card);
     background: var(--surface);
   }
 
+  /* Said by its ink alone: the charts' sheet dresses a badge, and this one stands in a card already marked as the
+     assistant's. */
+  .ws-ai-card .nx-ai-badge {
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ai);
+  }
+
   .ws-host .pane-context .page-field > dt {
-    font-size: var(--text-2xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    letter-spacing: var(--label-track);
+    text-transform: var(--label-case);
     color: var(--ink-muted);
   }
 

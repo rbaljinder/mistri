@@ -1949,11 +1949,12 @@ export interface ItemRowProps extends CleanElementProps<'li', 'title'> {
 }
 /** Single row of `ItemList` with leading slot/tone mark, single keyboard target on `title`, and isolated trailing actions. */
 export declare function ItemRow({ leading, lead, tone, leadTone, title, description, subtitle, note, meta, action, actions, trailing, onClick, href, selected, disabled, ariaLabel, className, ref, ...props }: ItemRowProps): import("react").JSX.Element;
-/** Props for the `Eyebrow` tracked uppercase kicker primitive. */
+/** Props for the `Eyebrow` kicker primitive. */
 export interface EyebrowProps extends CleanElementProps<'p'> {
     as?: 'p' | 'span' | 'div';
 }
-/** Quiet tracked uppercase kicker in the look's accent ink for section heads, cards, and product/article eyebrows. */
+/** A small label over a heading, in the look's accent ink: section heads, cards, product and article eyebrows. In
+    tracked capitals on its own; in an App as the theme sets its labels (`type.roles.label`). */
 export declare function Eyebrow({ as, ariaLabel, className, children, ...props }: EyebrowProps): import("react").JSX.Element;
 /** Props for the `Figure` headline value primitive (price, rate, metric with optional struck-through comparison and sub-note). */
 export interface FigureProps extends CleanElementProps<'div'> {

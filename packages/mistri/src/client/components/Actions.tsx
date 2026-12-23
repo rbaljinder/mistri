@@ -9,7 +9,18 @@
  * one that arrives late.
  */
 import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useId, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useId,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { Modal } from '@mistriwork/ui/Modal.js';
 import { dismissLabel } from './verbDialog.js';
 import { RecordKeys } from '@mistriwork/kit/client/components/recordKeys.js';
@@ -120,6 +131,35 @@ export function useReachable(
   return new Set(moves.filter((action) => !action.when || answered.get(action.when) === true).map((action) => String(action.set[column!])));
 }
 
+/**
+ * Where a record's command form leaves the focus. Its own button, which the dialog goes back to, may be one the command
+ * has just used up; the dialog then looked for the nearest control left, and a record whose first one is a link had
+ * that link's card opened over it. The record's name takes it instead: what was acted on, and nothing it can set off.
+ * `null` leaves the choice to the dialog.
+ */
+function useFocusAfterForm(open: boolean): RefObject<HTMLElement | null> {
+  const from = useRef<{ button: Element; head: Element } | null>(null);
+  const was = useRef(false);
+  if (open !== was.current) {
+    was.current = open;
+    const button = open ? document.activeElement : null;
+    const head = button?.closest('.page-head');
+    if (open) from.current = button && head ? { button, head } : null;
+  }
+  return useMemo(
+    () => ({
+      get current() {
+        const { button, head } = from.current ?? {};
+        if (!button || button.isConnected) return null;
+        const name = head?.querySelector<HTMLElement>('.root-current') ?? null;
+        if (name) name.tabIndex = -1;
+        return name;
+      },
+    }),
+    [],
+  );
+}
+
 export function ActionBar({
   tableId,
   actions,
@@ -153,6 +193,7 @@ export function ActionBar({
   const [reasoning, setReasoning] = useState<Submission | null>(null);
   const [sending, setSending] = useState(false);
   const [commandForm, setCommandForm] = useState<{ action: AppCommandAction; owner: CommandOwner; epoch: number } | null>(null);
+  const afterForm = useFocusAfterForm(commandForm !== null);
   const identity = useSyncExternalStore(subscribeSessionIdentity, sessionIdentity, sessionIdentity);
   useSyncExternalStore(commandOperations.subscribe, commandOperations.version, commandOperations.version);
   useSyncExternalStore(updateAttempts.subscribe, updateAttempts.version, updateAttempts.version);
@@ -570,6 +611,7 @@ export function ActionBar({
           row={row}
           isCurrent={hostIsCurrent}
           onApplied={refreshCommanded}
+          finalFocus={afterForm}
           onClose={(closed?: CommandOperation) => {
             if (!isCurrent(owner)) return;
             setCommandForm(null);

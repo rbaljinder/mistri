@@ -269,7 +269,11 @@ for (const width of [1440, 390])
         await expect(name).toBeEnabled();
         await expect(name).toHaveValue('Acknowledged later');
         expect(await name.evaluate((current, previous) => current === previous, node)).toBe(true);
-        await page.getByRole('navigation', { name: 'Trail' }).getByRole('button', { name: 'Tasks', exact: true }).click();
+        // The trail's step at a desk; on a phone the one Back, which names the same room.
+        await page
+          .getByRole('navigation', { name: 'Trail' })
+          .getByRole('button', { name: width > 640 ? 'Tasks' : 'Back to Tasks', exact: true })
+          .click();
         await expect(page.getByText('Acknowledged later', { exact: true }).filter({ visible: true })).toBeVisible();
         await expect(page.getByText('Review the draft', { exact: true })).toHaveCount(0);
         expect(sample.snapshot()).toEqual(expected);

@@ -90,6 +90,53 @@ mistri check --app ./dealer --policy ./dealer/policy.ts
 mistri --config server.json --app ./dealer --policy ./dealer/policy.ts
 ```
 
+### Checking what a policy gives
+
+A policy is code, so a mistake in it reads as a decision: `ticket: true` is
+right for the desk and a leak for customers. `mistri policy verify` runs the
+policy and says what each reader was given:
+
+```sh
+npx @mistriwork/mistri policy verify --app . --db ./seeded.db
+```
+
+```text
+  a new customer
+    ticket: rows where account_id = <account id> (0 of 6)
+  customer c1
+    ticket: rows where account_id = <account id> (2 of 6)
+  a new editor
+    ticket: every row (6 of 6)
+```
+
+Read that list, then keep it: `--write-lock` writes `policy.lock` beside the
+App. Commit it, and run `mistri policy verify --fail-on-warn` in CI. From then
+on a policy that gives anything else fails, with the difference, until somebody
+accepts it by writing the lock again.
+
+- It loads the policy as a start does, over a SQLite file or a PostgreSQL URL.
+  Use a seeded copy; it writes nothing, so a live database is safe too. An App
+  with commands and `auth.rows: 'policy'` needs its stores made first
+  (`mistri migrate stores up`), as a start does.
+- Each role is run as an account the policy has never seen, and as up to two
+  accounts found in the columns it compares with the reader's id or email. The
+  policy's `services` and an App's visitors are run too.
+- Up to 50 rows of each table are read again by key and judged apart from the
+  SQL that returned them. Where only the database can judge the condition (a
+  pattern, a `via`), the output says the rows were counted and not judged.
+- A policy that looks its reader up in the data gives a new account nothing.
+  Name one it knows: `--as resident:ada@example.com` (repeat it for more). The
+  lock then holds that reader's rows by the name you gave.
+- A [tenant App](/docs/tenant-apps/) is run as members of two of its tenants
+  and of one with no rows, and any row of another tenant is a failure.
+  Under the PostgreSQL row-security backstop it reads as the connection's
+  `owner`, so a hole in the policy is seen rather than covered.
+- A policy that is missing or throws fails, and so does one that gives every
+  role every row, unless the lock says that is meant.
+
+It checks reads. It does not try a write, a command, a public form's rows or an
+account holding several roles at once: test those with `mistri test`.
+
 ### Bounds
 
 What `resolveRows` returns is copied and checked within fixed bounds, the

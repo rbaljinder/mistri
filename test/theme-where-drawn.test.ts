@@ -156,15 +156,22 @@ test('the theme docs/theming.md shows passes mistri check', () => {
 test("the logo's picture is chosen by the bar it is drawn on: a dark bar by day wears the night picture", () => {
   const inverted = cadence({ nav: { ground: '#1f1a24', ink: '#f4f1f7', muted: '#c9c1d6', accent: '#e9c6e2' } });
   assert.equal(recipeAttributes(inverted).attributes['data-bar-ground'], 'light:dark');
-  // A soft bar is drawn on the page's surface, whatever the menu's ground.
+  // A bar on the page's own surface stays there, whatever the menu's ground.
   const soft = compileAppTheme(
-    { kind: 'theme', id: 'soft', label: 'Soft', extends: 'parlor', colors: { light: { nav: { ground: '#1f1a24', ink: '#f4f1f7' } } } },
+    {
+      kind: 'theme',
+      id: 'soft',
+      label: 'Soft',
+      extends: 'parlor',
+      recipes: { bar: 'soft' },
+      colors: { light: { nav: { ground: '#1f1a24', ink: '#f4f1f7', muted: '#c9c1d6', accent: '#e9c6e2' } } },
+    },
     'soft',
   );
   assert.equal(recipeAttributes(soft).attributes['data-bar-ground'], undefined);
-  // Every built-in's bar is its mode's but Ledger's, which is the book's dark cover by day, and Graphite's, whose menu
-  // is near-black by day too: no word, and the reader's mode picks the picture as before.
-  const darkByDay = new Set(['ledger', 'graphite']);
+  // Every built-in's bar is its mode's but Ledger's, which is the book's dark cover by day, and Graphite's and
+  // Porcelain's, whose menus are near-black and cobalt by day too: no word, and the reader's mode picks the picture as before.
+  const darkByDay = new Set(['ledger', 'graphite', 'porcelain']);
   for (const look of THEME_PRESETS)
     assert.equal(recipeAttributes(look).attributes['data-bar-ground'], darkByDay.has(look.id) ? 'light:dark' : undefined, look.id);
   const css = readFileSync(new URL('../packages/mistri/src/client/appBrand.css', import.meta.url), 'utf8');

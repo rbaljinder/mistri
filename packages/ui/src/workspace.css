@@ -111,7 +111,7 @@
   }
 }
 .mw-grid-wrap {
-  border: 1px solid var(--line);
+  border: var(--panel-border-width, 1px) solid var(--line);
   background: var(--surface);
   border-radius: var(--radius-card);
   overflow: hidden;
@@ -242,7 +242,7 @@
 .mw-split > aside {
   min-width: 0;
   max-width: 48%;
-  border: 1px solid var(--line);
+  border: var(--panel-border-width, 1px) solid var(--line);
   border-radius: var(--radius-card);
   padding: var(--space-5);
   background: var(--surface);
@@ -788,7 +788,7 @@
 .mw-deck[data-presenter='true'] {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--layer-panel);
   grid-template-columns: minmax(0, 1fr);
   padding: var(--space-4);
   background: var(--ground);
@@ -815,7 +815,7 @@
   gap: var(--space-4);
 }
 .mw-deck-next {
-  border: 1px solid var(--line);
+  border: var(--panel-border-width, 1px) solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
   padding: var(--space-3);
@@ -934,7 +934,7 @@
   gap: var(--space-3);
   min-inline-size: 0;
   padding: var(--space-4);
-  border: 1px solid var(--line);
+  border: var(--panel-border-width, 1px) solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
 }

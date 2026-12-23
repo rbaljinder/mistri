@@ -8,7 +8,7 @@
 import type { ThemeBase, ThemeColorsOver, ThemeSpec } from '../../schema/theme.js';
 import { LOOK_PALETTES, infoApart, paletteAccent, paletteColors, rehued } from './lookPalettes.js';
 import { familyRecipes, recipeParts } from './themeRecipeFamilies.js';
-import { BARLOW, INTER } from './themeFaces.js';
+import { BARLOW, INTER, MANROPE } from './themeFaces.js';
 
 /** The system's own interface face on every machine; nothing is fetched and
     nothing is bundled. A look's identity is its type roles: size, weight and tracking. */
@@ -24,13 +24,12 @@ const GABARITO = `Gabarito, "Gabarito Fallback", ${ONEST}`;
 const GEIST_HEADING = `"Geist Mono", "Geist Mono Fallback", ${INTER}`;
 const GEIST_CODE = `"Geist Mono", "Geist Mono Fallback", ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
 const BARLOW_CONDENSED = `"Barlow Semi Condensed", "Barlow Semi Condensed Fallback", Barlow, "Arial Narrow", sans-serif`;
-/** Ledger's figures and labels: IBM Plex Mono, shipped with Ledger's sheet (ledgerLook.css) and fetched only by a page
+/** Ledger's figures: IBM Plex Mono, shipped with Ledger's sheet (ledgerLook.css) and fetched only by a page
     wearing it; the metric-matched fallback stands in until it arrives. */
 const PLEX_MONO = `'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, Menlo, monospace`;
 /** A data column's figures in every built-in look (`fonts.figures`, drawn as `--figures`, themeFamilies.css): Plex Mono, with
     the fallback cut to its measure while it arrives. A theme that names a data face and no figures face draws its figures
-    in that face, so each built-in that names a data face says this one, and its figures stay as they were. Bloom is
-    the exception, on purpose: it leaves this out, and its figures are its sans (its spec says why). */
+    in that face, so each built-in that names a data face says this one, and its figures stay as they were. */
 const FIGURES = `'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, Menlo, monospace`;
 /** Atelier's and Gallery's editorial titles: Newsreader, shipped as a sheet of its own (newsreaderFace.css) and
     fetched only by a page set in it, with Georgia / Liberation Serif cut to its measure while it arrives so headings
@@ -59,7 +58,7 @@ type VariantLook = Pick<HouseLook, 'id' | 'label' | 'colors' | 'defaultPalette'>
 
 /** The variant as a look of its own: where it says nothing the flagship's shape, type, pace and recipes stand, merged
     as themeBuild.ts merges a theme over its base (a corner, a face and a role's properties one by one; a family the
-    variant says over the flagship's parts, a part it says over its own family). `extends` could not say Mono or Sage
+    variant says over the flagship's parts, a part it says over its own family). `extends` could not say Mono
     this way: a theme cannot say a base's type role or rule width back to the platform's, so each would wear its
     flagship's title, heading and section sizes. Ledger says every role it differs in, and so can. */
 function variantOf(base: HouseLook, { over: _over, ...own }: VariantLook): HouseLook {
@@ -117,7 +116,8 @@ function withPalettes({ tinted, ...look }: HouseLook): ThemeSpec {
   } as ThemeSpec;
 }
 
-/** The built-in looks: Workshop, the default an App wears, then Lumen, Mono, Sage, Ledger, Atelier, Graphite and Bloom.
+/** The built-in looks: Workshop, the default an App wears, then Lumen, Mono, Ledger, Atelier, Graphite,
+    Gallery, Parlor, Signal, Porcelain and Storefront.
     Each is written as an App would write its own (`defineTheme`,
     packages/engine/schema/theme.d.ts): colours by purpose, a shape, a type and a pick from the
     recipe menu (themeBuild.ts), and built by the same `buildTheme` an App's
@@ -125,7 +125,7 @@ function withPalettes({ tinted, ...look }: HouseLook): ThemeSpec {
     could not say would extend the menu, never be special-cased. An App's
     theme `extends` one of them, or none (docs/theming.md shows a few that
     extend none). Every look draws its content on a white or near-white
-    ground (Sage's white panels on cream are the warm page) and keeps its
+    ground (Parlor's white panels on warm stone are the warm page) and keeps its
     colour for the bar, the accent and the current item; captions take an ink
     darker than the hairlines and still quieter than the text. `lineControl`
     is a form control's edge, at 3:1 on surface, ground and raised (WCAG
@@ -134,7 +134,7 @@ function withPalettes({ tinted, ...look }: HouseLook): ThemeSpec {
 
     The title weight (`type.roles.title.weight`) is never past 700: a heavier
     ask resolved a book face to its Black cut, a masthead where a title was
-    meant, and broke the record's head. Mono titles at 700; Lumen's and Sage's
+    meant, and broke the record's head. Mono titles at 700; Lumen's
     softer titles at 600; Workshop's condensed bold at 700.
 
     Each wears every palette in lookPalettes.ts; its own colors are its
@@ -157,9 +157,10 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     // box and the first chart series. The current entry is a soft tint of
     // the menu's ink, by day and by night: the brightest thing on a screen
     // is the orange verb, never the menu. Barlow's semi-condensed bold sets
-    // the titles, in sentence case, a stat's figures and the App's name, the
-    // one word in capitals (the brand's stamp); sections, tabs, column heads
-    // and labels are Barlow in sentence case, the labels in the muted ink.
+    // the titles, in sentence case, the sections, a stat's figures and the
+    // App's name, the one word in capitals (the brand's stamp); it is the
+    // look's voice, so it is large where it speaks. Tabs, column heads and
+    // labels are Barlow in sentence case, the labels in the muted ink.
     // Hairlines part the sections and close a table's heads, corners are
     // near-square and nothing floats (workshopLook.css; docs/design.md,
     // Workshop).
@@ -239,14 +240,14 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       base: '14px',
       roles: {
         // A page still names itself in the workshop's voice, the condensed bold, in sentence case.
-        title: { face: 'heading', size: '28px', weight: 700, case: 'none', tracking: '0em', leading: 1.15 },
-        heading: { face: 'heading', size: '23px', weight: 700, case: 'none', tracking: '0em' },
-        section: { face: 'ui', size: '15px', weight: 600, case: 'none', tracking: '0em' },
+        title: { face: 'heading', size: '34px', weight: 700, case: 'none', tracking: '-0.005em', leading: 1.1 },
+        heading: { face: 'heading', size: '28px', weight: 700, case: 'none', tracking: '0em' },
+        section: { face: 'heading', size: '19px', weight: 700, case: 'none', tracking: '0.005em' },
         // A step under the base, in the semibold the look already ships: Barlow comes at 400 and 600 only, so a 500
         // drew at 400, as loud as the values under it. The muted ink (parts below) keeps the 600 quieter than a value.
         label: { face: 'ui', size: '12px', weight: 600, case: 'none', tracking: '0em' },
         data: { features: ['tnum'] },
-        figure: { face: 'heading', size: '38px', weight: 700, features: ['tnum'] },
+        figure: { face: 'heading', size: '40px', weight: 700, features: ['tnum'] },
         nav: { weight: 500 },
       },
     },
@@ -366,14 +367,16 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     },
     density: 'compact',
     recipes: {
-      blocks: 'card',
-      stat: 'icon',
+      blocks: 'open',
+      fields: 'rail',
+      table: 'quiet',
+      stat: 'divided',
       current: 'pill',
       tabs: 'underline',
       bar: 'airy',
-      status: 'pill-dot',
-      board: 'strip',
-      chart: 'gradient',
+      status: 'quiet',
+      board: 'plain',
+      chart: 'line',
       buttons: 'raised',
       filters: 'quiet',
       rules: 'hairline',
@@ -383,10 +386,11 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     },
   },
   {
-    // Black and white, and structure: square corners, rules in the ink over
-    // grey hairlines, stat figures and labels in a monospace
-    // (themeFamilies.css), the current tab inverted, colour left to status.
-    // Data stays in the sans, as in every look.
+    // Black and white, set like a Swiss poster. One face and nothing beside it: no monospace, no capitals, so size and
+    // weight alone rank a page, a title and a figure large, bold and tight, and everything else plain. A 2px rule in
+    // the ink closes a bar, a table's heads and the top of a figure or a lane, hairlines part the rest, and nothing is
+    // boxed (`fields: 'rail'` with `rules: 'ink'`, themeFamilies.css's printed page). What is current is an inverted
+    // block, a link is underlined because its ink is the text's, corners are square, and colour is left to status.
     id: 'mono',
     label: 'Mono',
     defaultPalette: 'ink',
@@ -442,16 +446,19 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         chart: ['#ffffff', '#8a8a8a', '#cccccc', '#6a6a6a', '#a8a8a8', '#4a4a4a', '#e6e6e6', '#333333'],
       },
     },
-    shape: { radius: { control: '0px', field: '0px', pill: '0px' }, elevation: 'flat' },
+    shape: { radius: { control: '0px', field: '0px', pill: '0px' }, elevation: 'flat', border: { rule: '2px' } },
     /* Figures and the labels that make the look in the platform's monospace, the labels and the bar's entries in
        capitals: not data, which a reader who wants monospace picks in Preferences. */
     type: {
-      font: { ui: HELVETICA, data: HELVETICA, heading: HELVETICA, figures: FIGURES },
+      font: { ui: HELVETICA, data: HELVETICA, heading: HELVETICA },
       roles: {
-        title: { size: '30px', weight: 700 },
-        label: { face: 'code', case: 'upper' },
-        nav: { face: 'code', case: 'upper' },
-        figure: { face: 'code', weight: 700 },
+        title: { size: '36px', weight: 700, tracking: '-0.03em', leading: 1.05 },
+        heading: { size: '28px', weight: 700, tracking: '-0.03em' },
+        section: { size: '18px', weight: 700, tracking: '-0.015em' },
+        label: { size: '12px', weight: 600, case: 'none', tracking: '0em' },
+        data: { features: ['tnum'] },
+        nav: { weight: 500 },
+        figure: { face: 'heading', size: '40px', weight: 700, tracking: '-0.03em', features: ['tnum'] },
       },
     },
     /* Compact, as Lumen: these looks' comfortable cut zooms by 1.12, and a wide list (Lintel's rent roll at a 1280px
@@ -459,23 +466,30 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     density: 'compact',
     /* Open, edge-to-edge stark paper, and the current one inverted wherever it is; a figure framed in the ink, and a
        breakdown's steps as the hairline cards the plain structure draws. */
-    recipes: { blocks: 'open', current: 'inverted', stat: 'framed', steps: 'flat', bar: 'ruled', links: 'underline', pane: 'edge' },
+    recipes: {
+      blocks: 'ruled',
+      table: 'open',
+      current: 'inverted',
+      bar: 'ruled',
+      status: 'dot',
+      links: 'underline',
+      lanes: 'plain',
+      banner: 'plain',
+      filters: 'quiet',
+      pane: 'edge',
+    },
   },
   {
-    // A bookkeeper's desk, ported from a field report's theme (it extended
-    // Lumen; here it stands alone): every figure, id, date and label in a
-    // monospace (IBM Plex Mono) so numbers line up down a page, with prose and
-    // titles left in Inter. Green-tinted paper under a faint graph-paper
-    // ground, field groups and dashboard sections as square ruled boxes in the
-    // strong line, a table's column heads closed with a double rule as a
-    // ledger closes a total (ledgerLook.css), and one deep ledger green for
-    // the book's cover (the menu), the primary verb and links, with a gilt
-    // mark for the current entry. By night the cover goes near-black green and
-    // the same green is lifted to a mint that reads on it. A palette moves the
-    // hue the reader's marks are drawn in (accent, links, the ring, the rules,
-    // the first series) and leaves the paper and the cover the book's own.
-    // Written over Lumen, as the report's theme was: Lumen's Inter for prose and titles, its hairline rule and its
-    // compact cut stand, and the book says its own corners, its monospace, its paper and where its blocks differ.
+    // A bookkeeper's desk, ported from a field report's theme (it extended Lumen; here it stands alone). What makes it
+    // a ledger is four things and no more: figures in a monospace (IBM Plex Mono) so they line up down a column, rows
+    // on a band so an amount is followed across, a double rule under a column's heads and a page's figures as a ledger
+    // closes a total (ledgerLook.css), and the book's cover, a deep green menu with a gilt mark for the current entry.
+    // Everything read is Inter in sentence case: names, statuses, headings and heads. It had them all in the
+    // monospace, over graph paper, in boxes ruled in the strong line, and a page of names was read as a printout.
+    // By night the cover goes near-black green and the same green is lifted to a mint that reads on it. A palette
+    // moves the hue the reader's marks are drawn in (accent, links, the ring, the rules, the first series) and leaves
+    // the paper and the cover the book's own. Written over Lumen: its Inter, its headings, its hairline rule and its
+    // compact cut stand, and the book says its corners, its figures, its paper and where its blocks differ.
     over: 'lumen',
     id: 'ledger',
     label: 'Ledger',
@@ -485,6 +499,8 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         ground: '#eef2ec',
         surface: '#fcfdfb',
         raised: '#eaf0ea',
+        /* A step off the paper, not the raised ground: a stripe is a guide for the eye, not a thing. */
+        band: '#f3f7f3',
         ink: '#0f1a14',
         inkMuted: '#44524a',
         inkSubtle: '#52605a',
@@ -494,7 +510,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         onAccent: '#ffffff',
         accentInk: '#0f4d36',
         primary: '#0f4d36',
-        status: { good: '#127a40', warning: '#a65308', critical: '#c52a2a', info: '#2d4fd6' },
+        status: { good: '#11753d', warning: '#9e4f08', critical: '#c52a2a', info: '#2d4fd6' },
         nav: {
           ground: '#103d2c',
           ink: '#e6efe9',
@@ -511,6 +527,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         ground: '#0b1310',
         surface: '#111c17',
         raised: '#18251f',
+        band: '#15211b',
         ink: '#e3ece6',
         inkMuted: '#afc0b6',
         inkSubtle: '#93a59a',
@@ -544,23 +561,21 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       roles: {
         title: { size: '26px', tracking: '-0.01em' },
         heading: { size: '20px', weight: 600 },
-        section: { face: 'data', size: '12px', weight: 500, case: 'upper', tracking: '0.08em' },
-        label: { face: 'data', weight: 500, case: 'upper', tracking: '0.04em' },
-        data: { features: ['tnum', 'zero'] },
-        figure: { face: 'data', size: '30px', weight: 500, tracking: '-0.02em', features: ['tnum', 'zero'] },
+        // The monospace is for what is counted or filed: an amount, a date, an id. A name beside it is read in Inter.
+        data: { reach: 'figures', features: ['tnum', 'zero'] },
+        figure: { face: 'data', size: '28px', weight: 500, tracking: '-0.03em', features: ['tnum', 'zero'] },
         nav: { face: 'ui', weight: 400 },
       },
     },
-    surface: { ground: { kind: 'grid' } },
     // Tight between its boxes: a bookkeeper's page holds more rows of figures to the screen than a reader's does.
     rhythm: 'tight',
     recipes: {
-      // Ruled boxes on the paper; the figures apart, one divided strip, and a breakdown's steps one strip too.
-      blocks: 'panel',
+      // A page is ruled, not boxed: sections open under a rule, the figures one strip closed as a total is, and a
+      // record's side groups captioned between hairlines.
+      blocks: 'ruled',
       stat: 'divided',
       // A ledger's rows are banded, every other one on the raised ground, so an amount is followed across a wide page.
       table: 'banded',
-      steps: 'strip',
       // The current one inverted, as a filled window is; the cover's entry on a wash of the gilt, tabs on a rule.
       current: 'inverted',
       nav: 'wash',
@@ -577,23 +592,23 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     },
   },
   {
-    // A printed page. Warm paper, the machine's book serif for a page's name, its headings and a figure, a section
-    // named in small tracked capitals over a rule in the ink, a column's heads in the same capitals, and white
-    // space where another look would draw a box: nothing is a card, nothing floats, a table is its rows. The one
-    // hue is a printer's second colour, rust unless a palette says another, and it reaches links (underlined, as on
-    // paper), the current tab's rule, the ring, the first series and the wash under what is chosen; the paper is
-    // the look's under every palette, and the one primary button is the ink wherever it stands. For what is read
-    // more than it is worked: a client's portal, a report, a catalogue. No face is shipped: the serif is whichever
-    // book face the machine has, and the page and its tables are set in its interface face. Its air is its large
-    // title, its open sections and the airy rhythm: a page's blocks stand a quarter further apart, as a printed
-    // page's do.
+    // A printed page. Warm paper, and the machine's book serif for a page's name, its sections, its headings and a
+    // figure; a column's heads and a label are quiet in sentence case. Nothing is a card and nothing floats: the menu
+    // is the same sheet with a hairline beside it, a table is its rows under the one rule in the ink, a board is
+    // columns of entries, and a form, a phone's list and the settings lie open. The one hue is a printer's second
+    // colour, rust unless a palette says another, and it reaches links (underlined, as on paper), the current tab's
+    // rule, the ring, the first series and the wash under what is chosen; the paper is the look's under every palette,
+    // and the one primary button is the ink wherever it stands. For what is read more than it is worked: a client's
+    // portal, a report, a catalogue. No face is shipped: the serif is whichever book face the machine has, and the page
+    // and its tables are set in its interface face. The airy rhythm stands a page's blocks a quarter further apart, as
+    // a printed page's do.
     id: 'atelier',
     label: 'Atelier',
     defaultPalette: 'safety',
     colors: {
       light: {
-        ground: '#f6f3ee',
-        surface: '#fffdf8',
+        ground: '#fbf8f1',
+        surface: '#fffdf9',
         raised: '#f0ece4',
         ink: '#1d1a16',
         inkMuted: '#57514a',
@@ -606,7 +621,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         status: { good: '#2c6a46', warning: '#855600', critical: '#b3261e', info: '#2b5fa8' },
         /* The menu is the page's own margin: the paper, with no edge of its own colour. Its current entry is
            shaded, not coloured: the one hue is the links' and a figure's in trouble. */
-        nav: { ground: '#f6f3ee', ink: '#1d1a16', muted: '#57514a', line: '#e4dfd4', current: '#e9e4da', onCurrent: '#1d1a16' },
+        nav: { ground: '#fbf8f1', ink: '#1d1a16', muted: '#57514a', line: '#e4dfd4', current: '#e9e4da', onCurrent: '#1d1a16' },
         chart: ['#b4472a', '#2b5fa8', '#2c6a46', '#8a6d1f', '#7b4a8c', '#2f7f86', '#a3510b', '#8a8578'],
       },
       dark: {
@@ -633,19 +648,22 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
          and the large figure's. */
       font: { ui: SANS, data: SANS, heading: BOOK_SERIF },
       roles: {
-        title: { face: 'heading', size: '30px', weight: 400, tracking: '-0.01em' },
+        title: { face: 'heading', size: '36px', weight: 400, tracking: '-0.015em', leading: 1.1 },
         // A list's name is a chapter's: the serif, a step under the page's own title.
-        heading: { face: 'heading', size: '26px', weight: 400, tracking: '-0.01em' },
+        heading: { face: 'heading', size: '28px', weight: 400, tracking: '-0.01em' },
         // A section's name is a small tracked line over a rule, as a chapter's running head is.
-        section: { face: 'ui', size: '12px', weight: 600, case: 'upper', tracking: '0.09em' },
+        section: { face: 'heading', size: '20px', weight: 400, case: 'none', tracking: '-0.005em' },
         // A column's head and a figure's label are written as a sentence is, quiet: the section's line is the one
         // set in capitals, and a page of capital heads over capital labels read as a form, not a printed page.
-        figure: { face: 'heading', size: '34px', weight: 400, tracking: '-0.01em', features: ['lnum'] },
+        figure: { face: 'heading', size: '40px', weight: 400, tracking: '-0.015em', features: ['lnum'] },
       },
     },
     // Compact, as the other looks: see Mono's density. The rhythm is the page's air, not the rows'.
     density: 'compact',
     rhythm: 'airy',
+    parts: {
+      ground: { ground: 'ground' },
+    },
     recipes: {
       // A printed page: blocks open under rules, a record's side groups captioned between hairlines. A figure is
       // open with no rule of its own (four ink rules over four figures were the heaviest thing on a list), and a
@@ -665,19 +683,21 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       lanes: 'plain',
       // No band behind a page's head: a title large on the paper, as a dashboard's greeting already is.
       filters: 'quiet',
+      pane: 'edge',
       required: 'optional-word',
       formStep: 'ruled',
     },
   },
   {
-    // An instrument. Cool greys under a white page, a near-black menu beside it by day and by night, labels and
-    // section names in tracked monospace capitals, tabs in a sunken track with the chosen one lifted out of it,
-    // rows that tint under the pointer and statuses as dotted pills. One signal colour, cyan unless a palette says
-    // another: on the page at the depth that reads as text, on the dark menu at its bright night depth. Tight and
-    // compact, for people who are in it all day: operations, finance, support. The monospace is the machine's own,
-    // and it is for labels and readings (a dashboard's figures, a record's leading ones): a table's dates, amounts
-    // and counts are the sans with digits a column wide, so a row is read in one face. Its greys are its own under
-    // every palette, and its one primary is the ink.
+    // An instrument. White cards on a cool grey page beside a near-black menu, by day and by night, so what holds the
+    // work is the lightest thing on the screen. One signal lamp, teal unless a palette says another, and nothing else
+    // lit: it is a link, the current entry's marker, the current step, the focus ring and the first series, on the
+    // page at the depth that reads as text and on the dark menu at its bright night depth. A status is a dot and its
+    // word, a lane its name, a series a line. It had tinted pills, solid lane tags, a stripe on every card and a
+    // gradient under every chart as well, and with five things lit none of them was a signal. Tight and compact, for
+    // people who are in it all day: operations, finance, support. The machine's monospace is for engraved labels
+    // alone (a column's head, a figure's name); titles, sections and figures are the sans, its digits a column wide.
+    // Its greys are its own under every palette, and its one primary is the ink.
     id: 'graphite',
     label: 'Graphite',
     defaultPalette: 'teal',
@@ -723,14 +743,16 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       font: { ui: SANS, data: SANS, heading: SANS, code: SYSTEM_MONO },
       roles: {
         title: { weight: 600, tracking: '-0.015em' },
-        section: { face: 'code', size: '12px', weight: 600, case: 'upper', tracking: '0.06em' },
+        section: { size: '14px', weight: 600, tracking: '-0.005em' },
         // Tracked a little, not much: a column's head is a label too, and at 0.06em seven of them took the room a
         // phone number needs to stay on one line.
         label: { face: 'code', size: '11px', weight: 500, case: 'upper', tracking: '0.06em' },
         data: { features: ['tnum'] },
-        figure: { face: 'code', weight: 500, tracking: '-0.02em', features: ['tnum', 'zero'] },
+        figure: { size: '26px', weight: 600, tracking: '-0.025em', features: ['tnum'] },
       },
     },
+    // The pane is the page's own grey, so a card has something to stand on (partsLook.css).
+    parts: { ground: { ground: 'ground' } },
     density: 'compact',
     rhythm: 'tight',
     recipes: {
@@ -738,46 +760,47 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       // list with its rows tinting under the pointer. A breakdown's steps apart, one strip of figures.
       blocks: 'card',
       steps: 'strip',
-      // A record's tabs are keys lifted out of a track; the menu's entry a slot, the window a filled segment.
+      // What is chosen is a key lifted out of its track, a tab and a window alike; the menu's entry is a slot.
       current: 'lifted',
       nav: 'slot',
-      windows: 'segmented',
       // The bar is the menu's ground, near-black by day: its search and its keys are drawn on it, not as the page's.
       bar: 'dark',
-      status: 'pill-dot',
-      board: 'strip',
-      chart: 'gradient',
+      status: 'dot',
+      board: 'plain',
+      chart: 'line',
       rules: 'hairline',
-      workflow: 'pills',
+      workflow: 'markers',
       banner: 'plain',
-      lanes: 'tag',
+      lanes: 'plain',
       filters: 'solid',
       formStep: 'ruled',
     },
   },
   {
-    // A gallery: warm linen paper under crisp lifted white cards, editorial book serif for display titles, headings,
-    // and lead figures, clean sans for navigation and facts, generous soft corners, and the App's own brand accent
-    // filling primary calls to action. Made for public sites people browse and trust: marketplaces, storefronts,
-    // publications, real estate, hospitality, and curated directories.
+    // A gallery's wall: white, with the work hung on it. A picture stands with no box round it and its caption under it,
+    // as a label beside a print (`cards: 'open'`); what is said in words sits on a mount, a panel of warm linen with no
+    // edge and no shadow. Names, headings and figures are in the book serif in sentence case, with no small capitals;
+    // the rest is a clean sans. Round controls, and the App's own accent on the one thing to do next. Storefront is
+    // the shop beside it: boxed, square, in capitals. Made for what is chosen by eye: marketplaces, collections,
+    // property, hospitality, directories.
     id: 'gallery',
     label: 'Gallery',
     defaultPalette: 'safety',
     colors: {
       light: {
-        ground: '#faf8f5',
-        surface: '#ffffff',
+        ground: '#ffffff',
+        surface: '#f7f3ed',
         field: '#ffffff',
-        raised: '#f3efe8',
+        raised: '#efe9e0',
         ink: '#1c1917',
         inkMuted: '#5c554d',
-        inkSubtle: '#736a60',
-        line: '#e8e2d8',
+        inkSubtle: '#6b6258',
+        line: '#e6dfd4',
         lineStrong: '#b8afa2',
         lineControl: '#8c8377',
         status: { good: '#246642', warning: '#8a5800', critical: '#b82925', info: '#2b5ea8' },
-        nav: { ground: '#ffffff', ink: '#1c1917', muted: '#5c554d', line: '#e8e2d8', current: '#f3efe8', onCurrent: '#1c1917' },
-        rules: { section: '#e8e2d8', head: '#e8e2d8' },
+        nav: { ground: '#f7f3ed', ink: '#1c1917', muted: '#5c554d', line: '#e6dfd4', current: '#ebe3d7', onCurrent: '#1c1917' },
+        rules: { section: '#e6dfd4', head: '#e6dfd4' },
         chart: ['#a84423', '#2b5ea8', '#246642', '#9c6e18', '#7b4a8c', '#2a7f86', '#b85020', '#857d73'],
       },
       dark: {
@@ -797,28 +820,44 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         chart: ['#e08363', '#88b6f2', '#6ec493', '#ddb860', '#c79ad6', '#6fc7cf', '#db9558', '#90887e'],
       },
     },
-    shape: { radius: { control: 'round', field: '10px', pill: 'round', panel: '16px' }, elevation: 'soft', border: { rule: '1px' } },
+    shape: {
+      radius: { control: 'round', field: '10px', pill: 'round', panel: '16px' },
+      elevation: 'flat',
+      border: { rule: '1px', panel: '0px' },
+    },
     type: {
       font: { ui: SANS, data: SANS, heading: BOOK_SERIF },
       roles: {
         title: { face: 'heading', size: '34px', weight: 500, tracking: '-0.02em' },
         heading: { face: 'heading', size: '26px', weight: 500, tracking: '-0.015em' },
-        section: { face: 'ui', size: '12px', weight: 600, case: 'upper', tracking: '0.08em' },
+        section: { face: 'heading', size: '19px', weight: 500, tracking: '-0.01em' },
+        label: { face: 'ui', size: '13px', weight: 500, case: 'none', tracking: '0em' },
         figure: { face: 'heading', size: '34px', weight: 500, tracking: '-0.015em', features: ['lnum'] },
       },
     },
     density: 'compact',
     rhythm: 'airy',
+    parts: {
+      // The wall is the page's ground, a mount the surface: lanes are mounts, and a card on one is a white label.
+      ground: { ground: 'ground' },
+      bar: { ground: 'ground' },
+      'table.head': { ground: 'ground' },
+      'board.lane': { ground: 'surface', edge: 'surface' },
+      'board.card': { ground: 'ground' },
+      'button.secondary': { ground: 'ground' },
+      kicker: { case: 'none' },
+    },
     recipes: {
-      blocks: 'tile',
+      blocks: 'panel',
       stat: 'plain',
-      table: 'open',
+      table: 'hairline',
+      steps: 'strip',
+      cards: 'open',
       current: 'pill',
       nav: 'quiet',
       tabs: 'rule',
       status: 'pill',
       chart: 'line',
-      links: 'name',
       banner: 'plain',
       lanes: 'plain',
       rules: 'hairline',
@@ -828,28 +867,30 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     },
   },
   {
-    // Warm and friendly front-of-house workspace: warm stone (#f8f4ef), a peach wash on the menu (#fdeee2), deep navy
-    // ink (#1b2444), and confident raspberry (#c2255c) for what to do next (deep plum-eggplant #171320 with soft rose
-    // #ff8fb3 in dark mode). Gabarito, round and sure of itself, sets names, titles and figures; Onest carries the
-    // rest. Generous corners (12px controls, 20px panels), soft elevation, pill nav and tabs, and hero record heads.
+    // A warm front of house. The page is peach (#fdf2e9) and what stands on it is a white tile with generous corners
+    // (12px controls, 20px panels) and a soft lift: the menu, off the window's edge, a dashboard's figures and a
+    // record's, a list. White on a warm ground is the whole of its depth, so the tiles take the surface and the hue's
+    // wash is left off (`pane: 'edge'`). Deep navy ink (#1b2444) and raspberry (#c2255c) for what to do next; by night
+    // plum-black with soft rose (#ff8fb3). Gabarito, round and sure of itself, sets names, titles, sections and
+    // figures; Onest carries the rest.
     id: 'parlor',
     label: 'Parlor',
     over: 'lumen',
     defaultPalette: 'rose',
     colors: {
       light: {
-        ground: '#f8f4ef',
+        ground: '#fdf2e9',
         surface: '#ffffff',
-        raised: '#f1eae2',
+        raised: '#fbeadd',
         ink: '#1b2444',
         inkMuted: '#4d5676',
         inkSubtle: '#5a6381',
-        line: '#e7dfd6',
+        line: '#f0dfd0',
         lineStrong: '#9e948a',
         lineControl: '#857d77',
         status: { good: '#177245', warning: '#8f5a00', critical: '#c0312b', info: '#2a55b8' },
-        nav: { ground: '#fdeee2', ink: '#1b2444', muted: '#565b78', line: '#f3dccb' },
-        rules: { section: '#e7dfd6', head: '#e7dfd6' },
+        nav: { ground: '#ffffff', ink: '#1b2444', muted: '#565b78', line: '#f0dfd0' },
+        rules: { section: '#f0dfd0', head: '#f0dfd0' },
         chart: ['#c2255c', '#2a55b8', '#177245', '#b06a00', '#7b3fa0', '#0e7c94', '#c04b2b', '#5a6381'],
       },
       dark: {
@@ -863,7 +904,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         lineStrong: '#5e5375',
         lineControl: '#8b82a0',
         status: { good: '#62d39a', warning: '#f3bb55', critical: '#ff8d84', info: '#9db8ff' },
-        nav: { ground: '#0e0b15', ink: '#f3eef7', muted: '#a79fb8', line: '#2a2338' },
+        nav: { ground: '#1c1728', ink: '#f3eef7', muted: '#a79fb8', line: '#2a2338' },
         rules: { section: '#352d45', head: '#352d45' },
         chart: ['#ff8fb3', '#8fb4ff', '#62d39a', '#f3bb55', '#c89eff', '#5ecce0', '#ff9478', '#9ea6c2'],
       },
@@ -874,10 +915,10 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       base: '14px',
       font: { ui: ONEST, data: ONEST, heading: GABARITO, code: SYSTEM_MONO },
       roles: {
-        title: { size: '34px', weight: 700, tracking: '-0.02em' },
+        title: { size: '36px', weight: 700, tracking: '-0.02em' },
         heading: { size: '26px', weight: 700, tracking: '-0.015em' },
-        section: { size: '17px', weight: 600 },
-        figure: { face: 'heading', size: '32px', weight: 700 },
+        section: { face: 'heading', size: '19px', weight: 600 },
+        figure: { face: 'heading', size: '40px', weight: 700 },
         label: { size: '12.5px', weight: 500 },
         data: { features: ['tnum'], reach: 'figures' },
         nav: { weight: 500 },
@@ -888,14 +929,14 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       'nav.group': { ink: 'nav.muted', case: 'none', weight: 600 },
     },
     recipes: {
-      nav: 'pill',
-      bar: 'soft',
+      nav: 'float',
+      bar: 'plain',
       tabs: 'pill',
       windows: 'lifted',
-      stat: 'panel',
+      stat: 'bento',
       section: 'panel',
       fields: 'card',
-      table: 'card',
+      table: 'rows',
       status: 'pill',
       board: 'soft',
       chart: 'wash',
@@ -905,7 +946,8 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       banner: 'tint',
       steps: 'tinted',
       lanes: 'tint',
-      header: 'hero',
+      header: 'plain',
+      pane: 'edge',
       required: 'optional-word',
       links: 'plain',
       avatar: 'round',
@@ -918,7 +960,8 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     // Swiss dot-matrix data journal and telemetry workspace: edge-to-edge blueprint pane (`pane: 'edge'`) dotted with
     // crisp drafting dots (`surface.ground: dots`), hairline 1px white panels with razor 0px controls / 2px panels, deep carbon
     // ink (#12151c) and inverted-ink primary actions (deep obsidian #0b0d11 with chalk ink #f4f6f9 in dark mode).
-    // Calm regular-weight (400) oversized Geist Mono sets titles, headings and KPI figures beside tracked uppercase
+    // Calm regular-weight (400) oversized Geist Mono sets titles, headings and KPI figures, each figure on a panel
+    // under a rule in the hue, beside tracked uppercase
     // micro-labels and recessed-slot nav; Inter carries body copy and tables. Quiet neutral frame paired with an
     // unclaimed electric Violet default accent and high-chroma telemetry charts.
     id: 'signal',
@@ -947,7 +990,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
           current: '#ffffff',
           onCurrent: '#12151c',
         },
-        rules: { section: '#dfe3ea', head: '#dfe3ea' },
+        rules: { section: '#12151c', head: '#12151c' },
         chart: ['#6534d8', '#d946a8', '#0d9468', '#e06b0a', '#3457e6', '#0891b2', '#d9384a', '#5c6475'],
       },
       dark: {
@@ -972,7 +1015,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
           current: '#171c26',
           onCurrent: '#f4f6f9',
         },
-        rules: { section: '#262d3c', head: '#262d3c' },
+        rules: { section: '#566075', head: '#566075' },
         chart: ['#ad91ff', '#f472d0', '#4ade9c', '#fb923c', '#7396ff', '#38d3eb', '#ff7b89', '#9098aa'],
       },
     },
@@ -985,11 +1028,11 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       font: { ui: INTER, data: INTER, heading: GEIST_HEADING, code: GEIST_CODE },
       roles: {
         title: { face: 'heading', size: '34px', weight: 400, tracking: '-0.03em' },
-        heading: { face: 'heading', size: '21px', weight: 400, tracking: '-0.025em' },
-        section: { face: 'heading', size: '14px', weight: 500, tracking: '-0.01em' },
+        heading: { face: 'heading', size: '26px', weight: 400, tracking: '-0.025em' },
+        section: { face: 'heading', size: '15px', weight: 500, tracking: '-0.01em' },
         body: { features: ['cv02', 'cv03', 'cv04', 'cv11'] },
         label: { face: 'code', size: '11.5px', weight: 500, case: 'upper', tracking: '0.06em' },
-        figure: { face: 'heading', size: '30px', weight: 400, tracking: '-0.03em', features: ['tnum'] },
+        figure: { face: 'heading', size: '40px', weight: 400, tracking: '-0.03em', features: ['tnum', 'zero'] },
         data: { features: ['tnum'] },
         nav: { face: 'code', weight: 400 },
       },
@@ -999,7 +1042,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       bar: 'ruled',
       tabs: 'rule',
       windows: 'segmented',
-      stat: 'divided',
+      stat: 'topline',
       section: 'card',
       fields: 'card',
       table: 'card',
@@ -1020,86 +1063,81 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     },
   },
   {
-    // Quiet neo-minimalist workspace by day (Porcelain) and atmospheric dark-first studio by night (Obsidian):
-    // alabaster sidebar (#f7f7f5) with a floating white active slot beside an edge-to-edge pure porcelain-white sheet
-    // (#ffffff) parted by whisper hairlines (#eaeae6); by night, deep obsidian-slate (#090b10 / #0c0f15 / #131722)
-    // with crisp monochrome white primary actions and ice-indigo micro-accents (#818cf8). Zero chip soup: open
-    // hairline tables, borderless inline ghost filters, unboxed tabular counts, open divided KPI strips, muted
-    // sidebar group headers, tracked uppercase micro-labels, and quiet dot status cues in optical Inter.
+    // Blue-and-white china. The page is a white plate with one ink on it: names, words, rules and figures are drawn in
+    // the same cobalt, deep for what is read and pale for a hairline, as a painter works one pigment from strong to
+    // washed. Round the plate is the glaze, the menu in deep cobalt by day and by night, its current entry a white
+    // tile. Nothing on the page is grey and nothing floats. Manrope, open and round, sets all of it. By night the
+    // plate goes to the darkest of the same blue and the ink to its palest. A palette moves the accent (the button,
+    // links, the ring, the first series); the glaze and the ink stay the china's own.
     id: 'porcelain',
     label: 'Porcelain',
     defaultPalette: 'cobalt',
     colors: {
       light: {
-        ground: '#f8f8f6',
+        ground: '#ffffff',
         surface: '#ffffff',
         field: '#ffffff',
-        raised: '#efefec',
-        ink: '#141413',
-        inkMuted: '#52524e',
-        inkSubtle: '#666660',
-        line: '#e6e6e1',
-        lineStrong: '#a0a09a',
-        lineControl: '#82827c',
-        status: { good: '#137a46', warning: '#9e5006', critical: '#c42b38', info: '#0b6d8a' },
+        raised: '#eff4fe',
+        ink: '#15234d',
+        inkMuted: '#46557f',
+        inkSubtle: '#56658f',
+        line: '#d9e3f6',
+        lineStrong: '#8fa1cf',
+        lineControl: '#7487b8',
+        status: { good: '#137a46', warning: '#935000', critical: '#c42b38', info: '#0b6d8a' },
         nav: {
-          ground: '#f6f6f4',
-          ink: '#141413',
-          muted: '#52524e',
-          line: '#e6e6e1',
+          ground: '#172b66',
+          ink: '#ffffff',
+          muted: '#c6d3f5',
+          line: '#2f468c',
           current: '#ffffff',
-          onCurrent: '#141413',
+          onCurrent: '#172b66',
         },
-        rules: { section: '#e6e6e1', head: '#e6e6e1' },
-        chart: ['#3b4cca', '#d946a8', '#0d9468', '#e06b0a', '#6534d8', '#0891b2', '#d9384a', '#666660'],
+        rules: { section: '#d9e3f6', head: '#8fa1cf' },
+        chart: ['#3b4cca', '#d946a8', '#0d9468', '#e06b0a', '#6534d8', '#0891b2', '#d9384a', '#56658f'],
       },
       dark: {
-        ground: '#0c0f15',
-        surface: '#131722',
-        field: '#131722',
-        raised: '#1a2030',
-        ink: '#eef1f7',
-        inkMuted: '#aab4c7',
-        inkSubtle: '#8e99ae',
-        line: '#202636',
-        lineStrong: '#4f5a72',
-        lineControl: '#6c7892',
-        primary: '#ffffff',
-        onPrimary: '#0b0d11',
+        ground: '#0b1228',
+        surface: '#111a36',
+        field: '#111a36',
+        raised: '#1a2649',
+        ink: '#e8eefc',
+        inkMuted: '#aebbe0',
+        inkSubtle: '#93a1cb',
+        line: '#24325e',
+        lineStrong: '#5668a3',
+        lineControl: '#7586bd',
         status: { good: '#4ade80', warning: '#fbbf24', critical: '#f87171', info: '#38bdf8' },
         nav: {
-          ground: '#090b10',
-          ink: '#eef1f7',
-          muted: '#94a0b8',
-          line: '#191f2d',
-          current: '#171d2c',
-          onCurrent: '#eef1f7',
+          ground: '#0d1738',
+          ink: '#ffffff',
+          muted: '#b9c8f2',
+          line: '#22316a',
+          current: '#253c86',
+          onCurrent: '#ffffff',
         },
-        rules: { section: '#202636', head: '#202636' },
-        chart: ['#818cf8', '#f472d0', '#4ade9c', '#fb923c', '#ad91ff', '#38d3eb', '#ff7b89', '#8e99ae'],
+        rules: { section: '#24325e', head: '#5668a3' },
+        chart: ['#818cf8', '#f472d0', '#4ade9c', '#fb923c', '#ad91ff', '#38d3eb', '#ff7b89', '#93a1cb'],
       },
     },
-    shape: { radius: { control: '6px', field: '6px', pill: 'round', panel: '8px' }, elevation: 'hairline', border: { rule: '1px' } },
+    shape: { radius: { control: '8px', field: '8px', pill: 'round', panel: '14px' }, elevation: 'hairline', border: { rule: '1px' } },
+    density: 'compact',
     rhythm: 'house',
     type: {
-      font: { ui: INTER, data: INTER, heading: INTER },
+      font: { ui: MANROPE, data: MANROPE, heading: MANROPE },
       roles: {
-        title: { size: '28px', weight: 600, tracking: '-0.025em' },
-        heading: { size: '20px', weight: 600, tracking: '-0.02em' },
-        section: { size: '14px', weight: 600, tracking: '-0.01em' },
-        body: { features: ['cv02', 'cv03', 'cv04', 'cv11'] },
-        label: { size: '11px', weight: 500, case: 'upper', tracking: '0.05em' },
-        figure: { size: '28px', weight: 600, tracking: '-0.025em', features: ['tnum'] },
+        title: { size: '32px', weight: 700, tracking: '-0.03em', leading: 1.12 },
+        heading: { size: '26px', weight: 700, tracking: '-0.03em' },
+        section: { size: '16px', weight: 700, tracking: '-0.015em' },
+        label: { size: '12px', weight: 600, case: 'none', tracking: '0em' },
+        figure: { size: '36px', weight: 700, tracking: '-0.03em', features: ['tnum'] },
         data: { features: ['tnum'] },
         nav: { weight: 500 },
       },
     },
-    parts: {
-      ground: { ground: 'ground' },
-      'nav.group': { ink: 'nav.muted', weight: 500 },
-    },
+    parts: { ground: { ground: 'ground' }, 'nav.group': { ink: 'nav.muted', weight: 600 } },
     recipes: {
-      nav: 'slot',
+      nav: 'pill',
       bar: 'plain',
       tabs: 'underline',
       windows: 'tint',
@@ -1108,7 +1146,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       fields: 'card',
       table: 'hairline',
       status: 'quiet',
-      board: 'strip',
+      board: 'plain',
       chart: 'line',
       buttons: 'accent',
       links: 'plain',
@@ -1119,7 +1157,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       steps: 'strip',
       lanes: 'plain',
       header: 'plain',
-      pane: 'edge',
+      pane: 'inset',
       filters: 'quiet',
       required: 'optional-word',
       formStep: 'ruled',

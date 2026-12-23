@@ -101,12 +101,12 @@ test.describe('Thread addresses', () => {
       String(scalar(sample.db, sql)),
     );
     await page.goto(`${sample.origin}/label/${encodeURIComponent(first)}`);
-    await expect(page.locator('.crumbs')).toContainText(first);
+    await expect(page.getByRole('navigation', { name: 'Trail' })).toContainText(first);
     expect(address(page)).toBe(`/label/${encodeURIComponent(first)}`);
     // Its primary key, named, opens the same kind of record and is said by its name once read.
     await page.goto(`${sample.origin}/label/id=2`);
     await expect.poll(() => address(page)).toBe(`/label/${encodeURIComponent(second)}`);
-    await expect(page.locator('.crumbs')).toContainText(second);
+    await expect(page.getByRole('navigation', { name: 'Trail' })).toContainText(second);
     await page.goto(`${sample.origin}/label/no-such-label`);
     await expect(page.getByText('No label is addressed "no-such-label".')).toBeVisible();
   });
@@ -163,7 +163,7 @@ test.describe('Compass: one address per record', () => {
   const lead = { id: Number(scalar(CRM_DB, 'SELECT id FROM lead WHERE owner_id IS NOT NULL ORDER BY id DESC LIMIT 1')) };
   const owner = Number(scalar(CRM_DB, 'SELECT owner_id FROM lead WHERE id = ?', lead.id));
   const name = String(scalar(CRM_DB, 'SELECT name FROM lead WHERE id = ?', lead.id));
-  const crumbs = (page: Page) => page.locator('.crumbs');
+  const crumbs = (page: Page) => page.getByRole('navigation', { name: 'Trail' });
 
   test('a reference opens its own address, and Back and the crumbs retrace the walk', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 924 });

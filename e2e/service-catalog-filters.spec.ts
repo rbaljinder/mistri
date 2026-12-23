@@ -22,6 +22,8 @@ test.describe('Service Atlas catalog filters', () => {
       const expected = rows<{ name: string }>(sample.db, 'SELECT name FROM catalog_item WHERE category_id = ? AND active = ?', 3, 1);
       const count = page.locator('.applist-count');
       const trail = page.getByRole('navigation', { name: 'Trail' });
+      /* At a desk the trail is the way back and draws no Back; a phone draws only Back, which names the room. */
+      const wayBack = trail.getByRole('button', { name: width > 640 ? 'Service catalog' : 'Back to Service catalog', exact: true });
 
       await page.goto(catalog);
       const software = page.locator('.dash-list-head').filter({
@@ -35,16 +37,11 @@ test.describe('Service Atlas catalog filters', () => {
 
       await page.reload();
       await expect(count).toHaveText(expected.length.toLocaleString());
-      await expect(trail.getByRole('button', { name: 'Service catalog', exact: true })).toBeVisible();
+      await expect(wayBack).toBeVisible();
+      await expect(wayBack).toContainText('Service catalog');
       await expect(trail).not.toContainText('dash-service-catalog');
-      /* At a desk the trail is the way back and draws no Back; a phone, whose bar is condensed, keeps it. */
-      if (width > 640) {
-        await expect(trail.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
-        await trail.getByRole('button', { name: 'Service catalog', exact: true }).click();
-      } else {
-        await expect(trail.getByRole('button', { name: 'Back', exact: true })).toHaveAttribute('title', 'Back to Service catalog');
-        await trail.getByRole('button', { name: 'Back', exact: true }).click();
-      }
+      await expect(trail.getByRole('button', { name: /^Back to / })).toHaveCount(width > 640 ? 0 : 1);
+      await wayBack.click();
       // Back is the dashboard, said as its key.
       await expect(page).toHaveURL(`${sample.origin}/service-catalog`);
       await expect(software).toBeVisible();
@@ -57,7 +54,7 @@ test.describe('Service Atlas catalog filters', () => {
       const inactive = Number(scalar(sample.db, 'SELECT count(*) FROM catalog_item WHERE category_id = ? AND active = ?', 3, 0));
       await expect(count).toHaveText(inactive.toLocaleString());
       await expect(page.locator('main')).not.toContainText('cannot be bound to SQLite');
-      await expect(trail.getByRole('button', { name: 'Service catalog', exact: true })).toBeVisible();
+      await expect(wayBack).toBeVisible();
       expect(decodeURIComponent(page.url())).toContain(falseQuery);
       /* `active = false` is said as its chip; the chip opens the flag's picker —
        a popover at a desk, the filter sheet on a phone — and a tick applies there. */

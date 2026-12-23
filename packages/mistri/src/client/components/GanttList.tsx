@@ -104,12 +104,16 @@ function ticksOf(from: number, to: number): Array<{ day: number; month: boolean;
   return out;
 }
 
-/** The ruler's upper tier: each calendar year the span touches, from where it enters the span. */
-function yearsOf(from: number, to: number): Array<{ day: number; year: number }> {
+/**
+ * The ruler's upper tier: each calendar year the span touches, from where it enters the span. A span that opens late in
+ * a year leaves no room for its number before the next one's, so that year goes unnamed.
+ */
+export function yearsOf(from: number, to: number, width: number): Array<{ day: number; year: number }> {
   const out: Array<{ day: number; year: number }> = [];
   for (let year = new Date(from * DAY).getUTCFullYear(); Date.UTC(year, 0, 1) / DAY <= to; year++) {
     out.push({ day: Math.max(from, Date.UTC(year, 0, 1) / DAY), year });
   }
+  if (out[1] && width && ((out[1].day - from) / (to - from)) * width < 36) out.shift();
   return out;
 }
 
@@ -287,7 +291,7 @@ export function GanttList({ table, spec, entry, interactive = true, label, refer
   const all = ticksOf(from, to);
   const step = all[0]?.month ? monthStep(width, all.length) : 1;
   const ticks = all.filter((tick) => !tick.month || tick.index % step === 0);
-  const years = yearsOf(from, to);
+  const years = yearsOf(from, to, width);
   return (
     <div className="gantt">
       <div className="gantt-chart" role="list" aria-label={label ?? table.name} onKeyDown={onKey}>

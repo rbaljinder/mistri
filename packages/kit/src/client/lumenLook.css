@@ -7,27 +7,23 @@
    (scripts/bundle-budget.mjs). Lumen is the default an App wears, so most
    Apps fetch it; a page in Mono or Sage, or none, does not. Its face (Inter) is a sheet of its own, interFace.css. */
 @layer look {
-  /* Lumen: flat, calm and modern, with its character in details. A faintly warm shell around white working
-   surfaces; lists, sections and field groups open on the ground under hairlines, and elevation only on what
-   floats (a menu, a popover, a drawer, a dialog); one confident blue for the primary action, the current room,
-   selection, focus, the lead chart series and the current step; a status as a dot and its word; a workflow as a
-   track of segments; a board's lanes headed by a strip in their state's tint, each card carrying its meaning's
-   stripe. Its departures from the refusal list are Lumen's alone (docs/design.md, Lumen's exceptions). By night
-   the ground is a warm near-black and the hairline carries every edge. */
+  /* Lumen: flat, calm and modern, with its character in details. One white sheet beside a cool, faintly tinted menu;
+   lists, sections, records and forms open on it under hairlines, a box only round what is picked or moved, and
+   elevation only on what floats (a menu, a popover, a drawer, a dialog); one confident blue for the current room,
+   selection, focus, the lead chart series and the current step; a status as a dot and its word; a board's lanes
+   faint trays. The values it wore before (cards, dotted pills, a strip board, icon-marked figures) are here too, for
+   the looks and themes that pick them (docs/design.md, Lumen's exceptions). */
   :root[data-look-elevation='raised'] {
     --shadow-ink: var(--ink);
-    /* A card's lift: a hairline's shade and a soft fall under it. */
-    --shadow-card:
-      0 1px 2px color-mix(in srgb, var(--shadow-ink) 4%, transparent), 0 6px 16px -4px color-mix(in srgb, var(--shadow-ink) 7%, transparent);
+    /* A card lies on the page: its hairline is its edge and its fall a control's. Only what floats is lifted. */
     --shadow-control: 0 1px 2px color-mix(in srgb, var(--shadow-ink) 5%, transparent);
+    --shadow-card: var(--shadow-control);
     --shadow-pop:
       0 4px 6px -2px color-mix(in srgb, var(--shadow-ink) 5%, transparent),
       0 12px 24px -6px color-mix(in srgb, var(--shadow-ink) 14%, transparent);
     --shadow-panel: 0 16px 40px -12px color-mix(in srgb, var(--shadow-ink) 22%, transparent);
     --shadow-modal: 0 24px 64px -16px color-mix(in srgb, var(--shadow-ink) 30%, transparent);
   }
-  /* Lumen's section and head rules are hairlines, said in its palette
-   (sectionRule, headRule, ruleWeight in themePresets.ts): the cards carry the structure. */
   /* A row's hairline, a step fainter than a card's edge. */
   :root[data-look-table='card'] {
     --row-rule: color-mix(in srgb, var(--line) 70%, var(--surface));
@@ -42,10 +38,6 @@
   @media (prefers-color-scheme: dark) {
     :root[data-look-elevation='raised']:not([data-theme='light']) {
       --shadow-ink: var(--scrim);
-      --shadow-card:
-        0 1px 2px var(--scrim-light),
-        0 8px 20px -6px var(--scrim),
-        inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
       --shadow-control: 0 1px 2px var(--scrim-light);
       --shadow-pop: 0 8px 24px -4px var(--scrim), inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
       --shadow-panel: 0 16px 40px -8px var(--scrim), inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
@@ -54,10 +46,6 @@
   }
   :root[data-look-elevation='raised'][data-theme='dark'] {
     --shadow-ink: var(--scrim);
-    --shadow-card:
-      0 1px 2px var(--scrim-light),
-      0 8px 20px -6px var(--scrim),
-      inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
     --shadow-control: 0 1px 2px var(--scrim-light);
     --shadow-pop: 0 8px 24px -4px var(--scrim), inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
     --shadow-panel: 0 16px 40px -8px var(--scrim), inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
@@ -567,6 +555,14 @@
   :root[data-look-table='card'] .page-list .table-wrap {
     background: var(--surface);
   }
+  /* Standing on a surface with its heads on a band, its words stand in from the band's ends as a list room's do: with
+     the open table's flush start (page.css) the first head touched the edge of its own tint. */
+  :root[data-look-table='card'] .page-list .table-wrap :is(th, td):where(:not([data-slot])):first-child {
+    padding-inline-start: var(--space-4h);
+  }
+  :root[data-look-table='card'] .page-list .table-wrap :is(th, td):where(:not([data-slot])):last-child {
+    padding-inline-end: var(--space-4h);
+  }
   :root[data-look-table='card'] .applist-room :is(.result-table > .table-wrap, .table-wrap):not([data-fits]) {
     overflow: hidden;
   }
@@ -606,7 +602,7 @@
   /* On a phone the summaries reach the pane's edges (style.css); a card stands in from them by the page's gutter. */
   @media (max-width: 760px) {
     :root[data-look-table='card'] .app-mode .applist-room .record-summaries {
-      margin-inline: var(--space-4);
+      margin-inline: var(--space-4h);
     }
   }
   :root[data-look-table='card'] .app-mode .applist-room .queue-list > .queue-row:last-child {
@@ -699,6 +695,12 @@
     /* A theme's round controls make the window a pill around pills (customThemes.css). */
     border-radius: var(--control-radius, var(--radius));
   }
+  /* Four windows stand on one line of a phone: a tray in two rows read as two controls. */
+  @media (max-width: 420px) {
+    :root[data-look-windows='lifted'] .dash-window {
+      padding-inline: var(--space-2h);
+    }
+  }
   :root[data-look-windows='lifted'] .dash-window[aria-pressed='true'] {
     background: var(--surface);
     color: var(--ink);
@@ -780,15 +782,6 @@
   }
   :root[data-look-buttons='raised'] :is(.dash-window-caret, .dash-picks [data-slot='select-trigger']::after, .dash-period [data-slot='select-trigger']::after, .applist-sort [data-slot='select-trigger']::after) {
     color: var(--ink-subtle);
-  }
-  :root[data-look-buttons='raised'] :is(.dash-picks, .dash-period, .applist-sort) [data-slot='select-trigger']::after {
-    width: 5px;
-    height: 5px;
-    margin: calc(-1 * var(--space-1h)) var(--space-1) 0 var(--space-1);
-    border-right: 1.5px solid currentColor;
-    border-bottom: 1.5px solid currentColor;
-    transform: rotate(45deg);
-    font-size: 0;
   }
   :root[data-look-buttons='raised'] .dash-window-caret {
     width: 11px;
@@ -1130,14 +1123,11 @@
     box-sizing: border-box;
     height: var(--control-h-sm);
     min-height: var(--control-h-sm);
-    /* A control's edge, as the list's search box keeps (WCAG 1.4.11): the hairline on the raised fill read 1.11:1,
+    /* A control's edge, as the list's search box keeps (WCAG 1.4.11): the hairline on a raised fill read 1.11:1,
        a grey patch with no edge. */
     border: 1px solid var(--line-control);
     border-radius: var(--control-radius, var(--radius));
-    background: var(--raised);
-  }
-  :root[data-look-buttons='raised'] .facet :is(input[type='text'], input[type='search'], input[type='number'], input:not([type])):focus {
-    background: var(--surface);
+    background: var(--field-fill, var(--surface));
   }
 
   /* ---------- Boards ---------- */
@@ -1346,10 +1336,10 @@
   }
   html:root[data-look-board='strip'] .board-card-line > .tone:not(.tone-neutral) {
     padding: 0 var(--space-3);
-    font-size: var(--text-xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    letter-spacing: var(--track-caps);
-    text-transform: uppercase;
+    letter-spacing: var(--label-track);
+    text-transform: var(--label-case);
     line-height: 1.7;
   }
   html:root[data-look-board='strip'] .board-card-line > .tone:not(.tone-neutral)::before {
@@ -1418,12 +1408,9 @@
     }
   }
   /* Its figures are set as the look sets a figure (`type.roles.figure`), a size under a dashboard's: a balance in
-     the body's size under a label read as one more field. A date, a name or a sentence in a summary stays text. */
-  :root[data-look-fields='card'][data-type-figure~='face'] .page-field-summary .page-field > dd:has(> .num-value, > .tone-figure),
-  :root[data-look-fields='card'][data-type-figure~='face'] .page-field-summary .page-field > dd > .num-value {
+     the body's size under a label read as one more field. A name or a sentence in a summary stays text. */
+  :root[data-look-fields='card'][data-type-figure~='face'] .page-field-summary .page-field > dd:has(:is(.num-value, .date-value, .tone-figure):not(.page-field-note *)) {
     font-family: var(--type-figure-font);
-  }
-  :root[data-look-fields='card'][data-type-figure~='face'] .page-field-summary .page-field > dd:has(> .num-value, > .tone-figure) {
     font-size: var(--text-xl);
     font-weight: var(--type-figure-weight, 500);
     letter-spacing: var(--type-figure-tracking, normal);
@@ -1458,7 +1445,7 @@
    green pill with its dot, the current one the accent's blue pill, a step
    ahead plain; the pills stand in their order without a joining rule. */
   :root[data-look-workflow='pills'] .workflow-steps {
-    padding: var(--space-4h) 0;
+    padding: 0;
     row-gap: var(--space-3h);
     align-items: center;
   }
@@ -1508,7 +1495,7 @@
     column-gap: var(--space-2h);
   }
   :root[data-look-workflow='pills'] .workflow-steps li:not([data-passed], [aria-current='step']) {
-    padding: var(--space-1) var(--space-3);
+    padding: var(--space-1) var(--step-air, var(--space-3));
   }
 
   /* ---------- Popups ---------- */
@@ -1519,7 +1506,7 @@
   }
   /* A popup is edged by the hairline and lifted by its shadow, as the references' are, not outlined in the strong rule. */
   :root[data-look-elevation='raised']
-    :is(.export-menu, .page-actions-popup, .peek, .pb-menu, .picker-list, .more-list, .th-menu,:is([data-slot='select-content'], [data-slot='menu-content']), .ac,[data-slot='popover-content'][data-kind='calendar']) {
+    :is(.export-menu, .page-actions-popup, .peek, .picker-list, .more-list, .th-menu,:is([data-slot='select-content'], [data-slot='menu-content']), .ac,[data-slot='popover-content'][data-kind='calendar']) {
     border-color: var(--line);
   }
   :root[data-look-elevation='raised'] .palette-item.active {
@@ -1616,7 +1603,7 @@
   :root[data-look-stat='divided'] body.app-mode:not(.public-visitor) .page-field-grid.page-field-summary {
     gap: 0;
     padding: 0;
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg, var(--radius));
     /* The surface, where the page behind it is a ground of its own (Ledger's ruled paper). */
     background: var(--surface);
@@ -1639,7 +1626,7 @@
     }
     :root[data-look-stat='divided'] body.app-mode:not(.public-visitor) .page-field-summary > .page-field {
       padding-inline: var(--space-4h);
-      border: 1px solid var(--line);
+      border: var(--panel-border-width, 1px) solid var(--line);
       border-radius: var(--radius-lg, var(--radius));
       box-shadow: none;
       background: var(--surface);
@@ -1654,7 +1641,7 @@
     }
     :root[data-look-stat='divided'] body.app-mode:not(.public-visitor) .page-field-summary > .page-field {
       padding-inline: var(--space-4h);
-      border: 1px solid var(--line);
+      border: var(--panel-border-width, 1px) solid var(--line);
       border-radius: var(--radius-lg, var(--radius));
       box-shadow: none;
       background: var(--surface);
@@ -1694,7 +1681,7 @@
     gap: var(--space-2h);
     padding: var(--space-5) var(--field-gap) var(--space-5);
     background: var(--surface);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-card, none);
   }
@@ -1703,7 +1690,7 @@
   }
   @media (hover: hover) {
     :root[data-look-stat='divided'] .dash-strip .home-card:hover {
-      background: color-mix(in srgb, var(--nav-ground, var(--raised)) 55%, var(--surface));
+      background: color-mix(in srgb, var(--raised) 55%, var(--surface));
       border-color: var(--line-strong);
     }
     :root[data-look-stat='divided'] .dash-strip .home-card:hover .home-card-value {
@@ -1776,52 +1763,14 @@
     color: var(--ink-subtle);
     font-size: var(--text-sm);
   }
-  /* The figures stand on one line across the row: each card is a grid whose second row is the figure, with the
-     trend beside it rather than under it. Under it, the trend made one card a line taller than the rest and the
-     row was as tall as that card, a well of white under each figure that had none. */
-  /* The figure takes the width it needs and the trend what is left, at most 112px: a fixed trend beside a wide
-     figure ("$239.2K") broke the figure across two lines. */
-  :root[data-look-stat='divided'] .dash-strip .home-card {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    align-content: start;
-    column-gap: var(--space-5);
-  }
-  :root[data-look-stat='divided'] .dash-strip .home-card > * {
-    grid-column: 1 / -1;
-  }
-  :root[data-look-stat='divided'] .dash-strip .home-card > .home-card-label {
-    grid-row: 1;
-  }
-  :root[data-look-stat='divided'] .dash-strip .home-card > .home-card-value {
-    grid-row: 2;
-    grid-column: 1;
-    white-space: nowrap;
-  }
+  /* Where a figure and its trend stand is said for every look but `icon` (themeFamilies.css). */
   :root[data-look-stat='divided'] .dash-strip .home-card > .dash-delta:empty {
     display: none;
-  }
-  :root[data-look-stat='divided'] .dash-strip .home-card > .spark-host {
-    grid-row: 2;
-    grid-column: 2;
-    align-self: center;
-    justify-self: end;
-    width: 100%;
-    max-width: 112px;
-    height: 28px;
-    margin: 0;
-    padding: 0;
-  }
-  :root[data-look-stat='divided'] .dash-strip .home-card > .spark-host > .spark {
-    display: block;
-  }
-  :root[data-look-stat='divided'] .dash-strip .spark {
-    height: 28px;
   }
   :root[data-look-stat='divided'] .dash-strip .spark-stroke {
     stroke-width: 1.5px;
   }
-  @media (max-width: 700px) {
+  @media (max-width: 760px) {
     :root[data-look-stat='divided'] .dash-strip .home-cards {
       gap: var(--space-3);
     }
@@ -1832,19 +1781,6 @@
     }
     :root[data-look-stat='divided'] .home-card-value {
       font-size: calc(var(--text-xl) * 1.2);
-    }
-    /* Half a phone's row is too narrow for a figure and a trend side by side: beside it, the trend broke the
-       figure across two lines. Under it, at the card's width; the pair shares a row, so both stand as tall. */
-    :root[data-look-stat='divided'] .dash-strip .home-card > .spark-host {
-      grid-row: 3;
-      grid-column: 1 / -1;
-      width: auto;
-      max-width: none;
-      justify-self: stretch;
-      height: 20px;
-    }
-    :root[data-look-stat='divided'] .dash-strip .spark {
-      height: 20px;
     }
   }
 
@@ -1896,6 +1832,7 @@
   html:root[data-look-status='quiet'] .tone:not(.record-tag) {
     overflow: visible;
     border-radius: 0;
+    vertical-align: baseline;
   }
   html:root[data-look-status='quiet'] .tone:not(.record-tag, .tone-neutral) {
     --tone-dot: var(--status-info);
@@ -1929,6 +1866,278 @@
   html:root[data-look-status='quiet'] .tone.tone-neutral:not(.record-tag) {
     color: var(--ink);
   }
+
+  /* ---------- Lumen, redrawn: one surface ---------- */
+  /* One sheet, and boxes only round things that are moved or picked: a board's card, a figure that opens its list.
+     Everything else is parted by space and one hairline. The quiet table is what says a page is such a sheet, so a
+     record's rules ask for it beside the rail: Atelier has a rail too, on a printed page of its own. */
+  /* A record's head states its facts in columns of caption over value. The bar down each one's side (page.css) said
+     "quoted", four times, over the one line a reader comes to read. */
+  :root[data-look-fields='rail'][data-look-table='quiet'] .app-mode .page-head-facts > .page-fact:has(> .page-fact-caption) {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+  :root[data-look-fields='rail'][data-look-table='quiet'] .app-mode .page-head-facts .page-fact-caption {
+    color: var(--ink-subtle);
+    font-weight: 450;
+  }
+  /* The workflow is a line across the page: the figures under it are the one panel. */
+  :root[data-look-fields='rail'][data-look-table='quiet'] .app-mode :is(.page-main, .page-main .page-section) > .workflow-status {
+    padding: var(--space-1) 0 var(--space-3);
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  /* Tabs carry their own rule under them. */
+  :root[data-look-fields='rail'][data-look-table='quiet'] .app-mode .page-tabstrip {
+    border-top: 0;
+    padding-top: 0;
+  }
+  /* On a tablet the figures beside a side column keep a cell a word fits in: three tracks of it broke "Workspace"
+     in two, beside a third track with nothing in it. Never more to a row than the section asks for. */
+  @media (min-width: 761px) and (max-width: 1100px) {
+    :root[data-look-stat='divided'][data-look-table='quiet'] .app-mode .page-field-grid.page-field-summary[data-columns='3'] {
+      grid-template-columns: repeat(auto-fit, minmax(max(10rem, 33% - 1px), 1fr));
+    }
+    :root[data-look-stat='divided'][data-look-table='quiet'] .app-mode .page-field-grid.page-field-summary[data-columns='4'] {
+      grid-template-columns: repeat(auto-fit, minmax(max(10rem, 25% - 1px), 1fr));
+    }
+  }
+  /* A page's form stands on the page: it is the only thing there. */
+  :root[data-look-fields='rail'][data-look-table='quiet'] .newrecord-page:not([data-presentation='dialog']) > form {
+    padding: var(--space-3) 0 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  /* The side column's groups are a step apart, not a section: at a section's room five short groups ran a screen
+     past the record beside them. */
+  :root[data-look-fields='rail'][data-look-table='quiet'] .app-mode .page-aside {
+    row-gap: var(--field-gap);
+  }
+  /* The record's state beside its name: a dot and its word in a hairline, which a control's edge outweighed. */
+  html:root[data-look-table='quiet'][data-look-status='quiet'] .page-head-status > .tone:not(.record-tag) {
+    border-color: var(--line);
+  }
+  /* A tab's count is a figure after its word. */
+  :root[data-look-table='quiet'] .app-mode :is(.page-tab, .tab) .tab-count:is(.tab-count, [aria-hidden]) {
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--ink-subtle);
+    font-weight: 500;
+  }
+
+  /* A dashboard's sections are parted as a record's are: a head, and room. Each was a card (DashboardBlocks.css)
+     beside the figures' own, and a page of ten was ten frames. */
+  :root[data-look-table='quiet'] .dash-body > .page-section:not(.dash-strip, .dash-cards-section, .dash-banner, .dash-custom) {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  :root[data-look-table='quiet'] .dash-body {
+    --page-row-gap: var(--space-7);
+  }
+  :root[data-look-table='quiet'] .dash-body > .page-section.dash-banner {
+    padding-block: var(--space-4) 0;
+  }
+
+  /* Rows. A row's mark is its glyph in its tone: on a tile of the tone, five urgent repairs were five red squares,
+     and the thing to read was beside them. */
+  :root:root[data-look-table='quiet'] .dash-worklist .dash-mini-mark:is([data-tone], :not([data-tone])) {
+    width: 20px;
+    background: none;
+  }
+  :root[data-look-table='quiet'] .dash-worklist .dash-mini-value {
+    color: var(--ink-muted);
+  }
+  :root[data-look-table='quiet'] .dash-worklist .dash-mini-value .num-value {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  /* The page is the sheet, whatever frames it: under a top bar and on a phone as in a side menu's pane. What stands
+     on "the ground" inside it (a bar that sticks, a pinned column, a table's heads) stands on the sheet. */
+  :root[data-look-table='quiet'] body.app-mode:not(.public-visitor) .content {
+    --ground: var(--surface);
+    background-color: var(--ground);
+  }
+  /* Heads on the page, not on a band. */
+  :root[data-look-table='quiet'] .app-mode .applist-room .table-wrap thead th {
+    background-color: var(--ground);
+  }
+  /* A calendar's controls stand on the page over its grid, and a day's card says its state on its dot. */
+  :root[data-look-table='quiet'] .app-mode .calendar-list > .calendar-head {
+    padding-inline: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  :root[data-look-table='quiet'] .app-mode .calendar-grid .calendar-card {
+    border-inline-start-width: 0;
+  }
+  /* The first column stands under the list's title and its search, at the pane's own edge. */
+  :root[data-look-table='quiet'] .app-mode .applist-room .table-wrap :is(th, td):first-child:not(.expander-cell) {
+    padding-inline-start: 0;
+  }
+  /* The search is a field like a form's: its edge says so, and a fill inside the edge said it twice. */
+  :root[data-look-table='quiet'] .applist-search-input {
+    background: var(--surface);
+  }
+  /* Hairlines alone keep the eye on a row. */
+  @media (hover: hover) {
+    :root:root[data-look-table='quiet'] .app-mode .applist-room .table-wrap tbody tr[data-row]:nth-child(even):not(:hover, :focus-within, :has(.row-select:checked), [style]) > td:not(.pinned, [style]) {
+      background-color: var(--surface);
+    }
+  }
+  /* On a phone a list is a list: rows from edge to edge of the page under hairlines, not a stack of cards, so two
+     more records stand on the first screen. */
+  @media (max-width: 760px) {
+    :root[data-look-table='quiet'] .app-mode .applist-room .record-summaries > .record-summary.is-navigable {
+      margin: 0;
+      padding: var(--space-3h) 0 var(--space-4);
+      border: 0;
+      border-top: 1px solid var(--row-rule);
+      border-radius: 0;
+      background: none;
+      box-shadow: none;
+    }
+    :root[data-look-table='quiet'] .app-mode .applist-room .record-summaries > .record-summary.is-navigable:first-child {
+      border-top: 0;
+    }
+  }
+
+  /* The menu. The current room is one tinted row; its edge and the tile round its mark said it twice more. Groups
+     are parted by space, their names small and quiet over the rooms they hold. */
+  :root[data-look-table='quiet'][data-look-nav='pill'] :is(#table-list, .mobile-nav-list) button[aria-current='true']:not(:focus-visible) {
+    outline: 0;
+  }
+  :root[data-look-table='quiet'][data-look-nav='pill'] body.app-mode #table-list li > button[aria-current='true'] .nav-icon {
+    background: none;
+    outline: 0;
+  }
+  :root[data-look-table='quiet'][data-look-nav='pill'] body.app-mode #table-list li.nav-group:not(:first-child) {
+    background-image: none;
+  }
+  :root[data-look-table='quiet'][data-look-nav='pill'] #table-list li.nav-group {
+    color: var(--nav-muted);
+    font: 500 var(--text-xs)/1.5 var(--sans);
+  }
+
+  /* ---------- Boards, plain ---------- */
+  /* A lane is a faint tray with no edge: its state's mark, its name in the ink and its count, over its cards. The
+     tray's edge is kept in no colour, for a card carried over it to light (TriageBoard.css). */
+  :root[data-look-board='plain'] {
+    --lane-ground: color-mix(in srgb, var(--raised) 60%, var(--surface));
+    --lane-card: var(--surface);
+    --lane-verb-line: var(--line);
+  }
+  /* By night a card is the lighter thing: its lane sinks under the page, and its button's edge has to be seen on it. */
+  @media (prefers-color-scheme: dark) {
+    :root[data-look-board='plain']:not([data-theme='light']) {
+      --lane-ground: var(--ground);
+      --lane-card: var(--raised);
+      --lane-verb-line: var(--line-strong);
+    }
+  }
+  :root[data-look-board='plain'][data-theme='dark'] {
+    --lane-ground: var(--ground);
+    --lane-card: var(--raised);
+    --lane-verb-line: var(--line-strong);
+  }
+  :root[data-look-board='plain'] :is(.triage-lane, .board-lane) {
+    --lane-ink: var(--ink);
+  }
+  :root[data-look-board='plain'] .app-mode .board-list .triage-board:not(.has-rows) > .triage-lane:not(.is-folded),
+  :root[data-look-board='plain'] .triage-lane {
+    border: 1px solid transparent;
+    border-radius: var(--radius-lg);
+    background: var(--lane-ground);
+    padding: var(--space-3);
+  }
+  :root[data-look-board='plain'] .app-mode .board-list .triage-board > .triage-lane.is-over {
+    border-color: var(--accent);
+  }
+  :root[data-look-board='plain'] .app-mode .board-list .triage-lane .triage-lane-head,
+  :root[data-look-board='plain'] :is(.triage-lane-head, .board-lane-head, .triage-lane-top) {
+    align-items: center;
+    box-sizing: border-box;
+    min-height: 32px;
+    margin: 0 0 var(--space-2);
+    padding: 0 var(--space-2);
+    border: 0;
+  }
+  :root[data-look-board='plain'] :is(.triage-lane-label, .board-lane-head) {
+    font: 600 var(--text-sm) var(--sans);
+    color: var(--ink);
+  }
+  html:root[data-look-board='plain'] :is(.triage-lane-head, .board-lane-head, .triage-lane-unfold) .tone:is(.tone, .tone-marked) {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--ink);
+  }
+  html:root[data-look-board='plain'] :is(.triage-lane-head, .board-lane-head, .triage-lane-unfold) .tone.tone-good > svg { color: var(--status-good); }
+  html:root[data-look-board='plain'] :is(.triage-lane-head, .board-lane-head, .triage-lane-unfold) .tone.tone-warn > svg { color: var(--status-warning); }
+  html:root[data-look-board='plain'] :is(.triage-lane-head, .board-lane-head, .triage-lane-unfold) .tone.tone-bad > svg { color: var(--status-critical); }
+  html:root[data-look-board='plain'] :is(.triage-lane-head, .board-lane-head, .triage-lane-unfold) .tone.tone-info > svg { color: var(--status-info); }
+  :root[data-look-board='plain'] :is(.board-lane-count, .triage-lane-count, .triage-lane-sum) {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: 500 var(--text-sm)/1.5 var(--sans);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-subtle);
+  }
+  :root[data-look-board='plain'] .triage-lane-count.is-over {
+    color: color-mix(in srgb, var(--status-warning) 78%, var(--ink));
+    font-weight: 600;
+  }
+  :root[data-look-board='plain'] .triage-lane-cards {
+    gap: var(--space-3);
+    padding-top: 0;
+  }
+  :root[data-look-board='plain'] :is(.board-card, .triage-card) {
+    --card-pad: var(--space-4);
+    gap: var(--space-2);
+    padding: var(--space-3h) var(--space-4) var(--space-4);
+    background: var(--lane-card);
+    border: var(--panel-border-width, 1px) solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-control);
+  }
+  :root[data-look-board='plain'] :is(.board-card-title, .triage-card-title) {
+    font: 500 var(--text-base)/1.4 var(--sans);
+    color: var(--ink);
+  }
+  :root[data-look-board='plain'] :is(.board-card-line, .triage-card-subtitle, .triage-card-facts, .triage-card-category) {
+    font-size: var(--text-sm);
+    line-height: 1.45;
+    color: var(--ink-muted);
+  }
+  :root[data-look-board='plain'] .app-mode .board-list .triage-lane .triage-card-foot {
+    margin-top: var(--space-2);
+    padding-top: 0;
+    border-top: 0;
+  }
+  :root[data-look-board='plain'] .triage-card-foot > [data-slot='button']:not([data-variant]) {
+    border-color: var(--lane-verb-line);
+    background: none;
+    box-shadow: none;
+  }
+  @media (hover: hover) {
+    :root[data-look-board='plain'] :is(.board-card, .triage-card):hover {
+      border-color: var(--line-strong);
+    }
+  }
+  :root[data-look-board='plain'] .triage-card.is-selected {
+    border-color: var(--accent);
+  }
+  /* ---------- end of Lumen, redrawn ---------- */
 
   /* ---------- Charts, a line ---------- */
   /* A 1.5px line and nothing under it, a grid a shade lighter than a hairline and unbroken, the axis in the
@@ -2018,7 +2227,7 @@
     background: color-mix(in srgb, var(--ink) 3%, var(--surface));
   }
 
-  @media (max-width: 700px) {
+  @media (max-width: 760px) {
     :root[data-look-stat='icon'] .dash-strip .home-card-value {
       font-size: calc(var(--text-xl) * 1.2);
     }
@@ -2051,6 +2260,22 @@
   }
   :root[data-look-fields='rail'] .page-aside dl.page-properties > .page-field-wide {
     grid-column: 1 / -1;
+  }
+  /* A phone's label takes the lines it needs: every one kept two (structure.css), so most figures stood under a blank
+     line. The arrow that says a card opens gives its room to the words there, where the whole card is the button. */
+  @media (max-width: 760px) {
+    :root[data-look-stat='divided'][data-look-table='quiet'] .dash-strip .home-card {
+      > .home-card-label { min-height: 0; }
+      .home-card-go { display: none; }
+      > .dash-target {
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--space-2h);
+        margin-top: 0;
+        padding-top: var(--space-2);
+        > .dash-target-meter { flex: none; }
+      }
+    }
   }
   /* A divided row draws its trend beside the figure, not under it: no room above it to keep. */
   :root[data-look-stat='divided'] .dash-strip .home-card > .spark-host {
@@ -2104,7 +2329,7 @@
   }
   :root[data-look-buttons='raised'] .signin-card {
     padding: var(--space-7);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: calc(var(--radius) + 4px);
     background: var(--surface);
     box-shadow: var(--shadow-control);

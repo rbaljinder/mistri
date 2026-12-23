@@ -46,10 +46,12 @@ command when the task is done at the command line; the details in short
 sections; and a `## Related` list. Rationale belongs in the repository's
 `docs/`, not here. The reference pages (`app-dsl`, `dsl-*`, `cli`) are generated: edit `reference-notes/` or the code's USAGE, then
 run `node scripts/dsl-reference.mjs` or `node scripts/cli-reference.mjs`. The home uses Starlight's splash template; its
-pictures are entries in `shots.json` like every other screenshot, except the
-assistant's, which needs a conversation first:
-`node --import tsx scripts/site-assistant-shot.mjs` stages one with a scripted
-model (`scripts/site-assistant-shot.json`) and writes it. Update
+pictures are entries in `shots.json` like every other screenshot, with two
+exceptions. The assistant's need a conversation first:
+`node --import tsx scripts/site-assistant-shot.mjs` stages it with a scripted
+model (`scripts/site-assistant-shot.json`) and writes both. The workstation's
+and the suite's (`guide/workstation-*`, `sheet`, `compare`, `docs`, `deck` and
+`inbox`) need a record opened: `node scripts/capture-showcase.mjs --site`. Update
 `astro.config.mjs` when adding a navigation entry. Keep branding in
 `src/styles/custom.css`; use Starlight's shared navigation, theme and search.
 Screenshots live in `src/assets/` as WebP, referenced by relative Markdown

@@ -258,11 +258,11 @@
   }
   .aui-palette-group {
     padding: var(--space-1) var(--space-2);
-    font-size: var(--text-xs);
+    font-size: var(--label-size);
     font-weight: 600;
     color: var(--ink-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
   }
   .aui-palette-item {
     display: flex;
@@ -388,7 +388,7 @@
     flex-direction: column;
     gap: var(--space-2h);
     padding: var(--space-3);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg, var(--radius));
     background: var(--surface);
     min-width: 0;
@@ -464,7 +464,7 @@
     flex-direction: column;
     gap: var(--space-2h);
     padding: var(--space-3);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg, var(--radius));
     background: var(--surface);
     min-width: 0;
@@ -601,7 +601,7 @@
   .aui-terminal {
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg, var(--radius));
     background: var(--surface);
     min-width: 0;
@@ -724,7 +724,7 @@
   .aui-code-surface {
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg, var(--radius));
     background: var(--surface);
     overflow: hidden;
@@ -1173,7 +1173,7 @@
   .aui-activity details { margin-block-start: var(--space-2); }
   .aui-activity summary { color: var(--ink-muted); cursor: pointer; }
   .aui-activity pre { overflow: auto; }
-  .aui-activity button { color: var(--accent); background: none; border: none; cursor: pointer; font: inherit; }
+  .aui-activity button { color: var(--accent-ink, var(--accent)); background: none; border: none; cursor: pointer; font: inherit; }
 
   .aui-approval-command { margin-block: var(--space-2); }
   .aui-approval-diffs { margin-block: var(--space-2); }
@@ -1354,10 +1354,10 @@
     gap: var(--space-2);
   }
   .aui-dag-layer-label {
-    font-size: var(--text-xs);
+    font-size: var(--label-size);
     color: var(--ink-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
   }
   .aui-dag-layer-nodes {
     display: grid;

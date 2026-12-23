@@ -601,10 +601,13 @@ test.describe('explicitly authored grouped navbar', () => {
     await expect(people).toBeVisible();
     await expect(page.getByRole('group', { name: 'Unavailable records', exact: true })).toHaveCount(0);
     await expect(page.getByRole('menuitem', { name: 'Restricted note', exact: true })).toHaveCount(0);
-    const left = (await work.boundingBox())!,
-      right = (await people.boundingBox())!;
-    expect(Math.abs(left.y - right.y)).toBeLessThanOrEqual(1);
-    expect(right.x).toBeGreaterThan(left.x + 1);
+    /* Measured until the menu has settled: read one after the other while it slides open, level columns are 2px apart. */
+    await expect(async () => {
+      const left = (await work.boundingBox())!,
+        right = (await people.boundingBox())!;
+      expect(Math.abs(left.y - right.y)).toBeLessThanOrEqual(1);
+      expect(right.x).toBeGreaterThan(left.x + 1);
+    }).toPass({ timeout: 5_000 });
     await page.keyboard.press('Escape');
     await expect(trigger).toBeFocused();
     await page.setViewportSize({ width: 390, height: 844 });

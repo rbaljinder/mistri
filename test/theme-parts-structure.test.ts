@@ -187,7 +187,11 @@ test("a structure rule never sets, on a part's element, a property the part's th
 });
 
 test("a declared page ground is read by the sidebar shell's pane and its bar, in every pane recipe", () => {
-  const css = ['packages/kit/src/client/structure.css', 'packages/kit/src/client/themeFamilies.css']
+  const css = [
+    'packages/kit/src/client/structure.css',
+    'packages/kit/src/client/roomOverlays.css',
+    'packages/kit/src/client/themeFamilies.css',
+  ]
     .map((file) => readFileSync(join(ROOT, file), 'utf8'))
     .join('\n');
   for (const pane of ['.layout > .content {', '.layout > .pane-bar {']) {

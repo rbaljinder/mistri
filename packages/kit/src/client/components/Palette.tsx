@@ -474,7 +474,9 @@ export function Palette({
   const groups = inApp ? grouped.map((section) => section.from) : [];
   const keyLatest = useRef({ current, choose, onClose, groups });
   keyLatest.current = { current, choose, onClose, groups };
-  useEffect(() => {
+  /* Listening from the moment the box has the focus: an Escape pressed before an effect after the paint was lost, and the
+     palette stayed over the page. */
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Enter during text composition belongs to the input method.
       if (e.isComposing) return;

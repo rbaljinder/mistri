@@ -18,10 +18,12 @@ for (const theme of ['lumen', 'mono'])
       await expect(list).toBeVisible();
       const record = list.locator('.record-summary').first();
       await record.scrollIntoViewIfNeeded();
-      const gutter = await list.boundingBox();
+      /* Measured from the screen, the edge a reader sees: the list's own box has none, and stands inside the page's
+         padding. A look with no card round a row (Lumen) sets the name on the page's own gutter, under its title. */
       const title = await record.locator('.record-summary-title').boundingBox();
-      expect(title!.x - gutter!.x).toBeGreaterThanOrEqual(16);
-      expect(gutter!.x + gutter!.width - title!.x - title!.width).toBeGreaterThanOrEqual(16);
+      expect(title!.x).toBeGreaterThanOrEqual(16);
+      expect(width - title!.x - title!.width).toBeGreaterThanOrEqual(16);
+      if (theme === 'lumen') expect(title!.x).toBeCloseTo(heading!.x, 0);
       /* A summary is the name, then its values on one wrapping line of at most two, with no caption drawn beside them
        (each stays as its value's accessible name, visually hidden), the values apart where they share a line. A value
        that is empty is not drawn, so it takes no place in the line. */

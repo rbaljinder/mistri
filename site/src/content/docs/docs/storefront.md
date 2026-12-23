@@ -52,9 +52,9 @@ Every screen below renders directly from SQLite/PostgreSQL data with `ui.theme: 
 
 ![Storefront SRP catalog grid with sticky left facet filter rail, sort selector, 3-column sharp photography cards, badges, and compare-at pricing.](../../../assets/guide/storefront-srp-light.webp)
 
-![Storefront PDP detail view with portrait 3/4 vertical thumbnail gallery rail, sticky editorial buy-box with compare-at price and Reserve CTA, hairline specification table, and related pieces.](../../../assets/guide/storefront-pdp-light.webp)
+![Storefront PDP detail view with portrait 3/4 vertical thumbnail gallery rail, and a buy box beside it with the compare-at price, Reserve this piece, and Book styling session.](../../../assets/guide/storefront-pdp-light.webp)
 
-![Same Storefront PDP architecture serving an automotive VDP with landscape 4/3 horizontal photo strip, vehicle specs, and instant booking modal.](../../../assets/guide/storefront-vdp-light.webp)
+![A car's page in the Storefront look: one landscape photo, the price with a monthly estimate and two buttons beside it, the dealer under them, and the car's key facts below.](../../../assets/guide/storefront-vdp-light.webp)
 
 ## What `storefront` gives you out of the box
 

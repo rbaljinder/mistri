@@ -7,14 +7,16 @@
  * and captures light + dark screenshots of the 3-pane Workstation and SheetGrid views.
  *
  * Usage:
- *   node scripts/capture-showcase.mjs --out /tmp/mistri-showcase
+ *   node scripts/capture-showcase.mjs --out /tmp/mistri-showcase   PNGs, to look at
+ *   node scripts/capture-showcase.mjs --site                       the site's own (site/src/assets/guide), as WebP
  */
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import sharp from 'sharp';
 import { seedWorkstation } from '../examples/workstation/seed.mjs';
 import { seedSuite } from '../examples/suite/seed.mjs';
 
@@ -69,6 +71,8 @@ function launchApp(appDir, configPath, port, xdgDir) {
   );
 }
 
+/* The site's pictures are these seven, in the format the rest of its pictures are (scripts/docs-shots.mjs). */
+const site = process.argv.includes('--site');
 const outDir = resolve(argValue('--out', join(tmpdir(), 'mistri-workstation-showcase')));
 mkdirSync(outDir, { recursive: true });
 const workDir = mkdtempSync(join(tmpdir(), 'mistri-showcase-work-'));
@@ -169,6 +173,14 @@ try {
 
     if (errors.length) {
       throw new Error(`Showcase capture encountered browser errors:\n${errors.join('\n')}`);
+    }
+    if (site) {
+      const assets = resolve('site/src/assets/guide');
+      for (const name of readdirSync(outDir).filter((file) => file.endsWith('.png')))
+        await sharp(join(outDir, name))
+          .webp({ quality: 80, effort: 4 })
+          .toFile(join(assets, name.replace('.png', '.webp')));
+      console.log(`Wrote the site's pictures to ${assets}`);
     }
     console.log(`Captured showcase screenshots in ${outDir}`);
   } finally {

@@ -129,6 +129,7 @@
       --ground: var(--nav-ground, var(--surface));
       --surface: var(--nav-ground, var(--surface));
       --raised: color-mix(in srgb, var(--nav-ink, var(--ink)) 8%, var(--nav-ground, var(--surface)));
+      --band: var(--raised);
       --accent-soft: color-mix(in srgb, var(--nav-ink, var(--ink)) 8%, var(--nav-ground, var(--surface)));
       --ink: var(--nav-ink, var(--ink));
       --ink-muted: var(--nav-muted, var(--ink-muted));
@@ -147,7 +148,7 @@
       width: 100%;
       min-width: 0;
       padding: var(--space-4h, 1.125rem) var(--kit-card-pad);
-      border: 1px solid var(--line);
+      border: var(--panel-border-width, 1px) solid var(--line);
       border-radius: var(--radius-card, var(--radius));
       background: var(--surface);
       color: var(--ink);

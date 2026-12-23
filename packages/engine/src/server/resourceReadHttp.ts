@@ -574,7 +574,8 @@ export async function dispatchResourceReadHttp(
       }
     }
     const text = String(body.text ?? '');
-    const parsed = textToBreakdown(schema, text, { now: options.now(), ...(await personFor(text)) });
+    const person = await personFor(text);
+    const parsed = textToBreakdown(schema, text, { now: options.now(), ...person });
     if (!parsed.breakdown) return reply(200, { errors: parsed.errors });
 
     /* Handed on as the structure it parsed to, without its text. An App's
@@ -595,8 +596,10 @@ export async function dispatchResourceReadHttp(
       breakdown: def,
       text: breakdownToText(schema, def),
       /* The workbench-to-config bridge: the same line, already shaped as
-         a dashboard section for the copy button in the breakdown head. */
-      section: sectionFromText(schema, text),
+         a dashboard section for the copy button in the breakdown head.
+         Read again only where a person was read into it: a line that says
+         `me` is no section, and that is decided with no one there. */
+      section: sectionFromText(schema, text, person.me === undefined ? parsed : undefined),
       columns: result.columns,
       resolved: result.resolved,
       rows: result.rows,

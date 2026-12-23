@@ -30,7 +30,7 @@
 .account-menu-settings:first-child { margin-top: 0; }
 /* The tenant context, said and opened here on a phone only: at a desk the bar's own control says it (style.css). */
 .account-menu-context, .account-menu-context-sep { display: none; }
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   .account-menu .account { max-width: 9rem; }
   .account-menu-context { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-2h); }
   .account-menu-context-sep { display: block; height: 0; margin: var(--space-2) 0 var(--space-2); border-top: 1px solid var(--line); }

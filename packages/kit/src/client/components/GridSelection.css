@@ -4,7 +4,7 @@
   .grid-select-bar {
     position: sticky;
     bottom: var(--space-5);
-    z-index: 20;
+    z-index: var(--layer-sticky);
     display: flex;
     justify-content: center;
     align-items: flex-end;

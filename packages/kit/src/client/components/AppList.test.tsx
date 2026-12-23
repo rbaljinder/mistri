@@ -592,7 +592,8 @@ describe('the page', () => {
     await vi.waitFor(() => expect(within(tabs[0]).getByText('40')).toBeInTheDocument());
     // The name column is the search; every other filter its name before a caret that opens its picker, and nothing to press after.
     expect(screen.getByRole('searchbox', { name: 'Filter by Title' })).toHaveAttribute('placeholder', 'Search tasks…');
-    expect(screen.getByRole('button', { name: 'Filter by Status' })).toHaveTextContent('Status▾');
+    expect(screen.getByRole('button', { name: 'Filter by Status' })).toHaveTextContent(/^Status$/);
+    expect(screen.getByRole('button', { name: 'Filter by Status' }).querySelector('svg.applist-add-mark')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Filter by Priority' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Filter' })).not.toBeInTheDocument();
     // The lit tab already says status; no chip repeats it.

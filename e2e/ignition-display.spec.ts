@@ -75,7 +75,7 @@ test.describe('Ignition says names', () => {
     await page.getByRole('tab', { name: /^Decided/ }).click();
     await expect(page.locator('#content tbody')).toContainText('Demo Harbor Auto');
     await openRow(page, 'AL-1006');
-    await expect(page.locator('nav.crumbs')).toContainText('Applications · Decided');
+    await expect(page.getByRole('navigation', { name: 'Trail' })).toContainText('Applications · Decided');
     await expect(page.locator('.page-head-facts')).toContainText('Demo Harbor Auto');
     // The review file is named by this application's reference: the card says its facts, not "AL-1006" again.
     const card = page.locator('.page-current');

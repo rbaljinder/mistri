@@ -4,7 +4,7 @@
   /* The layout's own name, edited in place in the builder's header. */
   .tpl-title { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
   .tpl-eyebrow {
-    font: var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.07em;
+    font: var(--label-size) var(--label-face, var(--mono)); text-transform: var(--label-case); letter-spacing: var(--label-track);
     color: var(--ink-subtle);
   }
   .tpl-name {
@@ -20,7 +20,7 @@
 }
 
 @layer base {
-  @media (max-width: 700px) {
+  @media (max-width: 760px) {
     .tpl-title { display: grid; grid-template-columns: minmax(0, 1fr); }
     .tpl-name { width: 100%; margin: 0; }
     .tpl-section-head { flex-wrap: wrap; }
@@ -83,9 +83,9 @@
 
 @layer base {
   .pb-label {
-    font: var(--text-xs) var(--mono);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font: var(--label-size) var(--label-face, var(--mono));
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink-subtle);
     flex: none;
   }

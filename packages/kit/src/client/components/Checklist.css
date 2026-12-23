@@ -1,6 +1,6 @@
 /* Imported by features.css: part of the tool's own rules (style.css names the order). */
 @layer base {
-.checklist { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.checklist { list-style: none; padding: 0; margin: 0; border: var(--panel-border-width, 1px) solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .checklist-row { display: flex; align-items: flex-start; gap: var(--space-4); padding: var(--space-4h); }
 .checklist-row + .checklist-row { border-top: 1px solid var(--line); }
 .checklist-hit { display: flex; flex: none; cursor: pointer; }

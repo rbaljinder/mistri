@@ -85,7 +85,7 @@ describe('the layout', () => {
     expect(item('customer: 1 key')).toHaveAttribute('aria-expanded', 'true');
     const address = item('address: 2 keys');
     expect(address).toHaveAttribute('aria-expanded', 'false');
-    expect(address).toHaveTextContent('▸address{2 keys}');
+    expect(address).toHaveTextContent(/^address\{2 keys\}/);
     expect(screen.queryByText('Oslo')).toBeNull();
     await userEvent.click(within(address).getByText('{2 keys}'));
     expect(address).toHaveAttribute('aria-expanded', 'true');

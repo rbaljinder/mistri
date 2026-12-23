@@ -16,6 +16,7 @@
     --ground: var(--nav-ground);
     --surface: var(--nav-ground);
     --raised: color-mix(in srgb, var(--nav-ink) 8%, var(--nav-ground));
+    --band: var(--raised);
     --accent-soft: color-mix(in srgb, var(--nav-ink) 8%, var(--nav-ground));
     --ink: var(--nav-ink);
     --ink-muted: var(--nav-muted);
@@ -43,7 +44,7 @@
     width: 100%;
     min-width: 0;
     padding: var(--space-4h) var(--kit-card-pad);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg, var(--radius));
     background: var(--surface);
     color: var(--ink);
@@ -516,7 +517,7 @@
     gap: var(--space-2);
     min-width: 0;
     padding: var(--space-4h) var(--space-5);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-panel, var(--radius-lg, var(--radius)));
     background: var(--surface);
   }
@@ -713,7 +714,7 @@
     box-sizing: border-box;
     min-width: 0;
     padding: var(--space-4h) var(--space-5);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card, var(--radius));
     background: var(--surface);
     box-shadow: var(--shadow-card, none);
@@ -1180,10 +1181,10 @@
   .nx-eyebrow {
     margin: 0;
     font-family: var(--sans);
-    font-size: var(--text-2xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    letter-spacing: var(--label-track);
+    text-transform: var(--label-case);
     color: var(--accent-ink);
   }
 
@@ -1202,7 +1203,7 @@
 
   .nx-figure-value {
     font-family: var(--heading-font, var(--sans));
-    font-weight: 700;
+    font-weight: var(--type-figure-weight, 700);
     font-variant-numeric: tabular-nums;
     color: var(--ink);
     line-height: 1.1;
@@ -1238,7 +1239,7 @@
     flex-direction: column;
     min-width: 0;
     background: var(--surface);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg, var(--radius));
     overflow: hidden;
     color: var(--ink);
@@ -1345,6 +1346,10 @@
     margin-top: auto;
     padding-top: var(--space-3);
     border-top: 1px solid var(--line);
+  }
+  /* The rule stands off the name over it: 4px under the last line, it read as an underline. */
+  .nx-media-card-body > :nth-last-child(2):not(:first-child) {
+    margin-bottom: var(--space-2h);
   }
 
   .nx-media-card-values {

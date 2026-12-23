@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* global document */
 /**
- * Record a polished ~58-second 16:9 HD Code-to-App showcase video of Mistri v1.22.0.
+ * Record a polished ~58-second 16:9 HD Code-to-App showcase video of Mistri.
  *
  * Launches both live TypeScript showcase apps (`examples/workstation` and `examples/suite`)
  * on ephemeral SQLite databases, records smooth interactive walkthroughs via Playwright
@@ -129,7 +129,7 @@ const INTRO_HTML = `<!doctype html>
 </head>
 <body>
   <div>
-    <div class="eyebrow">Mistri v1.22 · Code to Live Workspace</div>
+    <div class="eyebrow">Mistri · Code to Live Workspace</div>
     <h1>One TypeScript file.<br/><span>Every workspace surface.</span></h1>
     <p class="lead">Declare your theme, shell, views, permissions, and assistant once. Mistri compiles the database queries, live UI, and MCP tools automatically.</p>
     <div class="pills">
@@ -145,7 +145,7 @@ const INTRO_HTML = `<!doctype html>
     <div class="code-bar">
       <div class="dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
       <span>app.ts · 70 lines of TypeScript</span>
-      <span>10 built-in themes · 0 KB bloat</span>
+      <span>11 built-in looks · 0 KB bloat</span>
     </div>
     <div class="code-body" id="code"><span class="line" data-g="0"><span class="kw">export default</span> <span class="fn">defineApp</span>({</span><span class="line" data-g="1">  ui: { theme: { preset: <span class="str">'porcelain'</span> }, shell: { layout: <span class="str">'rail'</span> } },</span><span class="line" data-g="0">  views: {</span><span class="line" data-g="2">    coverage: <span class="fn">listView</span>(<span class="str">'Coverage'</span>, <span class="str">'company'</span>, {</span><span class="line" data-g="2">      density: <span class="str">'workstation'</span>,</span><span class="line" data-g="2">      workstation: { metric: <span class="str">'price'</span>, delta: <span class="str">'change_pct'</span>,</span><span class="line" data-g="2">        sparkline: <span class="str">'price_trend'</span>, aiFields: [<span class="str">'ai_thesis'</span>] },</span><span class="line" data-g="2">    }),</span><span class="line" data-g="3">    peers: <span class="fn">listView</span>(<span class="str">'Compare Peers'</span>, <span class="str">'company'</span>, {</span><span class="line" data-g="3">      presentation: <span class="fn">compare</span>([{ label: <span class="str">'Valuation'</span>,</span><span class="line" data-g="3">        fields: [{ field: <span class="str">'price'</span>, best: <span class="str">'min'</span> }, <span class="str">'market_cap'</span>] }]),</span><span class="line" data-g="3">    }),</span><span class="line" data-g="4">    docs: <span class="fn">listView</span>(<span class="str">'Docs'</span>, <span class="str">'doc'</span>, {</span><span class="line" data-g="4">      docs: { parent: <span class="str">'parent_id'</span>, body: <span class="str">'body'</span>,</span><span class="line" data-g="4">        drawer: [<span class="str">'outline'</span>, <span class="str">'comments'</span>, <span class="str">'assistant'</span>] },</span><span class="line" data-g="4">    }),</span><span class="line" data-g="5">    slides: <span class="fn">listView</span>(<span class="str">'Board Deck'</span>, <span class="str">'slide'</span>, {</span><span class="line" data-g="5">      presentation: <span class="fn">deck</span>(<span class="str">'heading'</span>, {</span><span class="line" data-g="5">        metrics: [<span class="str">'arr'</span>, <span class="str">'nrr'</span>, <span class="str">'gross_margin'</span>], notes: <span class="str">'notes'</span> }),</span><span class="line" data-g="5">    }),</span><span class="line" data-g="6">    inbox: <span class="fn">listView</span>(<span class="str">'Inbox'</span>, <span class="str">'thread'</span>, {</span><span class="line" data-g="6">      inbox: { sender: <span class="str">'sender'</span>, preview: <span class="str">'preview'</span>,</span><span class="line" data-g="6">        unread: <span class="str">'unread'</span>, sla: <span class="str">'sla'</span>, priority: <span class="str">'priority'</span> },</span><span class="line" data-g="6">    }),</span><span class="line" data-g="0">  },</span><span class="line" data-g="0">});</span></div>
   </div>
@@ -192,9 +192,9 @@ const OUTRO_HTML = `<!doctype html>
 </style>
 </head>
 <body>
-  <div class="badge">Mistri v1.22.1 · Open Source</div>
+  <div class="badge">Mistri · Open Source</div>
   <h1>Apps &amp; workspaces <span>AI agents can safely operate.</span></h1>
-  <p>System/light-first UI, 10 built-in themes, transactional commands, row-level RBAC, live sync, and native MCP — generated from one TypeScript file.</p>
+  <p>System/light-first UI, 11 built-in looks, transactional commands, row-level RBAC, live sync, and native MCP — generated from one TypeScript file.</p>
   <div class="cmd"><span>$</span> npm create mistri &nbsp;&nbsp;·&nbsp;&nbsp; mistriwork.dev</div>
   <div class="meta">
     <span>PostgreSQL · SQLite · MySQL · DuckDB · ClickHouse</span>
@@ -285,6 +285,15 @@ try {
     const t0 = Date.now();
     const page = await context.newPage();
     await prepare(page);
+    // A first frame can be taken before the window has its size, and a still page sends no other: the closing card was
+    // once recorded a quarter of its size on grey. So each scene is painted again before its clip begins.
+    await page.evaluate(async () => {
+      const { documentElement: root } = globalThis.document;
+      for (const opacity of ['0.99', '']) {
+        root.style.opacity = opacity;
+        await new Promise((done) => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(done)));
+      }
+    });
     await page.waitForTimeout(250);
     const trimStart = Math.max(0, (Date.now() - t0) / 1000);
     await perform(page);

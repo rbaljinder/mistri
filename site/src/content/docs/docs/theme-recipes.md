@@ -12,7 +12,7 @@ Every value of every recipe a theme picks from, pictured.
 
 See it in the sample (`examples/apps/lintel/blueprint.ts:58`).
 
-Each row is a CRM App in Lumen (a sample since retired), with one part changed and everything else left as Lumen has it. The value Lumen wears is marked, and each value is said in words under its picture: some differ only on a page that has the thing they draw. Make a sheet like these for your own App and page with `mistri shot --recipes <part> [page]`, which notes the values that draw your page nearly alike, or try values live on the theme bench `mistri dev` serves at `/_theme`.
+Each row is a CRM App in Lumen (a sample since retired) unless its caption names another, with one part changed and everything else left as Lumen has it. The value Lumen wears is marked, and each value is said in words under its picture: some differ only on a page that has the thing they draw. Make a sheet like these for your own App and page with `mistri shot --recipes <part> [page]`, which notes the values that draw your page nearly alike, or try values live on the theme bench `mistri dev` serves at `/_theme`.
 
 ## Families
 
@@ -108,7 +108,7 @@ A record's tabs.
 
 A dashboard's period picker.
 
-![Each value of recipes.windows on a CRM App, one thumbnail apiece under its name.](../../../assets/recipes/windows.webp)
+![Each value of recipes.windows on a property App, one thumbnail apiece under its name.](../../../assets/recipes/windows.webp)
 
 <!-- recipe words: windows -->
 
@@ -199,6 +199,17 @@ A status value.
 
 <!-- /recipe words -->
 
+## `cards`
+
+A card with a picture, in a list of cards and on a custom page (`MediaCard`): a box holding the picture and its words, or the picture alone with its words under it. A card with no picture keeps its box.
+
+<!-- recipe words: cards -->
+
+- `framed`: A card led by a picture is one box: the picture at its top, the words on the surface under it, a hairline round both.
+- `open`: A card led by a picture is the picture itself, its corners rounded, with the words under it on the page and no box round them; a card with no picture keeps its box.
+
+<!-- /recipe words -->
+
 ## `board`
 
 A board's cards.
@@ -210,6 +221,7 @@ A board's cards.
 - `ruled`: A board’s lanes are outlined by a hairline; its cards lie flat on them.
 - `soft`: Each lane is a quiet tray that holds its head and its cards, each card a sheet on it under the look’s card shadow.
 - `strip`: Each lane is headed by a strip tinted with its tone, its cards white under it; a card with a category wears its color as a stripe.
+- `plain`: Each lane is a faint tray with no edge, headed by its mark, its name and its count; a card’s category is a dot and its word.
 
 <!-- /recipe words -->
 
@@ -317,7 +329,7 @@ A dashboard's banner.
 
 A dashboard's steps from one stage to the next.
 
-![Each value of recipes.steps on a CRM App, one thumbnail apiece under its name.](../../../assets/recipes/steps.webp)
+![Each value of recipes.steps on a warehouse App, one thumbnail apiece under its name.](../../../assets/recipes/steps.webp)
 
 <!-- recipe words: steps -->
 
@@ -336,7 +348,7 @@ A board lane's value in its head: its tone's tint, a solid tag, or its name in p
 <!-- recipe words: lanes -->
 
 - `tint`: A board lane’s value in its head is on its tone’s tint.
-- `tag`: A board lane’s value is a solid tag in its tone, in white capitals.
+- `tag`: A board lane’s value is a solid tag in its tone, in white.
 - `plain`: A board lane’s value is its name in plain ink.
 
 <!-- /recipe words -->
@@ -424,7 +436,7 @@ A picked choice: one of a yes-or-no pair (`field.bool({ as: 'buttons' })`), a ro
 
 ## `shape.radius.pill`
 
-Not a recipe but a length beside them: a status pill's, a tag's and a chip's corner. Omitted, round. Shown in Sage, whose statuses are pills.
+Not a recipe but a length beside them: a status pill's, a tag's and a chip's corner. Omitted, round. Shown on a look whose statuses are pills.
 
 ![A status pill round, at 4px and at 0px on a CRM App.](../../../assets/recipes/radius-pill.webp)
 

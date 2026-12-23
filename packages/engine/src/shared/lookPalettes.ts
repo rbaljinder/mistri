@@ -1,10 +1,10 @@
 /**
  * The palettes every built-in look offers: one registry, so Cobalt is the same
- * blue in Workshop, Lumen, Mono, Sage, Ledger, Atelier, Graphite and Bloom, and a reader who picks it keeps it
+ * blue in all eleven of them, and a reader who picks it keeps it
  * when they pick another look. A palette is a color identity only — its hue at
  * the depths a look draws it, light and dark, and the chart series that starts
  * from it. Everything else stays the look's: its grounds and neutrals
- * (Workshop's paper, Lumen's stone, Mono's grays, Sage's cream, Ledger's green-tinted paper and cover), its type,
+ * (Workshop's paper, Lumen's stone, Mono's grays, Ledger's green-tinted paper and cover), its type,
  * shape and recipes, and which roles it lets the hue reach (`paletteColors`).
  * Workshop keeps one restrained accent under any palette: the hue reaches the
  * few marks a reader takes for the brand color — the primary verb, links and
@@ -20,7 +20,7 @@ import { chartPairFailure, linear, oklab } from './chartSeparation.js';
 
 /** One mode of a palette: the hue at each depth a look draws it. */
 interface PaletteMode {
-  /** The hue as text and as a fill under the page's words: a link, a current tab's word, a button (Lumen, Mono, Sage). */
+  /** The hue as text and as a fill under the page's words: a link, a current tab's word, a button (Lumen, Mono). */
   accent: string;
   /** A link a step brighter than the accent, by night; omitted, the accent. */
   link?: string;
@@ -87,6 +87,8 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
     looks: {
       workshop: { light: { accent: '#c9530b', link: '#aa3600' }, dark: { accent: '#e8742c' } },
       lumen: { light: { link: '#aa3600' } },
+      // Gallery draws a chart on linen, where the hue's own lead was under 3:1.
+      gallery: { light: { chart: '#dd6119' } },
       parlor: { light: { link: '#aa3600' } },
     },
   },
@@ -106,6 +108,7 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
     looks: {
       workshop: { light: { link: '#825600' } },
       lumen: { light: { link: '#7e5300' } },
+      gallery: { light: { chart: '#cd6f05' } },
       parlor: { light: { link: '#7b5000' } },
     },
   },
@@ -124,6 +127,7 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
     },
     looks: {
       workshop: { light: { link: '#3f6a08' } },
+      gallery: { light: { chart: '#64951c' } },
       parlor: { light: { link: '#386006' } },
     },
   },
@@ -186,6 +190,7 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
       workshop: { light: { link: '#00687e' } },
       atelier: { light: { link: '#00687e' } },
       lumen: { light: { link: '#00687e' } },
+      gallery: { light: { link: '#096a80' } },
       parlor: { light: { link: '#00687e' } },
     },
   },
@@ -386,12 +391,11 @@ function ledSeries(series: readonly string[], lead: string): string[] {
  *   the menu's ink block, the ring, a checked box and the first chart series; fills, rules and selection stay the
  *   ink, on paper, with no tint.
  * - Lumen: the accent and its pale tint, links, the ring, the menu's mark and the first chart series.
- * - Mono and Sage: the same, on their own neutral tint for what is chosen (Mono's gray, Sage's warm cream).
+ * - Mono: the same, on its own neutral tint for what is chosen, a gray.
  * - Atelier: Mono's reach, on paper: links, the current tab, the ring, the first series, and the hue's wash under what
  *   is chosen; its primary stays the ink.
  * - Graphite: Lumen's reach, and the dark menu's marker in the hue's night depth by day as by night.
- * - Bloom: Lumen's reach and the primary verb's fill.
- * - Ledger: Lumen's reach and the primary verb's fill, and the hue's ink and the rules (a table's double-ruled heads, a box's top rule) in it;
+ * - Ledger: Lumen's reach and the primary verb's fill, and the hue's ink and the rules (the double rule under a table's heads and a dashboard's figures) in it;
  *   the paper and the cover stay the book's own green, with the gilt mark for the current entry.
  */
 /** OKLab back to a hex colour, clipped to what a screen draws. */
@@ -619,19 +623,21 @@ export function paletteColors(look: ThemeBase, palette: LookPalette, mode: 'ligh
         nav: { accent: tone.navAccent ?? link },
         chart: ledSeries(series, tone.chart),
       };
-    case 'porcelain':
-      /* Quiet neo-minimalist by day, atmospheric obsidian studio by night: the palette colors the accent, soft wash,
-         light-mode primary CTA, links, focus ring, sidebar tick and lead chart series while dark mode keeps crisp
-         monochrome white primary actions over neutral obsidian surfaces. */
+    case 'porcelain': {
+      /* The glaze is deep cobalt by day too, so the menu's mark is the hue at its night depth, which reads on it. The
+         ink is the china's own under every palette: the hue is the button, links, the ring and the first series. */
+      const night: PaletteMode = { ...palette.dark, ...palette.looks?.[look]?.dark };
       return {
         accent: tone.accent,
-        ...(mode === 'light' ? { primary: tone.accent, ...(tone.onPrimary ? { onPrimary: tone.onPrimary } : {}) } : {}),
+        primary: tone.accent,
+        ...(tone.onPrimary ? { onPrimary: tone.onPrimary } : {}),
         accentSoft: tone.soft,
         link,
         focus: tone.focus,
-        nav: { accent: tone.navAccent ?? link },
+        nav: { accent: night.link ?? night.accent },
         chart: ledSeries(series, tone.chart),
       };
+    }
     case 'storefront':
       /* Architectural editorial commerce: monochrome obsidian / chalk primary actions over pure white and warm
          alabaster surfaces, while the palette colors the accent, soft wash, links, focus ring, nav accent and

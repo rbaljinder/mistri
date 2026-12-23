@@ -125,16 +125,16 @@ test('a role is worn as tokens and one attribute naming what it says; a theme th
     '--type-k': 'calc(16 / 13)',
     '--type-title-font': 'var(--heading-font, var(--sans))',
     '--type-record-title': 'calc(30px * var(--type-k))',
-    '--type-title-leading': '1.15',
+    '--type-title-leading': '1.1',
     '--type-title-tracking': '-0.02em',
     '--type-heading-font': 'var(--heading-font, var(--sans))',
-    '--type-heading-size': 'calc(23px * var(--type-k))',
+    '--type-heading-size': 'calc(28px * var(--type-k))',
     '--type-heading-weight': '700',
     '--type-heading-tracking': '0em',
-    '--type-section-font': 'var(--sans)',
-    '--type-section-size': 'calc(15px * var(--type-k))',
-    '--type-section-weight': '600',
-    '--type-section-tracking': '0em',
+    '--type-section-font': 'var(--heading-font, var(--sans))',
+    '--type-section-size': 'calc(19px * var(--type-k))',
+    '--type-section-weight': '700',
+    '--type-section-tracking': '0.005em',
     // The theme's monospace: `fonts.code` when it names one, the platform's otherwise.
     '--type-label-font': 'var(--code)',
     '--type-label-size': 'calc(12px * var(--type-k))',
@@ -142,7 +142,7 @@ test('a role is worn as tokens and one attribute naming what it says; a theme th
     '--type-label-tracking': '0em',
     // A figure's and a cell's figures stay tabular, whatever else they turn on.
     '--type-figure-font': 'var(--heading-font, var(--sans))',
-    '--type-figure-size': 'calc(38px * var(--type-k))',
+    '--type-figure-size': 'calc(40px * var(--type-k))',
     '--type-figure-weight': '600',
     '--type-figure-numeric': 'lining-nums tabular-nums',
     '--type-figure-features': '"ss01"',
@@ -162,7 +162,7 @@ test('a role is worn as tokens and one attribute naming what it says; a theme th
   });
   // The root carries them with the recipes; Lumen's own title size and tracking are carried while its weight is --heading-weight.
   assert.equal(recipeAttributes(themePreset('lumen')!).attributes['data-type-title'], 'size tracking');
-  assert.equal(recipeAttributes(themePreset('mono')!).attributes['data-type-label'], 'face upper');
+  assert.equal(recipeAttributes(themePreset('signal')!).attributes['data-type-label'], 'face size tracking weight upper');
   // A 13px base is the sheets' own: nothing to write.
   assert.equal(typeTokens({ base: '13px' })['--type-k'], undefined);
 });
@@ -198,14 +198,14 @@ test('the nav role reaches the menu wherever it is drawn: the bar’s entries an
 });
 
 test('the nav role dresses the menu wherever it stands: the side menu wears what the bar does', () => {
-  // Mono sets nav (mono capitals) itself: its bar and its side menu both wear it.
-  const mono = themePreset('mono')!;
-  assert.ok(mono.type?.roles?.nav);
-  const worn = recipeAttributes(mono).attributes;
-  assert.equal(worn['data-type-nav'], 'face upper');
-  assert.equal(worn['data-type-nav-side'], 'face upper');
+  // Signal sets nav (its monospace) itself: its bar and its side menu both wear it.
+  const signal = themePreset('signal')!;
+  assert.ok(signal.type?.roles?.nav);
+  const worn = recipeAttributes(signal).attributes;
+  assert.equal(worn['data-type-nav'], 'face weight');
+  assert.equal(worn['data-type-nav-side'], 'face weight');
   // A theme extending it that sets its own role says the merged role in both places.
-  const own = theme({ roles: { nav: { weight: 600, case: 'small-caps' } } }, { extends: 'mono' });
+  const own = theme({ roles: { nav: { weight: 600, case: 'small-caps' } } }, { extends: 'signal' });
   const ownWorn = recipeAttributes(own).attributes;
   assert.equal(ownWorn['data-type-nav-side'], ownWorn['data-type-nav']);
   // A look without a nav role, extended by a theme that sets one.
@@ -235,7 +235,7 @@ test('the data role reaches every value, or only figures, keys and dates; a head
   assert.doesNotMatch(css, /\.page-head-facts[^{]*\{\s*font-family: var\(--(?:mono|figures)\)/);
   assert.match(
     css,
-    /html:root\[data-type-data~='figures'\] \.app-mode :is\(table, \.page-field > dd, \.ref-jump\) \{\s*font-family: var\(--sans\)/,
+    /html:root\[data-type-data~='figures'\] \.app-mode :is\(table, \.page-field > dd, \.ref-jump, \.dash-target, \.dash-count, \.chart-unit\) \{\s*font-family: var\(--sans\)/,
   );
   assert.match(
     css,
@@ -247,9 +247,9 @@ test("a role's code face is the theme's own monospace: fonts.code reaches it, th
   const own = theme({ font: { code: "'Workshop Mono', monospace" }, roles: { label: { face: 'code' } } });
   assert.equal(own.fonts?.code, "'Workshop Mono', monospace");
   assert.equal(typeTokens(own.type)['--type-label-font'], 'var(--code)');
-  // The Mono look's labels, nav and figures are the same face, so a theme extending it moves all three with one stack.
-  const mono = themePreset('mono')!.type?.roles;
-  assert.deepEqual([mono?.label?.face, mono?.nav?.face, mono?.figure?.face], ['code', 'code', 'code']);
+  // Signal's labels and its menu are the same face, so a theme extending it moves both with one stack.
+  const signal = themePreset('signal')!.type?.roles;
+  assert.deepEqual([signal?.label?.face, signal?.nav?.face], ['code', 'code']);
 });
 
 test("a theme's figures face: named, it is --figures-face; naming a data face alone, figures follow it; a built-in keeps Plex Mono", () => {
@@ -265,9 +265,9 @@ test("a theme's figures face: named, it is --figures-face; naming a data face al
   // Naming neither keeps the look's own.
   assert.equal(theme({ roles: { title: { weight: 600 } } }).fonts?.figures, themePreset('workshop')!.fonts?.figures);
   assert.match(String(themePreset('workshop')!.fonts?.figures), /^'IBM Plex Mono', 'IBM Plex Mono Fallback'/);
-  /* Lumen, Atelier, Graphite, Gallery, Parlor and Signal are the built-ins that set no data column in a monospace:
+  /* Lumen, Mono, Atelier, Graphite, Gallery, Parlor, Signal, Porcelain and Storefront are the built-ins that set no data column in a monospace:
      their digits are a column wide in the text face. Every other look keeps Plex Mono. */
-  const inText = ['lumen', 'atelier', 'graphite', 'gallery', 'parlor', 'signal', 'porcelain', 'storefront'];
+  const inText = ['lumen', 'mono', 'atelier', 'graphite', 'gallery', 'parlor', 'signal', 'porcelain', 'storefront'];
   for (const preset of THEME_PRESETS)
     if (preset.fonts?.data && !inText.includes(preset.id)) assert.match(String(preset.fonts.figures), /IBM Plex Mono/, preset.id);
   for (const id of inText) assert.equal(themePreset(id)!.fonts?.figures, themePreset(id)!.fonts?.data, id);

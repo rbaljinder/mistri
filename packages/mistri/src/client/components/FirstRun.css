@@ -5,7 +5,7 @@
   box-sizing: border-box;
   max-width: 46rem;
   padding: var(--space-6);
-  border: 1px solid var(--line);
+  border: var(--panel-border-width, 1px) solid var(--line);
   border-radius: var(--radius-lg, var(--radius));
   background: var(--surface);
   box-shadow: var(--shadow-control);
@@ -74,7 +74,7 @@
   color: var(--status-good);
 }
 .first-run-step.is-done .first-run-mark {
-  background: color-mix(in srgb, var(--status-good) 14%, transparent);
+  background: color-mix(in srgb, var(--status-good) 12%, transparent);
 }
 .first-run-number {
   display: inline-flex;

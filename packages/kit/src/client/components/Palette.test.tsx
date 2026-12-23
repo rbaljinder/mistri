@@ -139,6 +139,18 @@ test('the search box is ready for the first keystroke before the palette paints'
   expect(ready).toBe(true);
 });
 
+test('a key pressed before the palette paints is its own', () => {
+  const onClose = vi.fn();
+  function Host() {
+    useLayoutEffect(() => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    }, []);
+    return <Palette onClose={onClose} />;
+  }
+  render(<Host />);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 test('is a named modal whose one Tab stop is its box', () => {
   render(<Palette onClose={vi.fn()} />);
   const dialog = screen.getByRole('dialog', { name: 'Search' });

@@ -34,7 +34,7 @@
 import { buildWhere, type Condition, type DateUnit, type Filter, type SqlStyle } from './filter.js';
 import { clampLimit, clampOffset, countStatement } from './reads.js';
 import { aggregateInput, columnKind, findTable, labelPath, type DatabaseSchema, type ForeignKey } from './schema.js';
-import { JoinPlan, PathError, sqlLiteral, type ViewFilter } from './view.js';
+import { fixedViewCatalog, JoinPlan, PathError, sqlLiteral, type ViewFilter } from './view.js';
 import {
   applyScopeBindings,
   rowScopeShapeKey,
@@ -44,7 +44,6 @@ import {
   type ScopeParamBinding,
 } from './rowScope.js';
 import { readsOf } from './query.js';
-import { isFixedScopeCatalog } from './scopeCatalog.js';
 import { viewPaths, withViewComputed } from './viewLabels.js';
 import { tableAtPrefix, tryResolvePath, type ViewDef } from './viewPaths.js';
 import type { ComputedPath } from './rollups.js';
@@ -298,14 +297,14 @@ export function compileBreakdown(
   params[params.length - 1] = clampOffset(offset);
   return { ...found.compiled, params, columns: found.compiled.columns.map((column) => ({ ...column })) };
 }
-/* A catalog nothing can change: a captured scope catalog (scopeCatalog.ts), or whatever the server says it froze
+/* A catalog nothing can change: one a view may be kept against (view.ts fixedViewCatalog), or whatever the server says it froze
    all the way down (evidence.ts captureTenantData, which registers itself here: a shared module cannot import it). */
 let alsoFixed: (schema: DatabaseSchema) => boolean = () => false;
 /** Who says a catalog cannot change, beside the scope catalog's own captures. */
 export function keepBreakdownsAgainst(fixed: (schema: DatabaseSchema) => boolean): void {
   alsoFixed = fixed;
 }
-const fixedCatalog = (schema: DatabaseSchema) => isFixedScopeCatalog(schema) || alsoFixed(schema);
+const fixedCatalog = (schema: DatabaseSchema) => fixedViewCatalog(schema) || alsoFixed(schema);
 
 /* A definition's text, where the text says all of it: plain records, arrays, strings, booleans and finite numbers.
    A property left undefined (a key with no `bucket`, a list with no `orderBy` — most of them, as a reader's snapshot

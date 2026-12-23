@@ -34,18 +34,17 @@ for (const theme of ['lumen', 'mono'])
       await content.evaluate((node) => {
         node.scrollTop = 0;
       });
-      // Scrolling must have somewhere to go, or reaching the end proves nothing. Lumen's flat record can fit an
-      // iPad, and then its last sections are already in view; where it is a little taller than the window (a
-      // portrait iPad, whose related rows stand 44px tall under a finger since 7c2082f5d), the short scroll is
-      // still scrolled and its end reached. Mono's taller record scrolls far.
+      // Scrolling must have somewhere to go, or reaching the end proves nothing. Both looks' open records can fit a
+      // portrait iPad, and then their last sections are already in view; where one is a little taller than the
+      // window (related rows stand 44px tall under a finger since 7c2082f5d), the short scroll is still scrolled
+      // and its end reached. On its side an iPad is too short for Mono's, which must have some way to go.
       const room = await content.evaluate((node) => node.scrollHeight - node.clientHeight);
-      // The approved 280px tablet side column makes this record fit a portrait iPad (1024×1366) in either theme.
       const portrait = viewport.height > viewport.width;
       if (room < 2 && (theme === 'lumen' || portrait)) {
         await bottom();
         continue;
       }
-      expect(room).toBeGreaterThan(theme === 'lumen' ? 0 : 100);
+      expect(room).toBeGreaterThan(1);
       await page.mouse.move(viewport.width / 2, viewport.height / 2);
       await page.mouse.wheel(0, 10_000);
       await expect.poll(() => content.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2);

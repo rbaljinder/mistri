@@ -325,7 +325,7 @@ const openRow = async (page, pattern) => {
 /* Back the way a reader goes back inside the App: the trail's Back where
    there is one, else the browser's. */
 const back = async (page, pattern) => {
-  const button = page.getByRole('navigation', { name: 'Trail' }).getByRole('button', { name: 'Back', exact: true });
+  const button = page.getByRole('navigation', { name: 'Trail' }).getByRole('button', { name: /^Back to / });
   if (await button.isVisible()) await button.click();
   else await page.goBack();
   await page.waitForURL(pattern);

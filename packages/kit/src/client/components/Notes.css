@@ -30,6 +30,11 @@
 .empty-note:not(.is-room, .is-refused) > * { grid-column: 1; grid-row: auto; }
 .empty-note:not(.is-room, .is-refused) > .empty-note-mark { margin-top: 0; }
 .empty-note:not(.is-room, .is-refused) .page-related-create, .empty-note:not(.is-room, .is-refused) .empty-note-action { justify-content: center; }
+/* In a record's side column the note is a line under its heading, on the heading's edge: the centred block stood taller
+   than the cards over it to say that nothing had happened. */
+.page-aside .empty-note:not(.is-room, .is-refused) { justify-items: start; margin-inline: 0; padding-block: 0; text-align: start; font-size: var(--text-sm); }
+.page-aside .empty-note:not(.is-room, .is-refused) > .empty-note-mark { display: none; }
+.page-aside .empty-note:not(.is-room, .is-refused) .empty-note-text { font-size: inherit; }
 :is(.panel, .page-section, .dash-list, [data-slot='card']) :is(.empty-note, .page-empty) { border: 0; border-radius: 0; background: none; box-shadow: none; padding-inline: 0; }
 .empty-note-text { margin: 0; color: var(--ink-muted); font-size: var(--text-md); line-height: 1.5; }
 .empty-note-detail { color: var(--ink-muted); }

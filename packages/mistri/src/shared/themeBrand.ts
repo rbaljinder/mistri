@@ -1,7 +1,7 @@
 /**
  * A theme's `brand`: one colour, and every role a reader takes for the App's own in each mode. The accent, links,
  * the ring, the menu's mark and the first chart series are the colour itself (by night, lit until it reads on a dark
- * panel). Where the look it extends wears a tint (Lumen, Sage, Bloom), the neutrals turn to its hue too — the raised
+ * panel). Where the look it extends wears a tint (Lumen, Gallery, Parlor), the neutrals turn to its hue too — the raised
  * ground, the menu's ground, hairlines and the muted inks — each keeping how light it is, so a pair that read before
  * still reads; `mistri check` measures them as it measures any theme's. Two Apps on one look then differ in more
  * than their button. A look whose neutrals are its identity (Workshop's paper, Mono's and Graphite's greys, Ledger's

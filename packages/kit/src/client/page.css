@@ -370,9 +370,9 @@
     align-items: center;
     gap: var(--space-2h);
     margin: 0 0 var(--space-3h);
-    font: 600 var(--text-xs) var(--mono);
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
+    font: 600 var(--label-size) var(--label-face, var(--mono));
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink);
   }
   /* An embedded view's heading opens its room: the heading's own ink, the underline on hover saying it goes somewhere. */
@@ -534,9 +534,9 @@
    round. The record view's labels have always been dimmed text at regular
    weight and they read fine. */
   .page-field > dt {
-    font: var(--text-xs) var(--mono);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font: var(--label-size) var(--label-face, var(--mono));
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -722,9 +722,9 @@
    heading, because then it is the room. */
   .page-head.has-record .page-title,
   .page-head.has-record .page-title-pick [data-slot='select-value'] {
-    font: 500 var(--text-xs) var(--mono);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font: 500 var(--label-size) var(--label-face, var(--mono));
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink-muted);
   }
   .page-head.has-record .page-head-top {
@@ -743,6 +743,10 @@
    so its row keeps no height and the name leads the head. Static, so the head is one height from its first paint. */
   .page-head.has-trail > .page-head-top {
     margin-bottom: 0;
+  }
+  /* Under a sidebar shell the trail is in the pane's bar, over a rule: the head stands where every room's does. */
+  body.app-sidebar-shell .page-head.is-room.has-trail {
+    margin-top: var(--page-top);
   }
   /* An inferred page's line under the name (PageHead.tsx): the name column's second line, as a list draws it under a
    name, in the muted ink and the facts' size, in the name's column. It wraps rather than cutting an address short. */
@@ -999,7 +1003,7 @@
     body.app-mode .page-head.has-record.is-room:has(> .page-head-actions) + .page-layout { padding-bottom: var(--record-bar-h); }
     body.app-mode .page-head.has-record.is-room > .page-head-actions {
       position: fixed;
-      z-index: 40;
+      z-index: var(--layer-float);
       inset-inline: 0;
       bottom: 0;
       margin: 0;
@@ -1145,9 +1149,9 @@
     padding: var(--space-2h) var(--space-4) var(--space-2h);
     /* 24px at the least (WCAG 2.5.8): a look's small caps left a phone's tab at 21. */
     min-height: 24px;
-    font: 600 var(--text-2xs) var(--mono);
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
+    font: 600 var(--label-size) var(--label-face, var(--mono));
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink-subtle);
   }
   @media (hover: hover) {
@@ -1426,6 +1430,10 @@
    ink, as a named reference is (Value.tsx, ValueLink): it breaks anywhere,
    since an email address has no spaces to wrap at. */
   .value-link {
+    /* A pointer's target is 24px (docs/design.md, Access) and a line of text is 19: the rest is padding given back as
+       margin, so the target grows and the line does not move. A card's name does the same (below). */
+    padding-block: var(--space-2);
+    margin-block: calc(-1 * var(--space-2));
     color: var(--link);
     text-decoration: none;
     overflow-wrap: anywhere;
@@ -1703,7 +1711,7 @@
     width: 100%;
     min-width: 0;
     overflow: hidden;
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius);
     background: var(--surface);
   }
@@ -2387,7 +2395,7 @@
     align-items: stretch;
     gap: var(--space-5);
     padding: var(--field-gap);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius);
     background: var(--surface);
   }
@@ -2419,7 +2427,7 @@
     display: grid;
     gap: var(--space-4);
     padding: var(--field-gap);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius);
     background: var(--surface);
     min-width: 0;
@@ -2452,13 +2460,16 @@
      rows and no edge ran through them. */
   .page-card-facts {
     display: grid;
-    gap: var(--space-3);
+    /* The captions' column is as wide as the longest of them, up to its share: at a fixed third, "Email" kept a
+       hundred pixels to itself and the address beside it broke before its last word. */
+    grid-template-columns: fit-content(45%) minmax(0, 1fr);
+    gap: var(--space-3) var(--space-4);
     margin: 0;
   }
   .page-card-fact {
     display: grid;
-    grid-template-columns: minmax(5.5rem, 34%) minmax(0, 1fr);
-    column-gap: var(--space-4);
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     align-items: baseline;
     min-width: 0;
   }
@@ -2488,7 +2499,8 @@
   /* The card's links are words, not chips: the reference pill is the Workbench's. */
   button.ref-jump:is(.page-card-name, .page-card-more) {
     display: inline;
-    padding: 0;
+    padding: var(--space-2) 0;
+    margin-block: calc(-1 * var(--space-2));
     border: 0;
     border-radius: 0;
     background: none;
@@ -2507,19 +2519,18 @@
     }
   }
   /* "View home →" is the way on from the card, and the one link in it that is not a value: it is set in the link
-     colour so it is found, its arrow always, and underlined under the pointer. */
+     colour so it is found, its arrow always, and underlined under the pointer. A link at the card's foot and not a
+     filled bar the card's width: two of those were the loudest things in a side column, over the facts they follow,
+     and the card's name goes to the same place. */
   button.ref-jump.page-card-more {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    width: 100%;
-    min-height: 36px;
-    padding-inline: var(--space-3);
-    background: var(--raised);
+    gap: var(--space-2h);
+    min-height: 32px;
+    margin-block: 0;
     border-radius: var(--radius);
     color: var(--link);
-    font: 500 var(--text-base) var(--sans);
+    font: 500 var(--text-sm) var(--sans);
   }
   button.page-card-more::after { content: '→' / ''; }
   button.page-card-more:dir(rtl)::after { content: '←' / ''; }
@@ -2731,9 +2742,8 @@
 }
 
 @layer components {
-  .app-mode .page-main > .workflow-status,
-  .app-mode .page-main .page-section > .workflow-status {
-    background: var(--surface); border: 1px solid var(--line);
+  .app-mode :is(.page-main, .page-main .page-section) > .workflow-status {
+    background: var(--surface); border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg); padding: var(--space-4);
   }
   .app-mode .page-head-facts > .page-fact:has(> .page-fact-caption) {

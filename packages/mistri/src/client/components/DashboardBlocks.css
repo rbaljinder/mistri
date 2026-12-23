@@ -57,7 +57,7 @@
   white-space: nowrap;
 }
 .page-section.dash-note .dashboard-note.is-callout {
-  border: 1px solid var(--line);
+  border: var(--panel-border-width, 1px) solid var(--line);
   border-inline-start: 3px solid var(--accent);
   border-radius: var(--radius);
   background: var(--surface);
@@ -90,11 +90,14 @@
 
 /* KPI strip framing & chart/section card rhythm (looks in @layer look may still restyle). */
 .dash-body > .page-section:not(.dash-strip, .dash-cards-section, .dash-banner, .dash-custom) {
-  border: 1px solid var(--line);
+  border: var(--panel-border-width, 1px) solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
   padding: var(--space-4h) var(--space-5);
 }
+/* A section with nothing to list is as tall as saying so. Beside a full one it took that one's height, and half a
+   dashboard was an empty box. A laid-out grid's areas keep their one line (structure.css). */
+.dash-body:not(.dash-laid) > .page-section:not(.dash-strip, .dash-custom):has(.empty-note:not(.is-room, .is-refused)) { align-self: start; }
 .dash-strip .home-cards {
   gap: var(--space-4);
   border: 0;
@@ -104,7 +107,7 @@
 }
 .dash-strip .home-card {
   padding: var(--space-5) var(--space-5h);
-  border: 1px solid var(--line);
+  border: var(--panel-border-width, 1px) solid var(--line);
   border-radius: var(--radius-lg, var(--radius));
   background: var(--surface);
   box-shadow: var(--shadow-control);
@@ -170,10 +173,11 @@ a.dash-step-card { text-decoration: none; }
 /* Named as a record's strip names them (page.css, .workflow-outcomes), in the quietest ink. */
 .dash-steps-ended-label { color: var(--ink-subtle); }
 /* A name and its count a step apart, said as a gap: under a finger the item is a flex row for its 44px, and a flex
-   row drops the space between the two, which read "Wrapped0". */
-.dash-steps-ended-item { display: inline-flex; align-items: baseline; gap: var(--space-2); padding: 0; border: 0; background: none; font: inherit; color: inherit; text-decoration: none; }
+   row drops the space between the two, which read "Wrapped0". A pointer's 24px is padding given back as margin
+   (docs/design.md, Access). */
+.dash-steps-ended-item { display: inline-flex; align-items: baseline; gap: var(--space-2); padding: var(--space-2) 0; margin-block: calc(-1 * var(--space-2)); border: 0; background: none; font: inherit; color: inherit; text-decoration: none; }
 :is(button, a).dash-steps-ended-item { cursor: pointer; }
-@media (pointer: coarse) { :is(button, a).dash-steps-ended-item { align-items: center; min-height: 44px; } }
+@media (pointer: coarse) { :is(button, a).dash-steps-ended-item { align-items: center; min-height: 44px; margin-block: 0; } }
 @media (hover: hover) {
   :is(button, a).dash-steps-ended-item:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 }
@@ -293,15 +297,19 @@ a.dash-step-card { text-decoration: none; }
   /* "View all" is a way on, not a thing to read: muted ink with its arrow, and the underline and the ink only under the
      pointer. A bold underlined link in link ink was the loudest word on a section whose rows were the point. */
   button.ghost.dash-open { margin-left: auto; padding: var(--space-2) 0; border: 0; background: none; box-shadow: none; color: var(--ink-muted); font-size: var(--text-base); font-weight: 500; text-decoration: none; text-underline-offset: 3px; white-space: nowrap; }
+  /* Its box is taller than the title it stands beside, and grew the head by three pixels: a section with a way on
+     and the one next to it without stood their titles on two lines. The press area hangs outside the line instead. */
+  .dash-list-head > button.ghost.dash-open { --open-h: calc(1lh + 2 * var(--space-2)); margin-block: calc((1lh - max(var(--open-h), var(--open-min, 0px))) / 2); }
   /* The arrow is drawn, not said: the button's name stays "View all" (alt text after the slash). */
   button.ghost.dash-open::after { content: ' →' / ''; }
   @media (hover: hover) { button.ghost.dash-open:hover { color: var(--ink); background: none; text-decoration: underline; } }
   .dash-count { font-size: var(--text-sm); color: var(--ink-muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
-  .dash-target-meter { flex: 0 0 64px; height: 4px; border-radius: min(2px, var(--radius)); background: var(--raised); overflow: hidden; }
+  .dash-target-meter { flex: 0 0 64px; height: 4px; border-radius: min(2px, var(--radius)); background: color-mix(in srgb, var(--ink) 14%, transparent); overflow: hidden; }
   .dash-target-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
   @media (pointer: coarse) {
     .dash-window-button,
     button.ghost.dash-open {
+      --open-min: calc(44px / var(--density-zoom, 1));
       min-height: calc(44px / var(--density-zoom, 1));
     }
   }
@@ -401,7 +409,7 @@ a.dash-step-card { text-decoration: none; }
   }
   /* A row in alarm says so on its tile: the tone's ink on a wash of it. The value at the row's end keeps its own. */
   .dash-mini-mark[data-tone='bad'] { background: color-mix(in srgb, var(--status-critical) 12%, var(--surface)); color: var(--status-critical); }
-  .dash-mini-mark[data-tone='warn'] { background: color-mix(in srgb, var(--status-warning) 14%, var(--surface)); color: var(--status-warning); }
+  .dash-mini-mark[data-tone='warn'] { background: color-mix(in srgb, var(--status-warning) 12%, var(--surface)); color: var(--status-warning); }
   .dash-worklist .dash-mini-value { color: var(--ink); font-size: var(--text-base); }
   .dash-mini-caret { flex: none; color: var(--ink-subtle); }
   @media (hover: hover) { button.dash-mini-row:hover:not(:disabled) .dash-mini-caret { color: var(--ink); } }

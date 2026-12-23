@@ -29,7 +29,7 @@ App build to run on the supported Node 24 runtime; TypeScript examples also
 have an explicit typecheck (TypeScript 7 or later, the native compiler), and `mistri build` is the optional production
 step that runs it, validates the App and bundles it — see
 [Build and deploy an App](https://mistriwork.dev/docs/build-and-deploy/).
-These App features ship in mistri 1.26.0; the
+These App features ship in mistri 1.27.0; the
 [status page](https://mistriwork.dev/docs/status/) says what is stable
 and what comes next. Start with the sample catalog (`examples/apps/README.md`),
 written for people and coding agents, then the [App DSL reference](https://mistriwork.dev/docs/app-dsl/) (the same pages read offline with `npx @mistriwork/mistri docs`).
@@ -271,6 +271,8 @@ mistri doctor [--config <file>]
                               pre-flight runtime, security, pool sizing, and Valkey/PostgreSQL checks (below)
 mistri policy explain [--app <dir|file>]
                               explain why a role can or cannot read/write a resource, column, or command (below)
+mistri policy verify [--app <dir|file>] [--db <path|url>]
+                              run the App's own policy over a database and hold what it gives to policy.lock (below)
 mistri diff <previous-app> <current-app>
                               compare two App manifests for breaking vs additive changes (below)
   -d, --db <target>           the App's database: a SQLite path or a URL (or set DATABASE_URL,
@@ -531,6 +533,16 @@ mistri policy explain [--app <dir|file>] [--config <file>] [--db <url>] [--role 
                               explain offline why a role can or cannot
                               read/write a resource or column, or run a command.
                               Exit 0: allowed or summary; 1: denied; 2: error.
+
+mistri policy verify [--app <dir|file>] [--db <sqlite-path|url>] [--config <file>]
+                [--policy <file>] [--commands <file>] [--jobs <file>]
+                [--as <role>:<email or id>]... [--write-lock] [--fail-on-warn] [--json]
+                              load the App's policy as a start does, read the
+                              database as each role under it, and compare the
+                              rows each was given with policy.lock, which
+                              --write-lock writes. Writes no row. Exit 0:
+                              verified; 1: a check failed, or the policy or
+                              the database is missing; 2: bad args.
 
 mistri diff <previous-app> <current-app> [--fail-on-breaking] [--json]
                               compare two App manifests or directories

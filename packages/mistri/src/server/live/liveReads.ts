@@ -21,7 +21,9 @@ import type { Adapter } from '@mistriwork/engine/adapters/adapter.js';
 import type { DatabaseSchema, TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { rollupReads } from '@mistriwork/engine/shared/rollups.js';
 import { tryResolvePath } from '@mistriwork/engine/shared/viewPaths.js';
+import { markFixedViewCatalog } from '@mistriwork/engine/shared/view.js';
 import { isCapturedTenantData } from '@mistriwork/engine/server/evidence.js';
+import { keepJson } from '@mistriwork/engine/server/http/keptJson.js';
 
 export const READS_HEADER = 'mistri-reads';
 
@@ -64,10 +66,14 @@ function pathTables(schema: DatabaseSchema, from: string, path: string, into: Se
 }
 
 const stableCatalogs = new WeakSet<DatabaseSchema>();
-/** Mark a cached served catalog as immutable so readTables can memoize its dependency walk. */
+/** Mark a cached served catalog as immutable, so readTables can memoize its dependency walk, what is compiled and
+ * parsed against it is kept with it (view.ts fixedViewCatalog), and a page carrying it serializes it once (reply.ts
+ * keepJson). */
 export function markStableCatalog(schema: DatabaseSchema): DatabaseSchema {
+  if (stableCatalogs.has(schema)) return schema;
   stableCatalogs.add(schema);
-  return schema;
+  keepJson(schema);
+  return markFixedViewCatalog(schema);
 }
 
 const tablesRead = new WeakMap<DatabaseSchema, Map<string, readonly string[]>>();

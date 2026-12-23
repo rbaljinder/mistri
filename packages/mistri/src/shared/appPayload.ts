@@ -718,6 +718,11 @@ export function withGrantedCommandSections<A extends Pick<AppPayloadApp, 'views'
   const held = new Set(granted ?? []);
   const kept = <S extends { kind: string; command?: string }>(sections: readonly S[]): S[] =>
     sections.filter((section) => section.kind !== 'command' || held.has(section.command ?? ''));
+  /* Most readers lose nothing, and are served the very views they were projected: what is kept by those objects (an
+     address book, their JSON) is found again on the next request. */
+  const loses = (sections: ReadonlyArray<{ kind: string; command?: string }> | undefined) =>
+    sections?.some((section) => section.kind === 'command' && !held.has(section.command ?? '')) === true;
+  if (!Object.values(app.views).some((view) => 'sections' in view && (loses(view.sections) || loses(view.aside)))) return app;
   const views = Object.fromEntries(
     Object.entries(app.views).map(([key, view]) =>
       'sections' in view

@@ -362,9 +362,12 @@ export function textToBreakdown(
  * (two keys cross a matrix, a bucketed key draws a chart, one plain key
  * ranks a breakdown, none is a metric), and the conditions half survives
  * exactly as typed, because only this parser knows where it ended.
+ *
+ * `read` is the line already parsed against this schema, for whoever holds
+ * it: nothing here depends on the clock it was read at.
  */
-export function sectionFromText(schema: DatabaseSchema, text: string) {
-  const parsed = textToBreakdown(schema, text);
+export function sectionFromText(schema: DatabaseSchema, text: string, read?: ParsedBreakdownText) {
+  const parsed = read ?? textToBreakdown(schema, text);
   const def = parsed.breakdown;
   if (!def || parsed.errors.length) return null;
   const by = def.by.map((k) => `${k.bucket ? `${k.bucket} ` : ''}${k.path}${k.alias ? ` as ${k.alias}` : ''}`).join(', ');

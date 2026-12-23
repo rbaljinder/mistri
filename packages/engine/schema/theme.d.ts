@@ -327,8 +327,11 @@ export interface ThemeRecipes {
   table?: 'open' | 'tinted' | 'hairline' | 'card' | 'quiet' | 'banded' | 'rows';
   /** A status value. */
   status?: 'dot' | 'pill' | 'pill-dot' | 'quiet';
+  /** A card led by a picture, in a list drawn as cards and in `MediaCard`: `framed`, one box round the picture and its
+      words, or `open`, the picture itself with its words under it on the page. A card with no picture keeps its box. */
+  cards?: 'framed' | 'open';
   /** A board's lanes and cards. */
-  board?: 'ruled' | 'soft' | 'strip';
+  board?: 'ruled' | 'soft' | 'strip' | 'plain';
   /** A chart's areas and marks. */
   chart?: 'plain' | 'wash' | 'gradient' | 'line';
   /** The primary button. */

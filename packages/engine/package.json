@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/engine",
-  "version": "1.26.0",
+  "version": "1.27.0",
   "description": "The engine both products stand on: the adapters (SQLite, Postgres), the catalog, the query language, keyset pages, the HTTP kit and the shared rules. No React.",
   "homepage": "https://mistriwork.dev",
   "bugs": {
@@ -455,6 +455,10 @@
     "./server/http/refusalReport.js": {
       "mistri-built": "./dist/server/http/refusalReport.js",
       "default": "./src/server/http/refusalReport.ts"
+    },
+    "./server/http/keptJson.js": {
+      "mistri-built": "./dist/server/http/keptJson.js",
+      "default": "./src/server/http/keptJson.ts"
     },
     "./server/http/reply.js": {
       "mistri-built": "./dist/server/http/reply.js",
