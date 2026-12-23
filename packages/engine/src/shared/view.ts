@@ -301,7 +301,8 @@ function alias(name: string, n: number): string {
  * use, so the same view always produces the same statement.
  */
 const markedFixedViews = new WeakSet<DatabaseSchema>();
-/** Mark a cached adapter schema as immutable for its adapter lifetime so compileView/compileViewCount reuse parameterized SQL across filter values. */
+/** Mark a cached catalog as immutable for as long as it lives (an adapter's own, or the one an App serves a role) so
+ * compileView, compileViewCount, compileBreakdown and parseViewQuery reuse what they made against it. */
 export function markFixedViewCatalog(schema: DatabaseSchema): DatabaseSchema {
   markedFixedViews.add(schema);
   return schema;
@@ -311,7 +312,9 @@ let alsoFixedView: (schema: DatabaseSchema) => boolean = () => false;
 export function keepViewsAgainst(fixed: (schema: DatabaseSchema) => boolean): void {
   alsoFixedView = fixed;
 }
-const fixedViewCatalog = (schema: DatabaseSchema) => markedFixedViews.has(schema) || isFixedScopeCatalog(schema) || alsoFixedView(schema);
+/** Whether nothing changes `schema` any more, so what was compiled or parsed against it may be kept with it. */
+export const fixedViewCatalog = (schema: DatabaseSchema): boolean =>
+  markedFixedViews.has(schema) || isFixedScopeCatalog(schema) || alsoFixedView(schema);
 
 const VIEW_UNDEFINED = Object.freeze({ '\u0000': 'undefined' });
 const SIMPLE_FILTER_OPS = new Set(['=', '!=', '<', '<=', '>', '>=']);
@@ -1007,10 +1010,7 @@ export function parseViewQuery(
     if (!added.has(alias)) extra.push({ name: alias, type: 'NUMERIC', nullable: true, primaryKey: false });
   }
 
-  const synthetic: DatabaseSchema = {
-    ...schema,
-    tables: schema.tables.map((t) => (t.id === base.id ? { ...t, columns: [...t.columns, ...extra] } : t)),
-  };
+  const synthetic = syntheticCatalog(schema, base, extra);
 
   /* The parser wants `<table> <clauses>`, which is also what the composer's
      hint text shows, so the base name is prepended rather than the grammar
@@ -1068,6 +1068,31 @@ export function parseViewQuery(
     limit: query.limit,
     errors,
   };
+}
+
+/* The catalog with the base's extra columns on it, one object per (catalog, base, extras) where the catalog cannot
+   change. The parser keeps its parses by catalog (query.ts parsesBySchema), so a synthetic one built per call was a
+   new key each time and no parse of a view or a breakdown was ever found again: a dashboard parsed each of its
+   sections' lines afresh, twice, on every load. */
+const synthetics = new WeakMap<DatabaseSchema, Map<string, DatabaseSchema>>();
+const SYNTHETICS_KEPT = 64;
+function syntheticCatalog(schema: DatabaseSchema, base: TableMeta, extra: readonly ColumnMeta[]): DatabaseSchema {
+  const make = (): DatabaseSchema => ({
+    ...schema,
+    tables: schema.tables.map((t) => (t.id === base.id ? { ...t, columns: [...t.columns, ...extra] } : t)),
+  });
+  if (!fixedViewCatalog(schema)) return make();
+  // Nothing added is the catalog itself.
+  if (!extra.length) return schema;
+  let kept = synthetics.get(schema);
+  if (!kept) synthetics.set(schema, (kept = new Map()));
+  const key = `${base.id}\0${JSON.stringify(extra)}`;
+  let found = kept.get(key);
+  if (found) kept.delete(key);
+  else found = make();
+  kept.set(key, found);
+  if (kept.size > SYNTHETICS_KEPT) kept.delete(kept.keys().next().value!);
+  return found;
 }
 
 /* The name an `any` condition stands under while the parser reads the rest: no column can be called it. */

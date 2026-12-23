@@ -24,6 +24,7 @@ import { createRequire } from 'node:module';
 import { DatabaseSync, StatementSync } from 'node:sqlite';
 import { startSpan, observing, currentSpan, type Span } from './trace.js';
 import { summarizeStatement } from './statement.js';
+import { CHANGE_LOOK } from '../sqliteKeptReads.js';
 
 type Dialect = 'sqlite' | 'postgresql' | 'mysql' | 'duckdb' | 'mssql' | 'clickhouse' | 'http';
 
@@ -226,8 +227,10 @@ function instrumentSqlite() {
     const original = StatementSync.prototype[method] as (...args: unknown[]) => unknown;
     (StatementSync.prototype as unknown as Record<string, unknown>)[method] = function (this: StatementSync, ...args: unknown[]) {
       if (!currentSpan()) return original.apply(this, args);
-      const db = statementDb.get(this)?.deref();
       const text = this.sourceSQL;
+      /* Before every read, a microsecond each: as spans they would bury the statements, and read as an N+1. */
+      if (text === CHANGE_LOOK) return original.apply(this, args);
+      const db = statementDb.get(this)?.deref();
       const ref = statementDb.get(this);
       const span = beginStatement('sqlite', text, args, () =>
         ref

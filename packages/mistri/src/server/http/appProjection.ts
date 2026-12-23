@@ -43,7 +43,9 @@ import { withPublicCommandChoices } from '../forms/formChoices.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import { payloadPicks } from '../app/appPreferences.js';
 import { withDraftsHidden } from '../forms/savedFormLists.js';
+import { keepJson } from '@mistriwork/engine/server/http/keptJson.js';
 import { send, sendRevalidated } from '@mistriwork/engine/server/http/reply.js';
+import { fixedViewCatalog } from '@mistriwork/engine/shared/view.js';
 import { catalogLocales, localeRow, signedInLocales } from '../app/readerLocale.js';
 import { componentMessages, frameworkWords } from '../app/appMessages.js';
 import { agentsFor, backgroundRunsFor, evalsFor, knowledgeFor, memoryFor, startersFor } from '../../shared/appAssistant.js';
@@ -116,14 +118,7 @@ export function browserApp(ctx: RequestContext, source: ResolvedSource) {
      kept from picks up a new App on their next fetch, and holds no stream. */
   const placed = !guarded && host?.loadError && host.loadProblem?.of === host.loadError ? host.loadProblem.problem : undefined;
   const publicPayload = { ...said, ...(placed ? { loadProblem: placed } : {}), ...(!guarded && host?.live ? { live: true as const } : {}) };
-  let app = payload.app;
-  if (app && guarded) {
-    const { problems: _problems, ...visible } = app;
-    app = withoutBrokenViews(visible, homeViews(host!.app.app));
-  }
-  // API-only and broken rooms are absent from the browser payload. An empty
-  // state may only offer a destination the final payload can actually open.
-  if (app) app = withAvailableEmptyActions(app);
+  let app = payload.app && openRooms(payload.app, guarded ? host!.app.app : undefined);
   /* This reader's days, after the per-definition cache (readerZone.ts). */
   if (app && source.zone !== undefined) app = { ...app, ui: servedZone(app.ui, source.zone) };
   /* This reader's locale, after the same cache: their figures agree with the words they were said (readerLocale.ts). */
@@ -410,7 +405,7 @@ export async function appProjectionRoutes(ctx: RequestContext, source: ResolvedS
   if (path === '/api/pages') {
     const name = registry.list().find((c) => c.id === connectionId!)?.name;
     const mine = configPages.filter((p) => !p.connection || p.connection === connectionId! || p.connection === name);
-    let pages = mine.map((p) => publicDefinition(validatePage(schema!, p)));
+    let pages = mine.map((p) => checkedPage(schema!, p, publicDefinition));
     if (pages.some((page) => page.sections.some((section) => section.kind === 'list' && section.empty?.action))) {
       const host = appForConnection(appHosts ?? [], connectionId!, name);
       const said = host && localizedApp(host.app, source.locale, source.messages);
@@ -449,6 +444,42 @@ const APP_PAGE_READS: PageReadHooks = {
         .app.auth,
     ),
 };
+
+/* The rooms of one payload its reader can open: API-only and broken rooms are absent from the browser payload, and an
+   empty state may only offer a destination the final payload can actually open. The payload is kept per definition and
+   catalog (apps.ts), and this reads nothing else but the guarded App's homes, so it is made once beside it: made per
+   request, its views were new objects each time and nothing kept by them (an address book, their JSON) was found. */
+const opened = new WeakMap<AppPayloadApp, { homes: AppDef | undefined; app: AppPayloadApp }>();
+function openRooms(payload: AppPayloadApp, guardedBy: AppDef | undefined): AppPayloadApp {
+  const kept = opened.get(payload);
+  if (kept && kept.homes === guardedBy) return kept.app;
+  let app = payload;
+  if (guardedBy) {
+    const { problems: _problems, ...visible } = app;
+    app = withoutBrokenViews(visible, homeViews(guardedBy));
+  }
+  app = withAvailableEmptyActions(app);
+  for (const part of Object.values(app)) keepJson(part);
+  opened.set(payload, { homes: guardedBy, app });
+  return app;
+}
+
+/* A page judged against the catalog it is served beside, once per (catalog, page) where the catalog cannot change: the
+   pages here are already the one object source.ts keeps per role (servedPage), and judging every one of them again
+   compiled each of their sections' views, on every load. */
+const checkedPages = new WeakMap<DatabaseSchema, WeakMap<PageDef, PageDef>>();
+function checkedPage(schema: DatabaseSchema, page: PageDef, visible: (page: PageDef) => PageDef): PageDef {
+  if (!fixedViewCatalog(schema)) return visible(validatePage(schema, page));
+  let byPage = checkedPages.get(schema);
+  if (!byPage) checkedPages.set(schema, (byPage = new WeakMap()));
+  let checked = byPage.get(page);
+  if (!checked) {
+    checked = visible(validatePage(schema, page));
+    keepJson(checked);
+    byPage.set(page, checked);
+  }
+  return checked;
+}
 
 /* The definition as one principal may see it, one object per (definition,
    catalog, shape): the App payload is cached on the definition it is given

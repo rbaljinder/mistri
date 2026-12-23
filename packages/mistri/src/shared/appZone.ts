@@ -62,6 +62,10 @@ function zoneFormat(zone: string): Intl.DateTimeFormat {
   return format;
 }
 
+/* The last second each zone's clock was read at, and what it read: one dashboard asks some twenty times within a few
+   milliseconds, each a formatting, and no zone's offset changes inside a second. */
+const zoneSeconds = new Map<string, { second: number; wall: number }>();
+
 /**
  * "Now", as a wall clock in the app's zone: a Date whose local fields read
  * the zone's date and time, which is what `dateWindow` computes with. A
@@ -70,10 +74,16 @@ function zoneFormat(zone: string): Intl.DateTimeFormat {
  */
 export function zonedNow(zone: string | undefined, now: Date = new Date()): Date {
   if (!zone) return now;
+  const second = Math.floor(now.getTime() / 1000);
+  const known = zoneSeconds.get(zone);
+  if (known?.second === second) return new Date(known.wall + now.getMilliseconds());
   try {
     const parts = zoneFormat(zone).formatToParts(now);
     const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
-    return new Date(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'), now.getMilliseconds());
+    const wall = new Date(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second')).getTime();
+    if (zoneSeconds.size >= 64) zoneSeconds.clear();
+    zoneSeconds.set(zone, { second, wall });
+    return new Date(wall + now.getMilliseconds());
   } catch {
     return now;
   }

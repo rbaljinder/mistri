@@ -85,6 +85,7 @@ import { readSqliteTrigger } from './scoped/sqliteTriggers.js';
 import type { ScopeTrigger } from './scoped/scopeTriggers.js';
 import type { TriggerKeyFacts } from './scoped/triggerEffects.js';
 import { EpochCache } from './epochCache.js';
+import { KeptReads } from './sqliteKeptReads.js';
 import { captureRowScope, type RowScope } from '../shared/rowScope.js';
 import { isRuntimeTable } from '../shared/runtimeTables.js';
 import { capturesWrites, type CaptureSource } from './writeCapture.js';
@@ -141,6 +142,7 @@ export class SqliteAdapter implements Adapter {
   /** Opened lazily, only when an edit is actually applied. */
   private writeDb: DatabaseSync | null = null;
   private closed = false;
+  private keptReads?: KeptReads;
   /* Every write on that handle, one at a time. See `Serial`. */
   private writes = new Serial();
   private readonly writeIdentity: string | symbol;
@@ -323,6 +325,7 @@ export class SqliteAdapter implements Adapter {
        a second time — on a wide file that was a statement per table and
        index, on the synchronous driver, with the server frozen for it. */
     this.cachedSchema = markFixedViewCatalog(schema);
+    this.kept()?.learn();
     return schema;
   }
 
@@ -645,14 +648,24 @@ export class SqliteAdapter implements Adapter {
   ): Promise<Array<Record<string, unknown>>> {
     await roundTrip();
     const bound = sqliteParams(params);
-    if (db === this.db && typeof this.writeIdentity === 'string' && stalls(db, text, bound, heavyRelations(this.cachedSchema), aggregate))
-      return readInProcess(this.file, text, bound);
-    const { rows, columns: described } = sqliteAllBigInts(db, text, bound);
-    return scaleRows(
-      rows,
-      described.map((c) => c.name),
-      scalesOf(described),
-    );
+    const read = () => {
+      if (db === this.db && typeof this.writeIdentity === 'string' && stalls(db, text, bound, heavyRelations(this.cachedSchema), aggregate))
+        return readInProcess(this.file, text, bound);
+      const { rows, columns: described } = sqliteAllBigInts(db, text, bound);
+      return scaleRows(
+        rows,
+        described.map((c) => c.name),
+        scalesOf(described),
+      );
+    };
+    /* Only the handle nothing writes through can tell that nothing was written. */
+    return (db === this.db && this.kept()?.through(text, bound, read)) || read();
+  }
+
+  /** What this file's reads answered, until it changes; a memory database keeps none. */
+  private kept(): KeptReads | undefined {
+    if (typeof this.writeIdentity !== 'string') return undefined;
+    return (this.keptReads ??= new KeptReads(this.db));
   }
 
   /**
