@@ -3,7 +3,7 @@
  * scopes and breakdowns in shared/ build their WHERE clauses through it, so
  * it lives here rather than with the adapters that run the statements.
  */
-import { LIKE_ESCAPE, likePattern } from './like.js';
+import { LIKE_ESCAPE, likePattern, wholeLikePattern } from './like.js';
 import type { FilterComputed } from './computedWhere.js';
 import { RequestFault } from './refusal.js';
 
@@ -833,9 +833,10 @@ export function buildWhere(
                Still a parameter — the value never becomes SQL text — so the
                safety argument is unchanged, and still `ESCAPE '#'`, so the
                way to ask for a literal `%` is the same one `contains` uses
-               internally. */
+               internally. An escape with nothing after it is a character too:
+               left alone it fails the statement on PostgreSQL, for some rows only. */
           case 'like':
-            params.push(String(c.value ?? ''));
+            params.push(wholeLikePattern(c.value));
             return pattern(col, c.column);
           default: {
             /* The one field in a structured request that becomes SQL text
