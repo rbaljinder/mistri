@@ -109,6 +109,53 @@ describe('v1.22.0 Shell-First Layouts & Presentations', () => {
     expect(onCloseDetail).toHaveBeenCalledTimes(1);
   });
 
+  test('pinning a record adds it beside those shown, when a filter has taken away the ones pinned first', () => {
+    const rows = [1, 2, 3, 4, 5].map((id) => ({ id, name: `Vendor ${id}` }));
+    const at = (ids: number[]) => (
+      <CompareMatrix
+        table={VENDOR_TABLE}
+        rows={rows.filter((row) => ids.includes(row.id))}
+        spec={{ kind: 'compare', primary: 'name', maxPinned: 3, groups: [{ label: 'About', fields: ['name'] }] } as never}
+      />
+    );
+    const heads = () => screen.getAllByRole('button', { name: /^Vendor \d$/ }).map((button) => button.textContent);
+    const view = render(at([1, 2, 3, 4, 5]));
+    expect(heads()).toEqual(['Vendor 1', 'Vendor 2', 'Vendor 3']);
+    view.rerender(at([3, 4, 5]));
+    expect(heads()).toEqual(['Vendor 3']);
+    fireEvent.click(screen.getByRole('button', { name: /Pin/ }));
+    expect(heads()).toEqual(['Vendor 3', 'Vendor 4']);
+    // None of the pins left: the first records stand in, and one of those can be taken out.
+    view.rerender(at([1, 2]));
+    expect(heads()).toEqual(['Vendor 1', 'Vendor 2']);
+    fireEvent.click(screen.getByRole('button', { name: 'Unpin Vendor 1' }));
+    expect(heads()).toEqual(['Vendor 2']);
+  });
+
+  test('a pane let go by a touch the browser took over is not moved by the next one', () => {
+    const { container } = render(
+      <PaneLayout
+        sidebar={<div>List</div>}
+        main={<div>Record</div>}
+        selected
+        title="Doc A"
+        sidebarLabel="List"
+        mainLabel="Details"
+        contextLabel="Context"
+        emptyMessage="Select a record"
+        resizable
+        labels={{ showContext: 'Show', hideContext: 'Hide', close: 'Close', contextTabs: 'Tabs', closeTab: 'Close tab' }}
+      />,
+    );
+    const width = () => container.querySelector<HTMLElement>('[style*="--pane-sidebar-w"]')!.style.getPropertyValue('--pane-sidebar-w');
+    fireEvent.pointerDown(container.querySelector('.pane-resize-handle')!, { clientX: 100 });
+    fireEvent.pointerMove(window, { clientX: 130 });
+    const held = width();
+    fireEvent.pointerCancel(window);
+    fireEvent.pointerMove(window, { clientX: 180 });
+    expect(width()).toBe(held);
+  });
+
   test('CompareMatrix computes best-in-row, highlights differences, toggles pinned columns, and triggers AI trade-off', () => {
     expect([...findBestIndices([120, 95, 140], 'min')]).toEqual([1]);
     expect([...findBestIndices(['99.9%', '99.99%', '99.5%'], 'max')]).toEqual([1]);

@@ -13,6 +13,7 @@ import {
 import { Icon } from '../Icon.js';
 import { Modal } from '../Modal.js';
 import { handleTablistKeyDown } from './tablistNav.js';
+import { copyText } from '../internal/copyText.js';
 import { cx, toDataTone } from '../internal/cx.js';
 import {
   SafeMediaPreview,
@@ -267,12 +268,12 @@ export function FileLightbox({
 
   const handleCopySnippet = () => {
     if (!currentItem.codePreview) return;
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      void navigator.clipboard.writeText(currentItem.codePreview);
-    }
-    setCopiedCode(true);
-    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => setCopiedCode(false), 1500);
+    void copyText(currentItem.codePreview).then((took) => {
+      if (!took) return;
+      setCopiedCode(true);
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedCode(false), 1500);
+    });
   };
 
   const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {

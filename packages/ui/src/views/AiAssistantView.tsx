@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react';
 import { Icon } from '../Icon.js';
+import { copyText } from '../internal/copyText.js';
 import { cx, isEmptyStateSpec, type EmptyStateSpec } from '../internal/cx.js';
 import { Button, IconButton } from '../primitives/actions.js';
 import { EmptyState, SkeletonCard } from '../primitives/feedback.js';
@@ -631,14 +632,15 @@ export function AiAssistantPanel(rawProps: AiAssistantPanelProps) {
 
   const handleCopyMessage = (msg: AiMessage) => {
     const raw = msg.plainText ?? (typeof msg.content === 'string' ? msg.content : '');
-    if (raw && typeof navigator !== 'undefined' && navigator.clipboard) {
-      void navigator.clipboard.writeText(raw);
-    }
-    setCopiedMessageId(msg.id);
-    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => {
-      setCopiedMessageId((current) => (current === msg.id ? null : current));
-    }, 1500);
+    if (!raw) return;
+    void copyText(raw).then((took) => {
+      if (!took) return;
+      setCopiedMessageId(msg.id);
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedMessageId((current) => (current === msg.id ? null : current));
+      }, 1500);
+    });
   };
 
   const emptyHeading = isEmptyStateSpec(empty) ? empty.title : (legacyProps.emptyTitle ?? 'How can I help?');

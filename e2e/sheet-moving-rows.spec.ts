@@ -32,3 +32,28 @@ test('a change made in the sheet is saved to its own record after the page is tu
   await expect(cells.nth(DUE)).toHaveText(moved);
   await expect(cells.nth(0)).toHaveText(mine[0]);
 });
+
+/* A cut whose text the clipboard was refused cleared the cell all the same, and the value was nowhere. */
+test('a cut clears nothing until the clipboard has it', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto(`${CRM}/task`);
+  await page.getByRole('button', { name: 'Sheet', exact: true }).click();
+  // A task's due date, which may not be empty: that the cut went on to clear it shows as the refusal on the cell.
+  const cell = page.locator('.sheet-grid-row').first().locator('[role=gridcell]').nth(3);
+  const said = await cell.innerText();
+  await page.evaluate(() => {
+    const { clipboard } = navigator;
+    const write = clipboard.writeText.bind(clipboard);
+    let refused = false;
+    clipboard.writeText = (text) => (refused ? write(text) : ((refused = true), Promise.reject(new DOMException('no', 'NotAllowedError'))));
+  });
+  await cell.click();
+  await page.keyboard.press('ControlOrMeta+x');
+  await expect(page.locator('.toast, [data-slot="toast"]').first()).toBeVisible();
+  await expect(cell).toHaveText(said);
+  await expect(cell).not.toHaveAttribute('aria-invalid', 'true');
+
+  await page.keyboard.press('ControlOrMeta+x');
+  await expect(cell).toHaveAttribute('aria-invalid', 'true');
+  expect((await page.evaluate(() => navigator.clipboard.readText())).trim()).toBe(said);
+});

@@ -74,10 +74,13 @@ function useControlsStyle(wanted: boolean): boolean {
   useEffect(() => {
     if (!wanted || controlsStyled) return;
     let live = true;
-    void import('./formControlsStyle.js').then(() => {
-      controlsStyled = true;
-      if (live) setHere(true);
-    });
+    void import('./formControlsStyle.js').then(
+      () => {
+        controlsStyled = true;
+        if (live) setHere(true);
+      },
+      (error: unknown) => console.error("The form controls' style did not load.", error),
+    );
     return () => {
       live = false;
     };

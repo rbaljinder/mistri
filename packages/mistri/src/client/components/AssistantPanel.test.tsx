@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { bridgeShell } from '../../../../../test/shellBridge.js';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { scroller } from '../../../../../test/scroller.js';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -2101,4 +2102,33 @@ test('multimodal attachments: attaches PNG & PDF chips, removes a chip, sends at
       sizeBytes: pdfBytes.length,
     },
   ]);
+});
+
+test('an answer that arrives faster than the panel scrolls is still followed to its end', async () => {
+  const stream = held();
+  turnsAnswer(() => stream.response);
+  const { baseElement } = draw(<AssistantPanel app="compass" record={false} onClose={() => {}} />);
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Message the assistant' }), 'Tell me{Enter}');
+  await screen.findByText('Working…');
+  const body = baseElement.querySelector('.assistant-body')!;
+  const box = scroller(body, 200, 1000);
+  stream.say('conversation', { id: 'c1', title: 'Long', person: 1 });
+  stream.say('text', { delta: 'first ' });
+  await screen.findByText(/first/);
+  await waitFor(() => expect(body.scrollTop).toBe(800));
+  // More of it is in the panel before the browser tells of that scroll.
+  box.grow(2000);
+  fireEvent.scroll(body);
+  stream.say('text', { delta: 'second ' });
+  await screen.findByText(/second/);
+  await waitFor(() => expect(body.scrollTop).toBe(1800));
+  // A reader who scrolls up to read is left there.
+  body.scrollTop = 500;
+  fireEvent.scroll(body);
+  stream.say('text', { delta: 'third' });
+  await screen.findByText(/third/);
+  stream.say('done', { state: 'idle', tokens: 1 });
+  stream.end();
+  await waitFor(() => expect(screen.queryByText('Working…')).toBeNull());
+  expect(body.scrollTop).toBe(500);
 });

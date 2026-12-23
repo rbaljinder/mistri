@@ -60,8 +60,17 @@ function acrossColumn(table: TableMeta, name: string): (ColumnMeta & { allowed?:
 
 type Words = typeof import('./conditionWords.js');
 let words: Words | undefined;
-let arriving: Promise<Words> | undefined;
-const load = () => (arriving ??= import('./conditionWords.js').then((module) => (words = module)));
+let arriving: Promise<Words | undefined> | undefined;
+const load = () =>
+  (arriving ??= import('./conditionWords.js').then(
+    (module) => (words = module),
+    (error: unknown) => {
+      // Forgotten, so the next surface that asks fetches them again; until then a condition is said as written.
+      arriving = undefined;
+      console.error('The condition words did not load.', error);
+      return undefined;
+    },
+  ));
 
 /** What a surface says conditions with: the App's words once loaded, else the language as written. */
 interface ConditionWords {
@@ -93,16 +102,18 @@ export function useConditionWords(table: TableMeta | undefined, texts: readonly 
   const base = appSpeaker(table);
   const asks = !!base && texts.some((text) => text.trim());
   const [, arrived] = useState(0);
+  // As they were when this was drawn: words that arrive before the effect runs have still to be said.
+  const here = words !== undefined;
   useEffect(() => {
-    if (!asks || words) return;
+    if (!asks || here) return;
     let live = true;
-    void load().then(() => {
-      if (live) arrived((n) => n + 1);
+    void load().then((loaded) => {
+      if (live && loaded) arrived((n) => n + 1);
     });
     return () => {
       live = false;
     };
-  }, [asks]);
+  }, [asks, here]);
   const loaded = base ? words : undefined;
   const wanted =
     base && loaded

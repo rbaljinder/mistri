@@ -12,7 +12,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { api, go, rowView } from '@mistriwork/kit/client/core.js';
+import { api, go, rowView, toast } from '@mistriwork/kit/client/core.js';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
 import { inboxEntry } from '../publicAddress.js';
 import { Button } from '@mistriwork/ui/Button.js';
@@ -69,6 +69,9 @@ function useMarkRead() {
     }
   };
 }
+
+/** A mark the server did not take, said: the notice stays unread, and a button that did nothing would not say why. */
+const refusedMark = (error: unknown) => toast((error as Error).message, 'error');
 
 /** Open a notice's record, read now. A mark that fails still opens the record: the notice stays unread, which is true. */
 function useOpenNotice() {
@@ -133,7 +136,7 @@ export function InboxMenu({ onClose }: { onClose: () => void }) {
       <div className="inbox-menu-head">
         <span className="inbox-menu-title">{say('notifications')}</span>
         {unread > 0 && (
-          <DropItem className="inbox-menu-mark" closeOnClick={false} onClick={() => void mark({ all: true })}>
+          <DropItem className="inbox-menu-mark" closeOnClick={false} onClick={() => void mark({ all: true }).catch(refusedMark)}>
             {say('markAllRead')}
           </DropItem>
         )}
@@ -194,8 +197,9 @@ function EmailChoice({ on }: { on: boolean }) {
     } catch (error) {
       setFailed((error as Error).message);
     } finally {
-      setSaving(false);
+      // Read again before the box is given back: until then it says the choice just replaced.
       await client.invalidateQueries({ queryKey: [INBOX_QUERY] });
+      setSaving(false);
     }
   };
   return (
@@ -240,6 +244,8 @@ export function InboxRoom() {
     setMarking(true);
     try {
       await mark({ all: true });
+    } catch (error) {
+      refusedMark(error);
     } finally {
       setMarking(false);
     }
@@ -344,7 +350,12 @@ export function InboxRoom() {
                   <NoticeText notice={notice} />
                 </button>
                 {!notice.read && (
-                  <Button variant="ghost" size="sm" className="inbox-mark" onClick={() => void mark({ ids: [notice.id] })}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="inbox-mark"
+                    onClick={() => void mark({ ids: [notice.id] }).catch(refusedMark)}
+                  >
                     {say('markRead')}
                     <span className="visually-hidden">: {notice.title}</span>
                   </Button>

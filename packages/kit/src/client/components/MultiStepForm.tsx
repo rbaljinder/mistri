@@ -22,9 +22,16 @@ let intakeStyled = false;
 let intakeStyling: Promise<void> | undefined;
 /** Fetch the intake style's sheets; resolves once they apply. A host that knows it draws the style asks first. */
 export function loadIntakeStyle(): Promise<void> {
-  intakeStyling ??= import('./intakeStyle.js').then(() => {
-    intakeStyled = true;
-  });
+  intakeStyling ??= import('./intakeStyle.js').then(
+    () => {
+      intakeStyled = true;
+    },
+    (error: unknown) => {
+      // Forgotten, so the next form asks again. This one is drawn undressed: it can still be filled in and sent.
+      intakeStyling = undefined;
+      console.error('The intake style did not load.', error);
+    },
+  );
   return intakeStyling;
 }
 // Inputs whose Enter is their own: a box toggled, a button pressed, a file chosen.

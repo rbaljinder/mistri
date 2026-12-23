@@ -63,6 +63,17 @@ async function pages<T>(read: (after?: string) => Promise<{ items: readonly T[];
 
 export function createTeamAccess(): TeamAccess {
   let held: Held | null = null;
+  /* Loads run side by side (a refetch, and the one an action asks for): the last one begun is the one held, whichever
+     answers last. An older one kept in its place would name versions the action before it has moved on. */
+  let begun = 0;
+  let kept = 0;
+  const hold = (load: number, next: Held | null): Held | null => {
+    if (load > kept) {
+      kept = load;
+      held = next;
+    }
+    return next;
+  };
 
   const target = (): { owner: SessionIdentitySnapshot; tenantId: string } | null => {
     const owner = captureSessionIdentity();
@@ -72,8 +83,9 @@ export function createTeamAccess(): TeamAccess {
   };
 
   const load = async (): Promise<Held | null> => {
+    const mine = ++begun;
     const at = target();
-    if (!at) return (held = null);
+    if (!at) return hold(mine, null);
     const { owner, tenantId } = at;
     const next: Held = {
       owner,
@@ -139,7 +151,7 @@ export function createTeamAccess(): TeamAccess {
         }
       }
     }
-    return (held = next);
+    return hold(mine, next);
   };
 
   /* The members' names, for a reader the administration lists nothing for. Each row is read field by field: whatever

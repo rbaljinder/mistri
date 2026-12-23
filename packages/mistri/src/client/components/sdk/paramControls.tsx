@@ -345,6 +345,8 @@ export function Search({
   useEffect(() => {
     // The address moved by itself, not by this box's own write: the box says what it now says.
     if ((current ?? '') === written.current) return;
+    // Words typed just before it are of the address that was: said late, they would undo the move out of sight.
+    clearTimeout(timer.current);
     written.current = current ?? '';
     setText(current ?? '');
   }, [current]);

@@ -24,6 +24,7 @@ import { Empty } from './Notes.js';
 import { Value } from './Value.js';
 import { listColumn } from './listColumn.js';
 import type { ColumnMeta } from '@mistriwork/engine/shared/schema.js';
+import { readFoot, toFoot, type Foot } from '@mistriwork/ui/foot.js';
 import { say } from '../copy/record/components/PageTimeline.js';
 import { useReactionTally, type ReactionEntry, type ReactionTally } from './reactionTally.js';
 import type { TimelineReactions } from '@mistriwork/engine/shared/pageModel.js';
@@ -198,7 +199,7 @@ export function TimelineSection({ section, plan, base, recordKey }: SlotProps) {
      drawn then is a new one the first scroll never saw. */
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   /* Whether the reader is at the foot: the box keeps them there while it settles, and leaves them where they scrolled. */
-  const atFoot = useRef(true);
+  const foothold = useRef<Foot>({ at: true, top: 0 });
   /* A row's line and detail are values of their stream's table, dressed by its display rules and drawn by its
      value components as a grid cell is; `table` is whose rules they are. */
   /* "Show more" asks for another `limit` rows of every stream, on demand: the first page is the rows the page's
@@ -311,7 +312,7 @@ export function TimelineSection({ section, plan, base, recordKey }: SlotProps) {
        little shorter than its most, by less than one message, for that edge to fall where a message (or a day) starts.
        Only while the reader is at the foot; their own scroll is theirs. */
     const foot = () => {
-      if (!atFoot.current) return;
+      if (!foothold.current.at) return;
       box.style.maxHeight = '';
       const room = box.clientHeight,
         whole = box.scrollHeight;
@@ -336,12 +337,12 @@ export function TimelineSection({ section, plan, base, recordKey }: SlotProps) {
         const height = edge === undefined ? room : Math.round(whole - edge);
         if (height < room) box.style.maxHeight = `${height}px`;
       }
-      box.scrollTop = box.scrollHeight;
+      toFoot(box, foothold.current);
     };
-    atFoot.current = true;
+    foothold.current.at = true;
     foot();
     const read = () => {
-      atFoot.current = box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+      readFoot(box, foothold.current, 2);
     };
     box.addEventListener('scroll', read, { passive: true });
     const settle = new ResizeObserver(foot);
@@ -355,8 +356,8 @@ export function TimelineSection({ section, plan, base, recordKey }: SlotProps) {
   // A message added (the reader's own, or one that arrived) takes the reader to the foot, where it is.
   useLayoutEffect(() => {
     if (!conversation || !scroller) return;
-    atFoot.current = true;
-    scroller.scrollTop = scroller.scrollHeight;
+    foothold.current.at = true;
+    toFoot(scroller, foothold.current);
   }, [conversation, scroller, data.data]);
   /* Reactions are counted for the entries on the page, once they are known: one read for all of them. */
   const entries = [...new Set((data.data?.rows ?? []).flatMap((r) => (r.entry && !isEvent(r) ? [r.entry.value] : [])))];

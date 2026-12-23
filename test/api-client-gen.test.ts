@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { loadApp } from '../packages/mistri/src/server/app/apps.js';
 import { createAppAuth } from '../packages/mistri/src/server/auth/auth.js';
@@ -324,3 +325,96 @@ export async function use(baseUrl: string, token: string) {
     assert.equal(await s.closed, 0);
   },
 );
+
+/** A small document with one stream, its generated client loaded as a module. */
+async function streamClient(t: TestContext) {
+  const doc = {
+    openapi: '3.1.0',
+    'x-mistri-document': 'app-api',
+    info: { title: 'Desk', version: '1' },
+    servers: [{ url: '/v1' }],
+    paths: {
+      '/events': {
+        get: {
+          operationId: 'events',
+          parameters: [],
+          responses: { 200: { description: 'stream', content: { 'text/event-stream': { schema: { type: 'string' } } } } },
+        },
+      },
+    },
+  };
+  const dir = mkdtempSync(join(tmpdir(), 'mistri-stream-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'client.ts'), renderApiClient(doc));
+  return (await import(pathToFileURL(join(dir, 'client.ts')).href)) as {
+    createClient: (options: object) => {
+      events(args?: { signal?: AbortSignal; reconnectMs?: number }): AsyncIterable<{ id?: string; data: unknown }>;
+    };
+  };
+}
+
+/** One connection's body: the events, then how it ends. `cancelled` is whether the reader closed it. */
+function streamBody(events: string[], end: 'close' | 'drop' | 'open') {
+  const said = { cancelled: false };
+  let at = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (at < events.length) return controller.enqueue(new TextEncoder().encode(events[at++]!));
+      if (end === 'close') controller.close();
+      else if (end === 'drop') controller.error(new TypeError('network error'));
+      else return new Promise(() => {});
+    },
+    cancel() {
+      said.cancelled = true;
+    },
+  });
+  return { said, answer: () => new Response(body, { status: 200 }) };
+}
+
+test('a generated stream opens again from its last event after the network drops it or the server is away', async (t) => {
+  const { createClient } = await streamClient(t);
+  const asked: Array<string | null> = [];
+  const last = streamBody(['id: 3\ndata: 3\n\n'], 'open');
+  const answers: Array<() => Response> = [
+    streamBody(['id: 1\ndata: 1\n\n'], 'drop').answer,
+    () => {
+      throw new TypeError('fetch failed');
+    },
+    () => new Response('restarting', { status: 503 }),
+    streamBody(['id: 2\ndata: 2\n\n'], 'close').answer,
+    last.answer,
+  ];
+  const client = createClient({
+    baseUrl: 'http://desk.test/v1',
+    token: 't',
+    fetch: async (_url: URL, init: RequestInit) => {
+      asked.push(new Headers(init.headers).get('last-event-id'));
+      return answers.shift()!();
+    },
+  });
+  const got: unknown[] = [];
+  for await (const event of client.events({ reconnectMs: 100 })) {
+    got.push(event.data);
+    if (got.length === 3) break;
+  }
+  assert.deepEqual(got, [1, 2, 3]);
+  assert.deepEqual(asked, [null, '1', '1', '1', '2']);
+  // Leaving the loop closes the connection, with no signal given.
+  await new Promise((done) => setImmediate(done));
+  assert.equal(last.said.cancelled, true);
+});
+
+test('a generated stream throws a first connection that fails, a refusal at any time, and a drop when it is not to reconnect', async (t) => {
+  const { createClient } = await streamClient(t);
+  const run = async (answers: Array<() => Response>, reconnectMs = 100) => {
+    const client = createClient({ baseUrl: 'http://desk.test/v1', token: 't', fetch: async () => answers.shift()!() });
+    for await (const _event of client.events({ reconnectMs }));
+  };
+  const fail = () => {
+    throw new TypeError('fetch failed');
+  };
+  await assert.rejects(run([fail]), /fetch failed/);
+  await assert.rejects(run([() => new Response('', { status: 503 })]), { name: 'ApiError' });
+  await assert.rejects(run([streamBody(['data: 1\n\n'], 'close').answer, () => new Response('', { status: 401 })]), { name: 'ApiError' });
+  await assert.rejects(run([streamBody(['data: 1\n\n'], 'drop').answer], 0), /network error/);
+});

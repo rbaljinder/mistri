@@ -423,7 +423,7 @@ test('tabs start on the first tab that is not disabled', () => {
   expect(screen.getByRole('tab', { name: 'Two' })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('CopyField renders a labeled truncating field, copies to clipboard, confirms briefly for 1.8s, and is unified across exports', () => {
+test('CopyField renders a labeled truncating field, copies to clipboard, confirms briefly for 1.8s, and is unified across exports', async () => {
   expect(CopyField).toBe(PrimitiveCopyField);
   const propsCheck: CopyFieldProps = {
     value: 'https://api.northstarops.io/v1/webhooks/wh_9f8a2c',
@@ -454,6 +454,8 @@ test('CopyField renders a labeled truncating field, copies to clipboard, confirm
     fireEvent.click(trigger);
     expect(writeText).toHaveBeenCalledWith(propsCheck.value);
     expect(onCopy).toHaveBeenCalledWith(propsCheck.value);
+    // Said once the clipboard has answered.
+    await act(async () => {});
     expect(screen.getByRole('button', { name: 'Copied' })).toHaveAttribute('data-copied', 'true');
 
     act(() => {
@@ -474,7 +476,7 @@ test('CopyField renders a labeled truncating field, copies to clipboard, confirm
   }
 });
 
-test('CopyField supports omitting label, disabling monospace, custom labels, and missing clipboard', () => {
+test('CopyField supports omitting label, disabling monospace, custom labels, and missing clipboard', async () => {
   const originalClipboard = navigator.clipboard;
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
@@ -489,7 +491,12 @@ test('CopyField supports omitting label, disabling monospace, custom labels, and
     expect(container.querySelector('.nx-copy-field-value')).not.toHaveAttribute('data-mono');
     fireEvent.click(screen.getByRole('button', { name: 'Copy key' }));
     expect(onCopy).toHaveBeenCalledWith('plain-token');
-    expect(screen.getByRole('button', { name: 'Saved' })).toBeInTheDocument();
+    // With no clipboard nothing was copied, so nothing says it was.
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: 'Saved' })).toBeNull();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy key' }));
+    expect(await screen.findByRole('button', { name: 'Saved' })).toBeInTheDocument();
   } finally {
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,

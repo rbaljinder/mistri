@@ -27,3 +27,16 @@ export function likePattern(value: unknown, op: 'contains' | 'startsWith' | 'end
   if (op === 'endsWith') return `%${literal}`;
   return `%${literal}%`;
 }
+
+/**
+ * A pattern somebody wrote whole (`like`), with an escape at its very end read as the character itself: `50#` is
+ * `50##`. An escape escapes what follows it, so a last one on its own says nothing, and the engines part over it.
+ * SQLite matches no row. PostgreSQL refuses the statement (22025), and only once a value has matched everything
+ * before the escape, so the refusal told of rows the read may not show.
+ */
+export function wholeLikePattern(value: unknown): string {
+  const pattern = String(value ?? '');
+  let start = pattern.length;
+  while (start > 0 && pattern[start - 1] === LIKE_ESCAPE) start -= 1;
+  return (pattern.length - start) % 2 ? `${pattern}${LIKE_ESCAPE}` : pattern;
+}

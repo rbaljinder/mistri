@@ -243,9 +243,15 @@ export function TenantSso({
   }, [load]);
 
   const copyValue = async (key: string, value: string) => {
-    if (!navigator.clipboard) return;
-    await navigator.clipboard.writeText(value);
-    setCopiedKey(key);
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+    } catch {
+      setCopiedKey(null);
+      const refused = { ok: false, text: say('common.theBrowserRefusedClipboard') };
+      if (key === 'scimToken') setScimStatus(refused);
+      else setProviderStatus(refused);
+    }
   };
 
   const saveProvider = async (event: FormEvent) => {

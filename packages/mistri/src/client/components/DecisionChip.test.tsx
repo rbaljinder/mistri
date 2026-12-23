@@ -164,6 +164,15 @@ describe('granted', () => {
     expect(settleCalls()).toEqual([]);
   });
 
+  test('an Accept that fails outright is said, and can be pressed again', async () => {
+    revision.mockRejectedValueOnce(new Error('The connection was lost.')).mockResolvedValue(4);
+    draw();
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    expect(toast).toHaveBeenCalledWith('The connection was lost.', 'error');
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    expect(approve).toHaveBeenCalledOnce();
+  });
+
   test('a command that closed without applying tells the server nothing', async () => {
     handle.run.mockResolvedValue({ status: 'closed' });
     draw();

@@ -6,6 +6,7 @@
 
 import * as React from 'react';
 import { Icon } from '../Icon.js';
+import { copyText } from '../internal/copyText.js';
 import { cx } from '../internal/cx.js';
 import { FieldControlBridge, wrapWithField, type FieldFrameProps } from './fieldShell.js';
 
@@ -228,11 +229,13 @@ export function CodeEditor(props: CodeEditorProps): React.JSX.Element {
   };
 
   const handleCopy = () => {
-    if (!code || typeof navigator === 'undefined' || !navigator.clipboard) return;
-    void navigator.clipboard.writeText(code);
-    setCopied(true);
-    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
+    if (!code) return;
+    void copyText(code).then((took) => {
+      if (!took) return;
+      setCopied(true);
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
+    });
   };
 
   const minHeightCss = typeof minHeight === 'number' ? `${minHeight}px` : minHeight;

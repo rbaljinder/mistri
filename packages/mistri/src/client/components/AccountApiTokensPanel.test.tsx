@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { AccountApiTokensPanel } from './AccountApiTokensPanel.js';
 
@@ -108,5 +108,20 @@ describe('AccountApiTokensPanel', () => {
     expect(await screen.findByText('API key revoked.')).toBeInTheDocument();
     expect(fetcher.mock.calls.some(([u, i]) => u === '/api/auth/api-tokens/tok-existing' && i?.method === 'DELETE')).toBe(true);
     expect(screen.getByText('Revoked')).toBeInTheDocument();
+  });
+
+  test('the list read as the panel opened, answered after a key was made, does not take the key off', async () => {
+    const answered = vi.mocked(fetch).getMockImplementation()!;
+    let first: ((value: Response) => void) | undefined;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => (first = resolve)));
+    const before = [...tokens];
+    render(<AccountApiTokensPanel eligibleRoles={['viewer']} />);
+    vi.mocked(fetch).mockImplementation(answered);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Key label'), 'CI script');
+    await user.click(screen.getByRole('button', { name: 'Create API key' }));
+    expect(await screen.findByText('CI script')).toBeInTheDocument();
+    await act(async () => first!(jsonReply({ tokens: before })));
+    expect(screen.getByText('CI script')).toBeInTheDocument();
   });
 });

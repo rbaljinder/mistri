@@ -201,18 +201,16 @@ import '@mistriwork/agent-ui/style.css';
 import { AgentDagView, useAgentDagStream } from '@mistriwork/agent-ui/agent-dag';
 
 export function RunPanel({ runId }: { runId: string }) {
-  const { state, connected, error } = useAgentDagStream({
+  const { state, connected } = useAgentDagStream({
     url: `/api/runs/${runId}/stream`,
   });
-
-  if (error) return <p role="alert">Stream disconnected: {error}</p>;
 
   return (
     <AgentDagView
       nodes={state.nodes}
       totalTokens={state.totalTokens}
       totalCostUsd={state.totalCostUsd}
-      statusLabel={connected ? 'Streaming live' : 'Complete'}
+      statusLabel={state.completed ? 'Complete' : connected ? 'Streaming live' : 'Disconnected'}
     />
   );
 }

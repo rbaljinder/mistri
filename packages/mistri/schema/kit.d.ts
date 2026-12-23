@@ -2013,7 +2013,7 @@ export interface CopyFieldProps extends CleanElementProps<'div', 'children' | 'o
     label?: string;
     /** Trigger label before copy (`'Copy'` default). */
     copyLabel?: string;
-    /** Trigger label shown briefly after copying (`'Copied'` default). */
+    /** Trigger label shown briefly once the clipboard has taken the value (`'Copied'` default). */
     copiedLabel?: string;
     /** Render the displayed value in the monospace code face (`true` default). */
     monospace?: boolean;

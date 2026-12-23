@@ -135,6 +135,8 @@ export function PublicGuard({ widget, handle }: { widget?: ChallengeWidget; hand
       gone = true;
       if (id.current !== undefined) apiOf(widget)?.remove?.(id.current);
       id.current = undefined;
+      /* Its token goes with it: no widget is left to say when it expires, and the one drawn next brings its own. */
+      token.current = undefined;
     };
   }, [widget?.script, widget?.api, widget?.siteKey, widget?.action]);
 

@@ -310,7 +310,15 @@ export function SignIn({
     first.current?.focus();
   }, [mode, otpEmail, twoFactorBackup]);
 
+  /* Which form is on screen, counted: an answer that lands after the person went to another is not that form's. */
+  const step = useRef(0);
+  const asked = () => step.current;
+  const refusedHere = (error: unknown, _asked: unknown, at: number | undefined) => {
+    if (at === step.current) refused(error);
+  };
+
   const go = (next: Mode) => {
+    step.current += 1;
     setProblems({});
     setFormProblem('');
     setSentTo('');
@@ -355,7 +363,8 @@ export function SignIn({
       }
       reload();
     },
-    onError: refused,
+    onMutate: asked,
+    onError: refusedHere,
   });
 
   const passkeySignIn = useMutation({
@@ -377,32 +386,37 @@ export function SignIn({
 
   const magicLink = useMutation({
     mutationFn: (address: string) => post('/api/auth/sign-in/magic-link', { email: address, callbackURL: window.location.href }),
-    onSuccess: (_data, address) => setSentTo(address),
-    onError: refused,
+    onMutate: asked,
+    onSuccess: (_data, address: string, at) => at === step.current && setSentTo(address),
+    onError: refusedHere,
   });
 
   const otpSend = useMutation({
     mutationFn: (address: string) => post('/api/auth/email-otp/send-verification-otp', { email: address, type: 'sign-in' }),
-    onSuccess: (_data, address) => {
+    onMutate: asked,
+    onSuccess: (_data, address: string, at) => {
+      if (at !== step.current) return;
       setProblems({});
       setFormProblem('');
       setOtpEmail(address);
     },
-    onError: refused,
+    onError: refusedHere,
   });
 
   const otpVerify = useMutation({
     mutationFn: ({ address, code }: { address: string; code: string }) =>
       post('/api/auth/sign-in/email-otp', { email: address, otp: code }),
+    onMutate: asked,
     onSuccess: reload,
-    onError: refused,
+    onError: refusedHere,
   });
 
   const twoFactorVerify = useMutation({
     mutationFn: ({ code, backup }: { code: string; backup: boolean }) =>
       post(backup ? '/api/auth/two-factor/verify-backup-code' : '/api/auth/two-factor/verify-totp', { code }),
+    onMutate: asked,
     onSuccess: reload,
-    onError: refused,
+    onError: refusedHere,
   });
 
   const social = useMutation({
@@ -421,29 +435,35 @@ export function SignIn({
             errorCallbackURL: window.location.href,
             ...(hint ? { loginHint: hint } : {}),
           }),
-    onSuccess: (data) => {
-      if (typeof data.url === 'string') window.location.href = data.url;
+    onMutate: asked,
+    onSuccess: (data, _asked, at) => {
+      if (at === step.current && typeof data.url === 'string') window.location.href = data.url;
     },
-    onError: (error) => setFormProblem((error as Error).message),
+    onError: (error, _asked, at) => {
+      if (at === step.current) setFormProblem((error as Error).message);
+    },
   });
 
   /* "Sign in with your work email": the address's domain names its organization's provider, and the
      sign-in goes there with the address as a hint. */
   const realm = useMutation({
     mutationFn: async (address: string) => ({ address, found: await post('/api/auth/work-email', { email: address }) }),
-    onSuccess: ({ address, found }) => {
+    onMutate: asked,
+    onSuccess: ({ address, found }, _asked, at) => {
+      if (at !== step.current) return;
       // The answer names the provider and its kind; the kind says which sign-in starts there.
       if (typeof found.provider === 'string')
         social.mutate({ provider: `${found.kind === 'saml' ? 'saml' : 'oidc'}:${found.provider}`, hint: address });
       else setFormProblem(say('noOrganizationSignsIn', { app: info.app, domain: address.slice(address.lastIndexOf('@') + 1) }));
     },
-    onError: refused,
+    onError: refusedHere,
   });
 
   const recovery = useMutation({
     mutationFn: (address: string) => post('/api/auth/request-password-reset', { email: address, redirectTo: resetReturn() }),
-    onSuccess: (_data, address) => setSentTo(address),
-    onError: refused,
+    onMutate: asked,
+    onSuccess: (_data, address: string, at) => at === step.current && setSentTo(address),
+    onError: refusedHere,
   });
 
   const choosing = useMutation({
@@ -937,6 +957,7 @@ export function SignIn({
                 variant="ghost"
                 className="signin-flip"
                 onClick={() => {
+                  step.current += 1;
                   setOtpEmail('');
                   setProblems({});
                   setFormProblem('');

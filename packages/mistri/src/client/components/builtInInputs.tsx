@@ -15,7 +15,7 @@
  * keyboard and a screen reader get the browser's own control; the stars are
  * a radio group, one tab stop, the arrow keys moving the pick.
  */
-import { useEffect, useId, useRef, useState, type ComponentType, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type PointerEvent } from 'react';
 import { Button } from '@mistriwork/ui/Button.js';
 import { api } from '@mistriwork/kit/client/core.js';
 import { pageBridge } from '@mistriwork/kit/client/uiBridge.js';
@@ -207,13 +207,12 @@ const jsonText = (value: unknown) =>
  */
 function JsonInput({ value, onChange, id, describedBy, invalid, disabled, required, label }: InputProps) {
   const shown = jsonText(value);
-  const [problem, setProblem] = useState(() => jsonProblem(shown));
+  /* Read from the text on show, not kept from the last key: a value put here since (a reset, a copy of another row) is
+     judged as itself. */
+  const problem = useMemo(() => jsonProblem(shown), [shown]);
   const problemId = useId();
   const rows = Math.min(16, Math.max(4, shown.split('\n').length + 1));
-  const change = (next: string) => {
-    setProblem(jsonProblem(next));
-    onChange(next.trim() ? next : null);
-  };
+  const change = (next: string) => onChange(next.trim() ? next : null);
   return (
     <span className="json-input">
       <textarea
