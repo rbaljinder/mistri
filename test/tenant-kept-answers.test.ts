@@ -18,6 +18,8 @@ import { pathToFileURL } from 'node:url';
 import { after, describe, test, type TestContext } from 'node:test';
 import type { ConnectionConfig } from '../packages/engine/src/server/connections.js';
 import { keptAnswerCount } from '../packages/engine/src/server/http/keptAnswers.js';
+import { provisionPostgresRecordHistory } from '../packages/mistri/src/adapters/history/postgresRecordHistory.js';
+import { provisionSqliteRecordHistory } from '../packages/mistri/src/adapters/history/sqliteRecordHistory.js';
 import { loadApp } from '../packages/mistri/src/server/app/apps.js';
 import { createAppAuth } from '../packages/mistri/src/server/auth/auth.js';
 import { provisionPostgresReadAudit } from '../packages/mistri/src/adapters/readAudit/postgresReadAudit.js';
@@ -37,17 +39,26 @@ const password = 'Disposable-local-password-123!';
 const binding = { appId, source: { id: 'business', connection: 'kept-business' }, storeId: 'kept-tenants-store' };
 const DATABASE = `kept_answers_${randomUUID().replaceAll('-', '')}`;
 const RUNTIME_ROLE = `kept_runtime_${randomUUID().slice(0, 8)}`;
-const TABLES = ['kept_item', 'kept_zone'];
+const TABLES = ['kept_note', 'kept_item', 'kept_zone'];
 const SETUP = `
   CREATE TABLE kept_item (id text NOT NULL PRIMARY KEY, tenant_id text NOT NULL, keeper text NOT NULL, name text NOT NULL, due date);
   CREATE TABLE kept_zone (id text NOT NULL PRIMARY KEY, tenant_id text NOT NULL, name text NOT NULL);
+  CREATE TABLE kept_note (id text NOT NULL PRIMARY KEY, tenant_id text NOT NULL, item_id text NOT NULL REFERENCES kept_item(id), name text NOT NULL, due date);
   INSERT INTO kept_item VALUES ('n1','north','ann','North one','2020-01-01'), ('n2','north','ben','North two','2020-01-02'),
     ('s1','south','ann','South one','2020-01-01');
-  INSERT INTO kept_zone VALUES ('z1','north','Hall'), ('z2','south','Yard');`;
+  INSERT INTO kept_zone VALUES ('z1','north','Hall'), ('z2','south','Yard');
+  INSERT INTO kept_note VALUES ('m1','north','n1','Note one','2020-01-01'), ('m2','south','s1','Note south','2020-01-01');`;
 
 type Answer = { status: number; headers: Headers; text: string; body: Record<string, unknown> };
+/** A page's answer but for how long each part took, its parts in one order: they are listed as they come back. */
+const comparable = (answer: Answer) => {
+  const said = JSON.parse(answer.text, (key, value: unknown) => (key === 'ms' ? 0 : value)) as { reads: unknown[] };
+  return { ...said, reads: said.reads.map((part) => JSON.stringify(part)).sort() };
+};
 type Role = 'member' | 'keeper' | 'plain';
 const list = { q: 'item', limit: 50 };
+/** The page of one item: its fields, and its notes. */
+const record = (id: string, more: object = {}) => ({ page: 'items', key: { id }, rows: 10, ...more });
 const names = (answer: Answer) => {
   assert.equal(answer.status, 200, answer.text);
   return (answer.body.rows as Array<{ name: string }>).map((row) => row.name).sort();
@@ -56,7 +67,7 @@ const names = (answer: Answer) => {
 async function deploy(
   t: TestContext,
   dialect: TenantDialect,
-  options: { audited?: boolean; relay?: LatencyProxy; zoned?: boolean; backstop?: boolean } = {},
+  options: { audited?: boolean; relay?: LatencyProxy; zoned?: boolean; backstop?: boolean; history?: boolean; notes?: string } = {},
 ) {
   const engine = await openTenantEngine(dialect, { tables: TABLES, sqlite: SETUP, postgres: SETUP, database: DATABASE });
   const closing: Array<() => unknown> = [() => engine.close()];
@@ -95,9 +106,20 @@ async function deploy(
         fields: { read: ['id', 'keeper', 'name', 'due'], write: ['id', 'keeper', 'name', 'due'] },
         ...(options.audited ? { audit: { reads: true } } : {}),
       },
+      note: { physical: engine.id('kept_note'), owner: 'tenant', fields: { read: ['id', 'item_id', 'name', 'due'] } },
       zone: { physical: engine.id('kept_zone'), owner: 'tenant', fields: { read: ['id', 'name'] } },
     },
     views: { items: { kind: 'list', from: 'item' }, zones: { kind: 'list', from: 'zone' } },
+    pages: {
+      items: {
+        base: 'item',
+        sections: [
+          { kind: 'fields', show: ['name'] },
+          { kind: 'list', from: 'note', whose: 'item_id', show: ['name'], ...(options.notes ? { query: options.notes } : {}) },
+          ...(options.history ? [{ kind: 'history' }] : []),
+        ],
+      },
+    },
     home: 'items',
     nav: ['items', 'zones'],
     // Each tenant's days are counted in the zone its own row names, so a row is read before any question is.
@@ -110,15 +132,20 @@ async function deploy(
     `const rows = (principal) => ({
        item: principal.roles.includes('keeper') ? { groups: [[{ column: 'keeper', op: '=', value: principal.membershipId.split(':')[1] }]] } : true,
        zone: true,
+       note: true,
      });
      export default { kind: 'tenant', appId: ${JSON.stringify(appId)}, storeId: ${JSON.stringify(binding.storeId)},
-       ownership: { item: { kind: 'tenant', column: 'tenant_id' }, zone: { kind: 'tenant', column: 'tenant_id' } },
+       ownership: { item: { kind: 'tenant', column: 'tenant_id' }, zone: { kind: 'tenant', column: 'tenant_id' }, note: { kind: 'tenant', column: 'tenant_id' } },
        resolveMembershipRows: rows, resolveRows: rows };`,
   );
   const loaded = await loadApp(appPath);
   if (options.audited) {
     if (dialect === 'postgres') await provisionPostgresReadAudit(engine.url);
     else provisionSqliteReadAudit(engine.path);
+  }
+  if (options.history) {
+    if (dialect === 'postgres') await provisionPostgresRecordHistory(engine.url);
+    else provisionSqliteRecordHistory(engine.path);
   }
   /* Under the backstop the server reads as a role PostgreSQL's row security binds to the tenant its snapshot names. */
   let roles: Pick<ConnectionConfig, 'url' | 'owner' | 'backstop'> | undefined;
@@ -217,7 +244,7 @@ async function deploy(
     const ask = async (path: string, body: unknown) => {
       counter.clear();
       const answer = await call(select(path), body, lease);
-      const read = counter.requests.flatMap((request) => request.statements).filter((text) => /kept_(item|zone)/.test(text)).length;
+      const read = counter.requests.flatMap((request) => request.statements).filter((text) => /kept_(item|zone|note)/.test(text)).length;
       return Object.assign(answer, { read });
     };
     return {
@@ -375,6 +402,102 @@ for (const { dialect, skip } of TENANT_DIALECTS)
       for (let i = 0; i < 6; i++) assert.deepEqual(names(await ann.ask('/api/run', today)), []);
       await engine.exec('UPDATE kept_zone SET name = ? WHERE id = ?', [ahead, 'z1']);
       assert.deepEqual(names(await ann.ask('/api/run', today)), ['North one']);
+    });
+
+    const page = '/api/pages/compose';
+    test('is a whole record page, the one worked out, until a commit to any part of it', async (t) => {
+      const { engine, enter } = await deploy(t, dialect);
+      const ann = await enter('ann', 'north', 'member');
+      const first = await ann.ask(page, record('n1'));
+      assert.equal(first.status, 200, first.text);
+      assert.match(first.text, /North one/);
+      assert.match(first.text, /Note one/);
+      const kept = await ann.kept(page, record('n1'));
+      assert.deepEqual(comparable(kept), comparable(first));
+      assert.equal(kept.headers.get('mistri-reads'), first.headers.get('mistri-reads'));
+      // Another record, and another tab of this one, are pages of their own.
+      assert.match((await ann.ask(page, record('n2'))).text, /North two/);
+      for (const name of ['Renamed', 'Renamed again']) {
+        await engine.exec('UPDATE kept_note SET name = ? WHERE id = ?', [name, 'm1']);
+        for (let i = 0; i < 3; i++) assert.match((await ann.ask(page, record('n1'))).text, new RegExp(`"${name}"`));
+      }
+      await engine.exec("DELETE FROM kept_note WHERE id = 'm1'");
+      await engine.exec("DELETE FROM kept_item WHERE id = 'n1'");
+      const gone = await ann.ask(page, record('n1'));
+      assert.doesNotMatch(gone.text, /North one|Renamed/);
+    });
+
+    test("is never a record page of another tenant's, role's or person's", async (t) => {
+      const { enter } = await deploy(t, dialect);
+      const ann = await enter('ann', 'north', 'member');
+      const south = await enter('cat', 'south', 'member');
+      const own = await enter('ann', 'north', 'keeper');
+      const other = await enter('ben', 'north', 'keeper');
+      const plain = await enter('pat', 'north', 'plain');
+      const bea = await enter('bea', 'north', 'member');
+      await ann.kept(page, record('n1'));
+      assert.equal((await bea.ask(page, record('n1'))).read, 0, 'a colleague under the same grant is answered alike');
+      for (let round = 0; round < 4; round++) {
+        assert.match((await own.ask(page, record('n1'))).text, /North one/);
+        for (const [who, person] of [
+          ['another tenant', south],
+          ['a scope that hides it', other],
+        ] as const)
+          assert.doesNotMatch((await person.ask(page, record('n1'))).text, /North one|Note one/, who);
+        // A role that reads no notes has a page without them.
+        assert.doesNotMatch((await plain.ask(page, record('n1'))).text, /Note one/);
+        assert.match((await ann.ask(page, record('n1'))).text, /Note one/);
+      }
+      await bea.revoke();
+      const gone = await bea.ask(page, record('n1'));
+      assert.ok(gone.status >= 400, gone.text);
+      assert.doesNotMatch(gone.text, /North|Note/);
+    });
+
+    test('is not a record page whose list says the instant', async (t) => {
+      const { enter } = await deploy(t, dialect, { notes: 'due < now' });
+      const ann = await enter('ann', 'north', 'member');
+      const before = keptAnswerCount();
+      for (let i = 0; i < 6; i++) assert.match((await ann.ask(page, record('n1'))).text, /Note one/);
+      assert.equal(keptAnswerCount(), before);
+    });
+
+    test("is a record page's rows and never its history, which is asked every time", async (t) => {
+      const { engine, enter, counter } = await deploy(t, dialect, { history: true });
+      const ann = await enter('ann', 'north', 'member');
+      const entries = (answer: Answer) => {
+        assert.equal(answer.status, 200, answer.text);
+        const read = (answer.body.reads as Array<{ path: string; reply: { entries: unknown[] } }>).filter(
+          (part) => part.path === '/api/record-history',
+        );
+        assert.equal(read.length, 1, 'one history');
+        return read[0]!.reply.entries.length;
+      };
+      const asked = async () => {
+        const before = keptAnswerCount();
+        for (let i = 0; i < 12 && keptAnswerCount() === before; i++) assert.equal(entries(await ann.ask(page, record('n1'))), 0);
+        assert.ok(keptAnswerCount() > before, 'the rest is kept');
+        return ann.ask(page, record('n1'));
+      };
+      const kept = await asked();
+      assert.equal(entries(kept), 0);
+      // The record its history is of is found under this reader's own scope each time; its notes are not read.
+      const sent = counter.requests.flatMap((request) => request.statements);
+      assert.deepEqual(
+        sent.filter((text) => /kept_note/.test(text) && !/LOCK TABLE/.test(text)),
+        [],
+      );
+      // And the look is on the snapshot that read opened: a second reader, wanted by a request holding one, can stall a full pool.
+      if (dialect === 'postgres') assert.equal(sent.filter((text) => /^BEGIN[^;]*READ ONLY/.test(text)).length, 1, sent.join('\n'));
+      const saved = await ann.ask('/api/update', { table: 'item', key: { id: 'n1' }, values: { name: 'Saved' } });
+      assert.equal(saved.status, 200, saved.text);
+      for (let i = 0; i < 4; i++) {
+        const after = await ann.ask(page, record('n1'));
+        assert.equal(entries(after), 1);
+        assert.match(after.text, /"Saved"/);
+      }
+      await engine.exec("DELETE FROM kept_note WHERE id = 'm1'");
+      assert.doesNotMatch((await ann.ask(page, record('n1'))).text, /Note one/);
     });
 
     if (dialect === 'postgres') {

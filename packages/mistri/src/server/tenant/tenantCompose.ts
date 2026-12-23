@@ -22,6 +22,7 @@ import {
   type ReadPlan,
   type ReadSection,
 } from '@mistriwork/engine/shared/recordReads.js';
+import { sayUnkept } from '@mistriwork/engine/adapters/readWitness.js';
 import { withReadKind } from '../readAudit.js';
 import { textsMentionMe } from '../app/appMe.js';
 import { mentionsMe } from '../../shared/appMe.js';
@@ -107,6 +108,55 @@ const failed = (answer: { status: number; body: unknown }) =>
         (answer.body as { errors: unknown[] }).errors.length > 0)),
   );
 
+type Ask = (path: string, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
+
+/** Each read asked, and the answers there were: one refused is left out, and is the page's to ask itself. */
+async function answersTo(asks: readonly ReadAsk[], ask: Ask): Promise<ComposedRead[]> {
+  const answered: ComposedRead[] = [];
+  await Promise.all(
+    asks.map(async (asked) => {
+      const answer = await withReadKind(asked.path, asked.kind, () => ask(asked.path, asked.body));
+      // A page kept without it would go on being answered without it (tenantKeptAnswers.ts).
+      if (failed(answer)) sayUnkept();
+      else answered.push({ path: asked.path, body: asked.body, status: answer.status, reply: answer.body });
+    }),
+  );
+  return answered;
+}
+
+/** The App's names as a record page's reads say them, from the App as this context is served it. */
+const namesOf = (schema: DatabaseSchema, resources: Resources) => ({
+  schema,
+  app: true,
+  recordLabel: (table: string) => resources[table]?.recordLabel,
+  defined: (table: string) => resources[table]?.defined,
+  display: (table: string, column: string) => resources[table]?.display?.[column],
+});
+
+/**
+ * A record page's history, started before the page is planned: which it reads is said by its sections alone, and its
+ * store is on a snapshot of its own, so it is no part of a page that is kept (`history: false`, below).
+ */
+export function composeRecordHistory(options: {
+  schema: DatabaseSchema;
+  page: { id: string; base: string; sections: readonly ReadSection[]; listTabs?: boolean };
+  key: Record<string, unknown>;
+  tab: unknown;
+  app: { resources?: unknown } | null | undefined;
+  ask: Ask;
+}): Promise<ComposedRead[]> | undefined {
+  const { schema, page, key, tab } = options;
+  const base = findTable(schema, page.base);
+  if (!base || !page.sections.some((section) => section.kind === 'history')) return undefined;
+  const { reads } = recordPageReads(namesOf(schema, (options.app?.resources ?? {}) as Resources), page, base, [], key, {
+    rows: 1,
+    history: true,
+    ...(typeof tab === 'string' ? { tab } : {}),
+  });
+  const asks = reads.filter((asked) => asked.path === '/api/record-history');
+  return asks.length ? answersTo(asks, options.ask) : undefined;
+}
+
 export async function composeTenantRecordPage(options: {
   schema: DatabaseSchema;
   planned: { page: unknown; plans: unknown };
@@ -115,7 +165,9 @@ export async function composeTenantRecordPage(options: {
   tab: unknown;
   /** The App as this context is served it (projectTenantMetadata): its record names and its verbs. */
   app: { resources?: unknown } | null | undefined;
-  ask: (path: string, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
+  ask: Ask;
+  /** False where its history is asked beside it (composeRecordHistory). */
+  history?: boolean;
   lastWave?: () => void;
   hasCountEach?: boolean;
 }): Promise<{
@@ -131,17 +183,10 @@ export async function composeTenantRecordPage(options: {
   const base = findTable(schema, page.base) as TableMeta | undefined;
   if (!base) return { planned: true, page: planned.page, plans: planned.plans, reads: [], checks: [] };
   const resources = (options.app?.resources ?? {}) as Resources;
-  const names = {
-    schema,
-    app: true,
-    recordLabel: (table: string) => resources[table]?.recordLabel,
-    defined: (table: string) => resources[table]?.defined,
-    display: (table: string, column: string) => resources[table]?.display?.[column],
-  };
   const rows = typeof options.rows === 'number' ? options.rows : 10;
-  const { row, reads } = recordPageReads(names, page, base, plans, key, {
+  const { row, reads } = recordPageReads(namesOf(schema, resources), page, base, plans, key, {
     rows,
-    history: true,
+    history: options.history !== false,
     ...(typeof options.tab === 'string' ? { tab: options.tab } : {}),
   });
   const actions = resources[base.id]?.actions ?? [];
@@ -154,16 +199,10 @@ export async function composeTenantRecordPage(options: {
     { path: '/api/view/run', body: rowBody(page.id, base, key, row, 'row') },
     ...reads.filter((asked) => asked.path !== '/api/record-history'),
   ];
-  const answered: ComposedRead[] = [];
   if (ordered.every((asked) => isSingleWaveRead(asked.path, asked.body, schema, Boolean(options.hasCountEach)))) {
     options.lastWave?.();
   }
-  await Promise.all(
-    ordered.map(async (asked) => {
-      const answer = await withReadKind(asked.path, asked.kind, () => options.ask(asked.path, asked.body));
-      if (!failed(answer)) answered.push({ path: asked.path, body: asked.body, status: answer.status, reply: answer.body });
-    }),
-  );
+  const answered = await answersTo(ordered, options.ask);
   const checks = composeRecordChecks(options.app, base.id, key);
   return { planned: true, page: planned.page, plans: planned.plans, reads: answered, checks };
 }

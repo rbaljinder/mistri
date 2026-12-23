@@ -285,8 +285,8 @@ dashboard.
 
 ### A tenant App's answers
 
-A tenant App keeps the finished answer of a member's list, count, breakdown or
-batch of them too (`server/tenant/tenantKeptAnswers.ts`). Every check is made on
+A tenant App keeps the finished answer of a member's list, count, breakdown,
+batch of them or record page too (`server/tenant/tenantKeptAnswers.ts`). Every check is made on
 every request as before: the session, the membership, the row policy and the
 fence before anything leaves. Only the rows and the work on them are what is not
 done again.
@@ -302,11 +302,14 @@ done again.
 - **What it costs where it is no use.** A look that finds a commit is one round
   trip more, before the reads. After six of those in a row nothing is looked for
   or kept for a quarter of a second, doubling to 8 seconds.
+- **A record page** is kept whole, its plan and every read its sections ask, but
+  for two parts asked every time: its history, whose store no look speaks for,
+  and which of its commands the record offers. One with a part that was refused,
+  or that asks who `me` is, is not kept.
 
-Not kept: a page's first boot and its entry, a composed record page, the inbox,
-an export, anything in the platform realm or on a support visit, and every read
-of an App with a search engine, of a role whose reads are audited, or of a
-database with replicas.
+Not kept: a page's first boot and its entry, the inbox, an export, anything in
+the platform realm or on a support visit, and every read of an App with a search
+engine, of a role whose reads are audited, or of a database with replicas.
 
 CPU per request on one 4-core container, the client in the same process and so
 counted in it, nothing written while it ran; each asked 150 times first.

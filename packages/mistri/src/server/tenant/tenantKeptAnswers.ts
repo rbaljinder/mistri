@@ -19,6 +19,10 @@
  * - A look that finds a commit is a round trip the reads then follow, so after
  *   a run of those nothing is looked for or kept for a while, longer each time.
  *
+ * A composed record page is one answer: its plan and every read its sections
+ * ask. Its history is read beside it, from a store no look speaks for, and its
+ * commands' availability after it, so neither is ever a kept one's.
+ *
  * Which names no kept statement may say is asked once per attested catalog,
  * not per snapshot: the source reads only relations it has pinned, whose
  * description may not change under it. A table under row security is one of

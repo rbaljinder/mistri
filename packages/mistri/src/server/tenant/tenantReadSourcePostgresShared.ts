@@ -319,7 +319,9 @@ export function createPostgresSharedReadSupport(deps: {
       const target = targetForRoute(fenceRoute(shared.readFence));
       if (hasStandbys() || !states.worthALook(state, target)) return false;
       let found: TenantState | undefined;
-      if (shared.lease) found = await onShared(shared, undefined, (_nothing, lease) => lookOn(shared, lease, target));
+      /* On the snapshot where there is one, or is about to be: a reader held while its own request waits for a second
+         is one a full pool never gives back. */
+      if (shared.lease || shared.ahead) found = await onShared(shared, undefined, (_nothing, lease) => lookOn(shared, lease, target));
       else {
         // The catalog is attested by the read that finds it due, not by a look.
         if (trusted(target) === undefined) return false;

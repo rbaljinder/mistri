@@ -19,6 +19,7 @@ export type ReadContext = Pick<TenantReadContext, 'schema' | 'data'> & {
   readonly tenant?: TenantReadContext['tenant'];
   /** A member's bounded request: asked just before its last wave of reads (tenantReadRuntime.ts). */
   readonly lastWave?: TenantReadContext['lastWave'];
+  readonly lookAhead?: TenantReadContext['lookAhead'];
 };
 /** `work` with its reads on one snapshot of `context`, where the context can share one; else as it is. */
 export const together = <T>(context: ReadContext, work: () => Promise<T>): Promise<T> =>
