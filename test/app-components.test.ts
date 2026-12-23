@@ -11,7 +11,7 @@
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -20,6 +20,7 @@ import { appComponents } from '../packages/mistri/src/shared/appComponentPlaces.
 import { parseAppConfig, type AppDef } from '../packages/mistri/src/shared/app.js';
 import { parsePagesConfig, validatePage, type PageDef } from '../packages/engine/src/shared/page.js';
 import { compileComponents, componentChunks } from '../packages/mistri/src/server/app/appComponents.js';
+import { pageFiles, readPageFiles } from '../packages/mistri/src/server/app/appPages.js';
 import { captureCompiledComponents } from '../packages/mistri/src/server/app/componentCapture.js';
 import { componentsIndex } from '../packages/mistri/src/server/app/appBuild.js';
 import { withHead } from '../packages/engine/src/server/clientHttp.js';
@@ -717,6 +718,75 @@ describe('first-class host UI deduplication across custom pages', () => {
     const js = compiled.files[compiled.entries.a.js];
     assert.match(js, /@mistriwork\/mistri\/ui/);
     assert.doesNotMatch(js, /@mistriwork\/ui/);
+  });
+
+  test('installed real @mistriwork/agent-ui pages compile and load cleanly with useShown bundled and charts routed to @mistriwork/mistri/charts', async () => {
+    const at = dir('agent-ui-real-workbench', {
+      'pages/workbench.page.tsx': [
+        "import { definePage } from '@mistriwork/mistri/page';",
+        'import {',
+        '  AgentActivity,',
+        '  AgentComposer,',
+        '  AgentDagView,',
+        '  AgentThread,',
+        '  ApprovalQueue,',
+        '  ArtifactViewer,',
+        '  BudgetMeter,',
+        '  CodeSurface,',
+        '  ContextPicker,',
+        '  DefaultFileTree,',
+        '  DiffView,',
+        '  SessionHeader,',
+        '  ToolCallInspector,',
+        '  WorkbenchLayout,',
+        "} from '@mistriwork/agent-ui';",
+        'export default definePage({',
+        "  label: 'Workbench',",
+        '  reads: [],',
+        '  component: () => (',
+        '    <WorkbenchLayout',
+        "      header={<SessionHeader title='Run' />}",
+        '      left={<DefaultFileTree nodes={[]} />}',
+        '      center={<div><AgentThread messages={[]} /><AgentComposer onSend={() => {}} /><ContextPicker items={[]} selectedIds={[]} onChange={() => {}} /></div>}',
+        "      right={<div><ArtifactViewer artifacts={[]} /><DiffView files={[]} /><CodeSurface code='' /><ToolCallInspector calls={[]} /><ApprovalQueue items={[]} /><AgentDagView nodes={[]} /><BudgetMeter usage={{}} limits={{}} /><AgentActivity events={[]} /></div>}",
+        '    />',
+        '  ),',
+        '});',
+      ].join('\n'),
+    });
+    const agentUiDir = join(at, 'node_modules', '@mistriwork', 'agent-ui');
+    const uiDir = join(at, 'node_modules', '@mistriwork', 'ui');
+    mkdirSync(agentUiDir, { recursive: true });
+    mkdirSync(join(uiDir, 'src'), { recursive: true });
+    cpSync(join(ROOT, 'packages', 'agent-ui', 'package.json'), join(agentUiDir, 'package.json'));
+    cpSync(join(ROOT, 'packages', 'agent-ui', 'src'), join(agentUiDir, 'src'), { recursive: true });
+    cpSync(join(ROOT, 'packages', 'ui', 'package.json'), join(uiDir, 'package.json'));
+    cpSync(join(ROOT, 'packages', 'ui', 'src', 'shown.ts'), join(uiDir, 'src', 'shown.ts'));
+
+    // Exercises compileComponents + withStandIns + dynamic import against every real HOST_MODULES export list.
+    const discovered = await pageFiles(at);
+    const read = await readPageFiles(at, discovered.pages);
+    assert.deepEqual(read, [{ key: 'workbench', module: './pages/workbench.page.tsx', fields: { label: 'Workbench', reads: [] } }]);
+
+    const compiled = (await compileComponents(
+      at,
+      new Map([['workbench', { id: 'workbench', module: './pages/workbench.page.tsx', kind: 'page' }]]),
+    ))!;
+    const js = compiled.files[compiled.entries.workbench.js];
+    assert.match(js, /from\s+["']@mistriwork\/mistri\/ui["']/);
+    assert.match(js, /from\s+["']@mistriwork\/mistri\/charts["']/);
+    assert.doesNotMatch(js, /from\s+["']@mistriwork\/ui(?:\/[^"']*)?["']/);
+    assert.match(js, /function useShown\(/);
+    assert.doesNotMatch(js, /useShown[^}]*}\s*from\s*["']@mistriwork\/mistri\/ui["']/);
+
+    // Also verify workspace-symlinked @mistriwork/ui (npm/pnpm monorepos and local workspace fixtures).
+    rmSync(uiDir, { recursive: true, force: true });
+    symlinkSync(join(ROOT, 'packages', 'ui'), uiDir, 'dir');
+    const symlinkCompiled = (await compileComponents(
+      at,
+      new Map([['workbench-symlink', { id: 'workbench-symlink', module: './pages/workbench.page.tsx', kind: 'page' }]]),
+    ))!;
+    assert.match(symlinkCompiled.files[symlinkCompiled.entries['workbench-symlink'].js], /function useShown\(/);
   });
 
   test('custom pages share host UI views/charts/primitives with zero per-page CSS duplication and resolve quoted, url(), layer, and media CSS @imports', async () => {
