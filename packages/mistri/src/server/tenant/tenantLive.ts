@@ -50,11 +50,11 @@ const keyOf = (ownership: Pick<TenantOwnershipSnapshot, 'appId' | 'source'>) =>
 /* What each tenant App asked of live sync, by its id: said before its writer is made (tenantEnrollment.ts). */
 const wishes = new Map<string, { readonly live: boolean; readonly off: ReadonlySet<string>; readonly choices: ReadonlySet<string> }>();
 
-/** Record a tenant App's choice: `live: true`, its resources that say `live: false`, and those its forms offer rows of
-    as choices, by logical name. */
+/** Record a tenant App's choice: `live: true` or `live: { presence }`, its resources that say `live: false`, and those
+    its forms offer rows of as choices, by logical name. */
 export function declareTenantAppLive(app: AppDef): void {
   wishes.set(app.id, {
-    live: app.live === true,
+    live: Boolean(app.live),
     off: new Set(Object.entries(app.resources ?? {}).flatMap(([name, resource]) => (resource.live === false ? [name] : []))),
     choices: choiceSourceResources(app),
   });

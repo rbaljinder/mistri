@@ -90,8 +90,13 @@ function attest(db: DatabaseSync, owner: TenantStoreBinding): void {
         ? definitions.get(entry.name) !== entry.sql
         : entry.type !== 'index' || entry.sql !== null || !definitions.has(entry.tbl_name),
     )
-  )
-    return denyLayout(layoutRefusal('The tenant administration journal', sqliteStoreMetaVersion(db, TENANT_ADMIN_STORE_ID), 1));
+  ) {
+    const version = sqliteStoreMetaVersion(db, TENANT_ADMIN_STORE_ID);
+    return denyLayout(
+      layoutRefusal('The tenant administration journal', version, 1) ??
+        (version == null && !entries.length ? 'The tenant administration journal has not been provisioned.' : undefined),
+    );
+  }
   const row = sqliteStoreMetaRow(db, TENANT_ADMIN_STORE_ID);
   const parsed = parseTenantMetaBinding(row?.bindingJson ?? null);
   if (

@@ -195,9 +195,10 @@ async function startHost(options: HostOptions, argumentsFor: (port: number) => P
         /* Each response says its database round trips, for roundTrips(response), without the process entry
            (heap, pools) (serverTiming.ts). */
         MISTRI_SERVER_TIMING: 'request',
-        /* From source only: a built host is what a deployment runs, and its response bodies never carry a cause
-           (engine's refusalReport.ts). */
-        ...(!built ? { MISTRI_TEST_REFUSAL_CAUSE: 'source' } : {}),
+        /* A test host runs on loopback under NODE_ENV=test; ask every refusal to carry its cause so tests (whether from
+           source or the installed package) see why a call was refused without reading the host's log. Engine's
+           refusalReport.ts still requires NODE_ENV=test, so a production-mode host or deployment never sends a cause. */
+        MISTRI_TEST_REFUSAL_CAUSE: 'source',
         ...options.environment,
         ...(options.asOf !== undefined ? { MISTRI_AS_OF: options.asOf instanceof Date ? options.asOf.toISOString() : options.asOf } : {}),
         ...(options.freezeClock !== undefined

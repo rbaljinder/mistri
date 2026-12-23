@@ -133,7 +133,7 @@ function parseKey(key: Json | undefined, creating: boolean, field = 'key'): Comm
   for (const [column, scalar] of entries) {
     if (!columns.test(column) || reservedKeys.has(column)) return invalid(field);
     if (typeof scalar === 'string') {
-      if (Buffer.byteLength(scalar, 'utf8') > 1_024) return invalid(field);
+      if (scalar.includes('\u0000') || Buffer.byteLength(scalar, 'utf8') > 1_024) return invalid(field);
     } else if (typeof scalar !== 'number' || !Number.isFinite(scalar)) return invalid(field);
   }
   return key as CommandKey;

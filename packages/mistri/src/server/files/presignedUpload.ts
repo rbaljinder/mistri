@@ -29,6 +29,7 @@ import { findTable } from '@mistriwork/engine/shared/schema.js';
 import { appFileRules, type AppFileRule } from '../../shared/app.js';
 import { appForConnection } from '../app/apps.js';
 import { activeSharedCache, type SharedCacheHandle } from '../cache/sharedCache.js';
+import { fileName as sanitizeFileName } from '../http/fileRows.js';
 import { sniffImage } from '../http/imageSniff.js';
 import { processKey } from '../processKey.js';
 import { enforceTenantUploadQuota } from '../tenant/tenantQuotaEnforcement.js';
@@ -47,9 +48,6 @@ const DEFAULT_MULTIPART_PART_BYTES = 8 * 1024 * 1024;
 const MAX_MULTIPART_PARTS = 10_000;
 const STATELESS_TICKET_PREFIX = 'mt1.';
 const MAGIC_SNIFF_BYTES = 512;
-
-/** Sanitize filename identically to `fileRows.ts` (strip control chars and bidi overrides). */
-const sanitizeFileName = (name: string): string => name.replace(/[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu, '_').trim();
 
 function matchesAccept(accept: readonly string[], name: string, mediaType: string): boolean {
   if (!accept.length) return true;

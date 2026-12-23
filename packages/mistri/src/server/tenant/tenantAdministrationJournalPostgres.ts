@@ -200,14 +200,13 @@ async function attest(client: PgQuery, owner: TenantStoreBinding): Promise<void>
     ADMINISTRATION_JOURNAL_PREFIX,
     canonical(owner),
     async () => {
-      if (!(await isLayout(client, owner)))
+      if (!(await isLayout(client, owner))) {
+        const version = await postgresStoreMetaVersion(client, TENANT_ADMIN_STORE_ID);
         return denyLayout(
-          layoutRefusal(
-            'The PostgreSQL tenant administration journal',
-            await postgresStoreMetaVersion(client, TENANT_ADMIN_STORE_ID),
-            POSTGRES_ADMINISTRATION_JOURNAL_VERSION,
-          ),
+          layoutRefusal('The PostgreSQL tenant administration journal', version, POSTGRES_ADMINISTRATION_JOURNAL_VERSION) ??
+            (version == null ? 'The PostgreSQL tenant administration journal has not been provisioned.' : undefined),
         );
+      }
       if ((await reservedTableOwnershipProblems(client, ADMINISTRATION_JOURNAL_PREFIX)).length) denyTenant();
       if (!(await postgresStoreMetaTableReady(client))) denyTenant();
     },

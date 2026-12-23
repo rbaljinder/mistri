@@ -7,6 +7,15 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## Unreleased
+
+- **In a tenant App, `live: { presence: true }` and `live: { presence: false }` keep live updates on.** `declareTenantAppLive` tested `app.live === true`, so the object form silently turned live sync off (or limited it to choice tables) and `mistri check` falsely flagged `live: false` on resources as unused.
+- **The installed test kit (`@mistriwork/mistri/testing`) returns a refusal's `cause` on loopback under `NODE_ENV=test`**, matching a host started from source. Production-mode hosts still omit `cause`.
+- **Presigned direct and multipart uploads strip folder segments and leading dots from file names**, matching direct and staged command uploads (`../../../../etc/cron.d/x.png` becomes `x.png`, and dot-only names are refused with 400).
+- **`mistri tenant init` and `host.tenant` name a missing `administration` policy section even after `mistri migrate stores up`.** When the tenant store is provisioned without a tenant administration journal, maintenance transactions now inspect the recorded refusal cause and report the missing `administration` section instead of the generic refusal.
+- **NUL bytes in command keys and warm PostgreSQL parameterized view caches are refused before binding.** `parseCommandKey` rejects `\u0000` with `400 invalid_input` instead of letting PostgreSQL command prepare return `503`, and parameterized PG view/count caches fall back to `buildWhere` so a NUL filter value never reaches PostgreSQL with a `22021` error.
+- **`auth.password` policy is enforced consistently across admin account creation, admin password resets, and email password resets.** Creating an account through `/api/accounts` enforces `minLength` and `refuse: 'common'`; setting another user's password validates against the target account's name and email (not the acting administrator's) and returns the policy message with `400`; and `/api/auth/reset-password` checks the reset token's account name and email.
+
 ## 1.28.0 — 2026-12-23
 
 Ships security fixes for PostgreSQL `like` row-policy probing and password sign-up email confirmation; per-tenant database storage for saved views (`saved-views` store, `savedViews: false`, mode 600 config files); whole-answer in-memory read reuse for ordinary and tenant Apps (lists, counts, dashboards, breakdowns, and record pages) plus cached PostgreSQL catalog digest plans and `schema-epoch-missing` diagnostics; workspace layout truth across Workstation, Docs, Inbox, Compare, Deck, and phone screens (`LineChart` `valueAxis="fit"`, real column labels and display formatting, persisted Docs comments, and single-brand theme contrast); and comprehensive client reliability fixes across streams, clipboard/cut actions, stale responses, session renewal, and auto-follow scrolling (`@mistriwork/ui/foot.js`).

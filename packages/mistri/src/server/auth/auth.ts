@@ -798,6 +798,7 @@ export async function createAppAuth(
           federation?.bindAudit(audit);
           const administration = createAccountAdministration(authRef.api as unknown as AccountAdminApi, {
             passwords: spec.providers.includes('email'),
+            passwordPolicy: spec.password,
             audit,
             revokeTokens: revokeAccountTokens,
           });

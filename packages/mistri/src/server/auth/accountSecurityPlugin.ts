@@ -167,16 +167,27 @@ export function checkPasswordPolicy(
 interface SecurityHookCtx {
   path?: string;
   body?: Record<string, unknown>;
+  query?: Record<string, unknown>;
   context: {
     returned?: unknown;
     session?: { user?: { id?: string; email?: string; name?: string } } | null;
     newSession?: { user?: { id?: string; email?: string; name?: string } } | null;
+    internalAdapter?: {
+      findUserById?(id: string): Promise<{ email?: string; name?: string } | null>;
+      findVerificationValue?(id: string): Promise<{ value: string; expiresAt: Date } | null>;
+    };
   };
 }
 
 type ApiErrorClass = new (status: string, body: { code: string; message: string }) => Error;
 
-const PASSWORD_ROUTES = new Set(['/sign-up/email', '/change-password', '/reset-password', '/admin/set-user-password']);
+const PASSWORD_ROUTES = new Set([
+  '/sign-up/email',
+  '/change-password',
+  '/reset-password',
+  '/admin/set-user-password',
+  '/admin/create-user',
+]);
 
 /** Better Auth plugin enforcing profile lock/audit (836), https-only image URLs (839), and password strength (837). */
 export function accountSecurityPlugin(options: {
@@ -254,11 +265,36 @@ export function accountSecurityPlugin(options: {
               const candidate =
                 typeof body.newPassword === 'string' ? body.newPassword : typeof body.password === 'string' ? body.password : undefined;
               if (candidate !== undefined) {
-                const sessionUser = ctx.context.session?.user;
-                const account = {
-                  email: typeof body.email === 'string' ? body.email : sessionUser?.email,
-                  name: typeof body.name === 'string' ? body.name : sessionUser?.name,
-                };
+                let account: { email?: string; name?: string };
+                if (path === '/admin/create-user') {
+                  account = {
+                    email: typeof body.email === 'string' ? body.email : undefined,
+                    name: typeof body.name === 'string' ? body.name : undefined,
+                  };
+                } else if (path === '/admin/set-user-password') {
+                  const target =
+                    typeof body.userId === 'string'
+                      ? await ctx.context.internalAdapter?.findUserById?.(body.userId).catch(() => null)
+                      : null;
+                  account = { email: target?.email, name: target?.name };
+                } else if (path === '/reset-password') {
+                  const token =
+                    typeof body.token === 'string' ? body.token : typeof ctx.query?.token === 'string' ? ctx.query.token : undefined;
+                  const verification = token
+                    ? await ctx.context.internalAdapter?.findVerificationValue?.(`reset-password:${token}`).catch(() => null)
+                    : null;
+                  const target =
+                    verification && verification.expiresAt >= new Date()
+                      ? await ctx.context.internalAdapter?.findUserById?.(verification.value).catch(() => null)
+                      : null;
+                  account = { email: target?.email, name: target?.name };
+                } else {
+                  const sessionUser = ctx.context.session?.user;
+                  account = {
+                    email: typeof body.email === 'string' ? body.email : sessionUser?.email,
+                    name: typeof body.name === 'string' ? body.name : sessionUser?.name,
+                  };
+                }
                 const problem = checkPasswordPolicy(candidate, password, account);
                 if (problem) {
                   throw new APIError('BAD_REQUEST', problem);
