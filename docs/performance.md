@@ -322,8 +322,13 @@ table of 5,000 rows:
 | Three counts | 7.0 ms | 5.2 ms | 6.3 ms | 4.2 ms |
 | A dashboard's breakdowns (six; three on SQLite) | 10.8 ms | 6.2 ms | 10.6 ms | 3.7 ms |
 
-The six breakdowns were waited for 14.1 ms and are now 5.7. What is left is the
-checks, which is the point of them.
+The six breakdowns were waited for 14.1 ms and are now 5.7. What
+is left is the checks, which is the point of them.
+
+A lead's record page on Ignition as it is seeded, measured the same way, cost
+13.0 ms and now costs 7.6; it was waited for 11.5 ms and is now 6.8. It sends 52
+statements where it sent 62: which commands the record offers is asked every
+time.
 
 ## The load harness's flags
 
