@@ -213,7 +213,8 @@ test(
       })(undefined, 'stranger'),
       AppAccessDenied,
     );
-    const deadline = Date.now() + 60_000;
+    // Past a whole minute: begun just after one turns, the next slot is a minute away and its runs, one refused three times, end after it.
+    const deadline = Date.now() + 90_000;
     const states = () => desk.jobs().map((row) => `${row.job} ${row.state}`);
     // A slot a minute: a new minute may add a run of each, so what is asserted is every run's end, not their number.
     const settled = () =>

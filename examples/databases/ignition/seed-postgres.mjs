@@ -18,6 +18,9 @@
  *   tenant store → administration journal → invitations → command journal
  *   → command events → jobs → support audit
  *
+ * The API token store is not one of them: it lives with the sign-in accounts, and
+ * `mistri api-token provision` makes it (the App's README, "Set it up").
+ *
  * The tenants, the platform row, the memberships and the native accounts come
  * from the same public steps (`putTenant`, `setPlatformStatus`,
  * `grantPlatformMembership`, `grantTenantMembership`, `createAppAccounts`), each

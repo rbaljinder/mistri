@@ -86,6 +86,7 @@ import type { ScopeTrigger } from './scoped/scopeTriggers.js';
 import type { TriggerKeyFacts } from './scoped/triggerEffects.js';
 import { EpochCache } from './epochCache.js';
 import { KeptReads } from './sqliteKeptReads.js';
+import { sayUnkept } from './readWitness.js';
 import { captureRowScope, type RowScope } from '../shared/rowScope.js';
 import { isRuntimeTable } from '../shared/runtimeTables.js';
 import { capturesWrites, type CaptureSource } from './writeCapture.js';
@@ -336,6 +337,7 @@ export class SqliteAdapter implements Adapter {
   }
 
   async scopeReads(input: RowScope): Promise<ScopedReads> {
+    sayUnkept();
     const scope = captureRowScope(input);
     const schema = await this.schema();
     return createScopedReads(schema, scope, ANSI_STYLE, async (compiled, hint) => {
@@ -507,6 +509,7 @@ export class SqliteAdapter implements Adapter {
    * the read-only handle, at that.
    */
   async explainSql(request: ExplainRequest): Promise<ExplainResult> {
+    sayUnkept();
     const stacked = refuseStacked(request.text, 'sqlite');
     if (stacked) throw new Error(stacked);
     const analyze = refuseAnalyze(request.text);
@@ -545,6 +548,7 @@ export class SqliteAdapter implements Adapter {
    * twice to randomise it would cost what sampling exists to avoid.
    */
   async profile(table: string, limits?: ProfileLimits): Promise<ProfileResult> {
+    sayUnkept();
     const name = this.readTable(table);
     const meta = (await this.schema()).tables.find((t) => t.id === name);
     if (!meta) throw new Error(`No table or view called "${name}" in this database.`);
@@ -659,7 +663,15 @@ export class SqliteAdapter implements Adapter {
       );
     };
     /* Only the handle nothing writes through can tell that nothing was written. */
-    return (db === this.db && this.kept()?.through(text, bound, read)) || read();
+    const kept = db === this.db ? this.kept() : undefined;
+    if (kept) return kept.through(text, bound, read);
+    sayUnkept();
+    return read();
+  }
+
+  /** Every read this adapter answers is told to a witness (readWitness.ts); a memory database's cannot be. */
+  get saysItsReads(): boolean {
+    return typeof this.writeIdentity === 'string';
   }
 
   /** What this file's reads answered, until it changes; a memory database keeps none. */

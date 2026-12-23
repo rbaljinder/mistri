@@ -142,8 +142,17 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
+    # Ignition is PostgreSQL only. Without a server its specs skipped and the
+    # job was green, through a change that stopped the App from starting at all
+    # and one that put a third round trip on every save. As in the node suite,
+    # a missing server is a failure here and not a skip.
+    env:
+      TABLEWALK_TEST_PG: postgres://postgres:tablewalk@127.0.0.1:5432/tablewalk
+      TABLEWALK_REQUIRE_LIVE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start live test services
+        run: bash scripts/ci-services.sh e2e up
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -185,6 +194,9 @@ jobs:
           path: e2e/.results/
           include-hidden-files: true
           retention-days: 7
+      - name: Stop live test services
+        if: always() && hashFiles('scripts/ci-services.sh') != ''
+        run: bash scripts/ci-services.sh e2e down
 
   # Every sample-App page in every look, light and dark, desk and phone,
   # renders without a page error and without scrolling sideways. Split into its

@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import pg from 'pg';
 import { PostgresKeptReads, readsRowsAlone } from '../packages/engine/src/adapters/postgresKeptReads.js';
 import { PgConnectionManager } from '../packages/engine/src/adapters/postgresPool.js';
+import { witnessed } from '../packages/engine/src/server/http/keptAnswers.js';
 import { StatementStopped, withCancellation } from '../packages/engine/src/adapters/statementControl.js';
 
 const URL = process.env.TABLEWALK_TEST_PG;
@@ -51,6 +52,29 @@ test('a read is asked once under a snapshot, and again when it moves', async () 
   server.snapshot = '11:11: a';
   assert.equal((await read()).rows[0]!.name, '11:11: a');
   assert.equal(server.reads, 2);
+});
+
+test('a witness is told the snapshot each read saw, and that it stands until anyone commits', async () => {
+  const { server, kept, read } = fake({ unseen: ['tally'] });
+  await read();
+  const seen = async (...text: string[]) => {
+    const { from } = await witnessed(async () => {
+      for (const one of text) await read(one);
+    });
+    return from?.states.get(kept);
+  };
+  const state = (await seen('SELECT "name" FROM "item"', 'SELECT "id" FROM "item"'))!;
+  assert.ok(state, 'one read kept and one fresh are of one snapshot');
+  assert.equal(await kept.stillStands(state), true);
+  assert.equal(await seen('SELECT "name" FROM "item"', 'SELECT "n" FROM "tally"'), undefined, 'a view speaks for nothing');
+  assert.equal(await seen('SELECT now() FROM "item"'), undefined, 'nor does the moment');
+  server.snapshot = '11:11: a';
+  assert.equal(await kept.stillStands(state), false);
+  server.snapshot = '10:10: a';
+  assert.equal(await kept.stillStands(state), false, 'a state that fell is not the next one, whatever it is called');
+  const later = (await seen('SELECT "name" FROM "item"'))!;
+  kept.forget();
+  assert.equal(await kept.stillStands(later), false, 'a session failed');
 });
 
 test('one look answers every read waiting when it is sent, and none asked after', async () => {

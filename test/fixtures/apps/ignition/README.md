@@ -65,6 +65,7 @@ README for the seeding recipe and what the seed provisions.
 export IGNITION_LENDING_SEED_URL=postgres://…/ignition_lending
 export IGNITION_APPLICANTS_SEED_URL=postgres://…/ignition_applicants
 export MISTRI_AUDIT_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
+export XDG_CONFIG_HOME=/tmp/ignition-fixture/auth   # the sign-in accounts: the seed writes them where the server reads them
 node --import tsx examples/databases/ignition/seed-postgres.mjs /tmp/ignition-fixture
 ```
 
@@ -80,7 +81,6 @@ export IGNITION_LENDING_DATABASE_URL=postgres://…/ignition_lending
 export IGNITION_APPLICANTS_DATABASE_URL=postgres://…/ignition_applicants   # a read-only login
 export BETTER_AUTH_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
 export MISTRI_AUDIT_KEY=…    # the same key the seed used
-export XDG_CONFIG_HOME=/tmp/ignition-fixture/auth
 ```
 
 `MISTRI_AUDIT_KEY` is required because the tenant policy declares a `support`
@@ -88,6 +88,14 @@ block, and startup attests the support audit store at every start. Keep it apart
 from `BETTER_AUTH_SECRET`. There is no `MISTRI_AUTH_ADMIN_*` step and no
 private staff-map file: sign-in grants nothing until a membership is granted, and
 the seed grants them.
+
+The App has an API (`api` in `app.ts`), so its token store is provisioned once, beside the
+accounts the seed made. A start only attests that store, and refuses without it:
+
+```sh
+npx tsx packages/mistri/src/server/index.ts api-token provision \
+  --app test/fixtures/apps/ignition --config /tmp/ignition-fixture/server.json
+```
 
 ## Run it
 

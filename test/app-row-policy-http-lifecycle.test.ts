@@ -14,6 +14,7 @@ import { loadHttpAppPolicy, type HttpAppPolicy } from '../packages/mistri/src/se
 import type { AppHost } from '../packages/mistri/src/server/app/apps.js';
 import type { Identity } from '../packages/mistri/src/server/auth/auth.js';
 import { Registry } from '../packages/engine/src/server/connections.js';
+import { keptAnswerCount } from '../packages/engine/src/server/http/keptAnswers.js';
 import { createApp } from './support/createApp.js';
 import { ResourceReadError } from '../packages/engine/src/server/resourceReadOperations.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
@@ -287,6 +288,17 @@ test('HTTP enrollment accepts its unchanged ordinary parsed App definition', { t
   const server = createApp({ registry: f.registry, bound: f.bound, apps: [f.host], policy: f.policy });
   // An unlistened server still needs close() to detach its dev-client ownership.
   server.close();
+});
+
+test('a read under a row policy is asked of the policy every time: no finished answer is kept', { timeout: 10_000 }, async (t) => {
+  const f = await fixture(t);
+  const before = keptAnswerCount();
+  for (let i = 1; i <= 4; i++) {
+    const counted = await f.request('/api/count', { table: 'note' });
+    assert.deepEqual(counted.body, { count: 1, exact: true });
+    assert.equal(f.state.calls, i);
+  }
+  assert.equal(keptAnswerCount(), before);
 });
 
 for (const [method, table, owner] of [

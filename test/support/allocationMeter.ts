@@ -6,7 +6,8 @@
  * small objects and slow the code they watch; this misses nothing and costs
  * a callback per collection.
  */
-import { GCProfiler, getHeapStatistics } from 'node:v8';
+import { GCProfiler, getHeapStatistics, setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
 export function allocationMeter(): { allocated(): number } {
   const profiler = new GCProfiler();
@@ -25,4 +26,16 @@ export function allocationMeter(): { allocated(): number } {
       return total + Math.max(0, now - after);
     },
   };
+}
+
+/**
+ * Collect the whole heap now, so a CPU budget measured next is not charged
+ * for it. `process.cpuUsage()` counts the collector's threads: one full
+ * collection of what a file's earlier tests left behind is some 200 ms, and
+ * where it falls is a matter of a few megabytes. Call it before the warm-up,
+ * which then also takes the sweeping it leaves.
+ */
+export function settleHeap(): void {
+  setFlagsFromString('--expose-gc');
+  (runInNewContext('gc') as () => void)();
 }

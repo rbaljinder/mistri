@@ -27,6 +27,7 @@ vi.mock('../../../kit/src/client/sessionIdentity.js', () => ({
 }));
 import { commandAvailable, useCommandAvailability } from './commandAvailability.js';
 import { setAppRequestScope } from '../../../kit/src/client/requestIdentity.js';
+import { composedEpoch, composing, holdComposed } from '../../../kit/src/client/composedReads.js';
 
 const check = (id: number, command = 'assign') => ({ command, commandVersion: 1, key: { id } });
 type Request = { checks: Array<{ command: string; commandVersion: number; keys: unknown[] }> };
@@ -218,4 +219,38 @@ test('same record in a replacement surface cannot reuse a late true response', a
     responses[1]();
   });
   await screen.findByText('visible');
+});
+
+/* After a command the record's refresh asks its verbs twice in a moment, the second cancelling the first while both wait
+   for the page's compose. The first took the compose's one answer, and the second went to the server for it. */
+test('a check asked again while the compose is out is answered by it, and sends nothing', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <Probe />
+    </QueryClientProvider>,
+  );
+  await screen.findByText('visible');
+  mock.api.mockClear();
+  let land!: () => void;
+  const work = new Promise<void>((resolve) => {
+    land = resolve;
+  }).then(() => {
+    const checks = [{ command: 'assign', commandVersion: 1, keys: [{ id: 1 }] }];
+    const answered = { checks: [{ command: 'assign', commandVersion: 1, available: [true] }] };
+    holdComposed('app', [{ path: '/api/commands/availability', body: { checks }, status: 200, reply: answered }], composedEpoch());
+  });
+  composing('app', work);
+  const again = () => client.invalidateQueries({ predicate: (query) => query.queryKey[0] === 'command-availability' });
+  await act(async () => {
+    void again();
+    void again();
+  });
+  await screen.findByText('hidden');
+  await act(async () => {
+    land();
+    await work;
+  });
+  await screen.findByText('visible');
+  expect(mock.api).not.toHaveBeenCalled();
 });

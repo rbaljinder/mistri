@@ -214,6 +214,29 @@ the reads stop looking for a quarter of a second, doubling to 8 seconds, so a
 database always being written is read as it was before. 8 MB at most for a
 connection; `MISTRI_PG_KEPT_READS=off` turns it off.
 
+Over kept rows, the finished answer of a read route is kept
+(`http/keptAnswers.ts`), so a list, a count or a dashboard's batch asked again
+is not parsed, compiled, shaped and written out again. It must never reach a
+person it was not made for, so what it was made from is recorded, not assumed:
+
+- **The reader.** It is kept under the grant and the served catalog, by
+  identity: the objects the server already hands to everyone it serves alike.
+  An App with a row policy, a read audit, records opened by their key, a search
+  engine or a person's own token keeps none, and a tenant App has a reader of
+  its own. An answer that asked who `me` is, is not kept.
+- **The data.** Each read says which state of its database it saw
+  (`adapters/readWitness.ts`), and every one is looked at again before the
+  answer is given. An adapter that cannot say, such as an HTTP source or a
+  sharded one, keeps nothing (`Adapter.saysItsReads`).
+- **The clock.** An answer that read the day is kept for that day in the App's
+  zone; one that read the instant is not kept.
+
+Only a success is kept, from the second time it is asked, 16 MB at most for a
+process. The page around the answers is made for each request as before: who is
+asking is checked, and its nonce, head and own reads are its own. A record
+page's plan, history and available commands are worked out every time too, since
+what they read does not all say so.
+
 Compass on SQLite, the built server on Node 24, four requests at a time, the
 server's own CPU per request: the lower of two runs' medians, the two builds
 alternated on one 4-core container. Nothing was written while it ran, so the
@@ -221,22 +244,22 @@ rows of a repeated page were there to find.
 
 | Request | 1.26.0 | After |
 | --- | --- | --- |
-| `/sales-dashboard` | 25.2 ms | 12.1 ms |
-| `/leads` | 9.4 ms | 5.9 ms |
-| `/leads/127` | 13.2 ms | 8.5 ms |
-| `/accounts/13` | 14.6 ms | 9.1 ms |
-| `/api/pages/compose` | 5.1 ms | 4.1 ms |
-| `/api/breakdown` | 1.6 ms | 0.7 ms |
+| `/sales-dashboard` | 24.0 ms | 5.9 ms |
+| `/leads` | 10.5 ms | 4.8 ms |
+| `/leads/127` | 13.5 ms | 7.0 ms |
+| `/accounts/13` | 14.7 ms | 7.4 ms |
+| `/api/pages/compose` | 5.3 ms | 2.1 ms |
+| `/api/breakdown` | 1.6 ms | 0.4 ms |
 
 The same on PostgreSQL 16, with what a repeated page asks of the database
 (its own log, `log_min_duration_statement`; the looks are counted):
 
 | Request | 1.26.0 | After | Statements | Database time |
 | --- | --- | --- | --- | --- |
-| `/sales-dashboard` | 25.0 ms | 14.0 ms | 24 to 6 | 7.0 to 0.5 ms |
-| `/leads` | 10.0 ms | 6.1 ms | 3 to 1 | 0.5 to 0.2 ms |
-| `/leads/127` | 15.4 ms | 8.1 ms | 9 to 1 | 2.3 to 0.2 ms |
-| `/accounts/13` | 15.2 ms | 8.4 ms | 11 to 1 | 3.5 to 0.2 ms |
+| `/sales-dashboard` | 26.5 ms | 5.4 ms | 24 to 1 | 7.0 to 0.1 ms |
+| `/leads` | 10.5 ms | 5.2 ms | 3 to 1 | 0.5 to 0.1 ms |
+| `/leads/127` | 14.3 ms | 6.5 ms | 9 to 1 | 2.3 to 0.2 ms |
+| `/accounts/13` | 15.6 ms | 7.5 ms | 11 to 1 | 3.5 to 0.2 ms |
 
 How long one visitor waited, at the median, with the database beside the server
 and with 10 ms added to each round trip (`MISTRI_DEV_DB_LATENCY`), when nothing
@@ -244,14 +267,15 @@ is written and when a row is committed before every page:
 
 | Request | 1.26.0 | After |
 | --- | --- | --- |
-| `/sales-dashboard`, beside, quiet | 26.5 ms | 16.6 ms |
-| `/sales-dashboard`, beside, written | 24.0 ms | 17.7 ms |
-| `/sales-dashboard`, 10 ms, quiet | 84.4 ms | 81.0 ms |
-| `/sales-dashboard`, 10 ms, written | 84.0 ms | 78.5 ms |
-| `/leads/127`, 10 ms, quiet | 25.7 ms | 21.8 ms |
-| `/leads/127`, 10 ms, written | 26.0 ms | 21.0 ms |
+| `/sales-dashboard`, beside, quiet | 29.9 ms | 8.6 ms |
+| `/sales-dashboard`, beside, written | 29.7 ms | 20.5 ms |
+| `/sales-dashboard`, 10 ms, quiet | 84.4 ms | 19.7 ms |
+| `/sales-dashboard`, 10 ms, written | 84.0 ms | 80.7 ms |
+| `/leads/127`, 10 ms, quiet | 25.7 ms | 22.1 ms |
+| `/leads/127`, 10 ms, written | 26.0 ms | 20.6 ms |
 
-A look is a round trip too, so a page far from its database gains least.
+A page whose answers are kept costs one look, whatever it shows; one asked
+just after a commit is read again whole, and gains what it did before.
 
 On SQLite without the kept rows, which is about what a page asked just after a commit
 costs, the four pages were 32 to 36% under 1.26.0 in a run of their own. A

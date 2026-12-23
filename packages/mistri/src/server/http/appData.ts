@@ -15,7 +15,7 @@ import type { Adapter } from '@mistriwork/engine/adapters/adapter.js';
 import { emailOnly, lookupPerson, unprovenPerson } from '../app/appMe.js';
 import { searchAwareAdapter } from '../app/appSearchRuntime.js';
 import { liveSyncOn } from '../live/liveBinding.js';
-import { trackingReads } from '../live/liveReads.js';
+import { READS_HEADER, trackingReads } from '../live/liveReads.js';
 import { signedInAs } from '../app/appStamps.js';
 import { appForConnection, type AppHost } from '../app/apps.js';
 import { businessCommandHttpError } from '../commands/businessCommandHttpErrors.js';
@@ -115,6 +115,7 @@ export const APP_DATA: DataHooks = {
     /* And each read says which tables it answered from, so a page refetches it only when one of them changes (liveReads.ts). */
     return liveSyncOn() ? trackingReads(searched, source.schema, reply) : searched;
   },
+  readHeaders: [READS_HEADER],
   extras: (ctx, source, reads) => {
     const { identity, registry, appHosts } = ctx;
     /* `me` is this session's account; the App says which of its rows is a person (appMe). */

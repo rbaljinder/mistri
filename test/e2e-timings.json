@@ -84,11 +84,11 @@
  "e2e/held-files.spec.ts": 8.8,
  "e2e/home-dashboard.spec.ts": 20.4,
  "e2e/identity-provider.spec.ts": 7.9,
- "e2e/ignition-display.spec.ts": 5,
- "e2e/ignition-landing.spec.ts": 5,
- "e2e/ignition-public-form.spec.ts": 5,
- "e2e/ignition-tenancy.spec.ts": 5,
- "e2e/ignition-workflow.spec.ts": 5,
+ "e2e/ignition-display.spec.ts": 57.8,
+ "e2e/ignition-landing.spec.ts": 11.1,
+ "e2e/ignition-public-form.spec.ts": 18.3,
+ "e2e/ignition-tenancy.spec.ts": 18.5,
+ "e2e/ignition-workflow.spec.ts": 15.2,
  "e2e/inline-edit-shift.spec.ts": 6.5,
  "e2e/inline-edit.spec.ts": 10.1,
  "e2e/insert-reliability.spec.ts": 11,
@@ -241,5 +241,5 @@
  "e2e/visual.spec.ts": 10.5,
  "e2e/work-layouts.spec.ts": 53.2,
  "e2e/workflow-labels.spec.ts": 7.5,
- "e2e/write-storm.spec.ts": 5
+ "e2e/write-storm.spec.ts": 13.2
 }

@@ -193,7 +193,7 @@ export async function startIgnition(
   try {
     /* The seed and the server must agree on XDG_CONFIG_HOME: Ignition declares no
        `auth.store`, so its native accounts live at
-       `$XDG_CONFIG_HOME/tablewalk/auth/ignition.db` (auth.ts, `defaultStore`) —
+       `$XDG_CONFIG_HOME/mistri/auth/ignition.db` (auth.ts, `defaultStore`) —
        the seed creates them there and the server signs them in from there. */
     const xdg = join(directory, 'xdg');
     const audit = `ignition-browser-audit-key-${randomUUID()}`;
@@ -217,6 +217,17 @@ export async function startIgnition(
         IGNITION_LENDING_SEED_URL: databases.lending,
         IGNITION_APPLICANTS_SEED_URL: databases.applicants,
       },
+      cwd,
+    );
+    /* The App declares `api`, and a start only attests the token store, as it does every other: the README's one step
+       after the seed, since the store is in the sign-in store and not in either database. */
+    await complete(
+      'The API token store',
+      [
+        ...['--import', 'tsx', 'packages/mistri/src/server/index.ts', 'api-token', 'provision'],
+        ...['--app', 'test/fixtures/apps/ignition', '--config', join(fixture, 'server.json')],
+      ],
+      { ...shared, IGNITION_LENDING_DATABASE_URL: databases.lending, IGNITION_APPLICANTS_DATABASE_URL: databases.applicants },
       cwd,
     );
     const credentials = JSON.parse(readFileSync(join(fixture, 'credentials.json'), 'utf8')) as Credentials;
