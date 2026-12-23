@@ -38,7 +38,7 @@ import { startLatencyProxy, type LatencyProxy } from '../e2e/support/latencyProx
 import { captureCounters } from '../packages/engine/src/server/evidence.js';
 import { rowScopeCounters } from '../packages/engine/src/shared/rowScope.js';
 import { setServerTiming } from '../packages/engine/src/adapters/telemetry/serverTiming.js';
-import { allocationMeter } from './support/allocationMeter.js';
+import { allocationMeter, settleHeap } from './support/allocationMeter.js';
 import { withoutQualified } from './support/statements.js';
 import { holdPort } from './support/heldPort.js';
 
@@ -680,6 +680,7 @@ describe('tenant requests on Ignition (PostgreSQL)', { skip: liveSkip('postgres'
     const ROUNDS = 12;
     const measured: Record<string, { cpuMs: number; kb: number; copied: number; checked: number }> = {};
     for (const [name, ask] of Object.entries(interactions)) {
+      settleHeap();
       for (let warm = 0; warm < 3; warm++) {
         const reply = await ask();
         assert.equal(reply.status, 200, `${name}: ${reply.text}`);
@@ -711,7 +712,9 @@ describe('tenant requests on Ignition (PostgreSQL)', { skip: liveSkip('postgres'
        checked each once. Raise one only with the reason beside it.
        The record page's CPU ceiling is 66, not 58 (rc.16): CI measured 58.6 on a loaded runner where this machine
        measures 10.0 on rc.16 and on rc.15 alike (five runs each, the same 5,670 KB and 587 copies), so the work did
-       not grow; the ceiling was crossed by the runner, and allocation and copies, which do not vary with load, stay as tight. */
+       not grow; the ceiling was crossed by the runner, and allocation and copies, which do not vary with load, stay as tight.
+       The heap is settled before each: a full collection of what the tests above left used to land in whichever
+       interaction came next, and took a prepare that costs 9 ms on CI to 26.8. */
     const budgets: Record<string, { cpuMs: number; kb: number; copied: number; checked: number }> = {
       enter: { cpuMs: 45, kb: 4700, copied: 225, checked: 1 },
       list: { cpuMs: 15, kb: 1850, copied: 90, checked: 1 },

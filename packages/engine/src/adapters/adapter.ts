@@ -1366,6 +1366,9 @@ export interface Adapter {
 
   /** True when the adapter's read pool admission line would immediately refuse the current caller. */
   readPoolSaturated?(): boolean;
+
+  /** Every read this adapter answers says which state of its database it saw, or that none can be told (readWitness.ts). Absent: it says nothing, and what is made of its reads is not kept. */
+  readonly saysItsReads?: boolean;
   close(): Promise<void>;
 }
 

@@ -127,8 +127,9 @@ test('--help and --version load the flag parser, not the server', () => {
        watch that closes a connection gone silent under a statement (adapters/postgresSilence.ts, a leaf postgresPool.ts
        loads for its flights). 39 for named prepared statements on direct connections (adapters/postgresPrepared.ts, a
        leaf postgresPool.ts loads for its checkouts). 40 for the rows kept until anyone commits
-       (adapters/postgresKeptReads.ts, a leaf postgresPool.ts loads for its reads). */
-    assert.ok(help.length <= 40, `${bin} --help loaded ${help.length} modules:\n${help.join('\n')}`);
+       (adapters/postgresKeptReads.ts, a leaf postgresPool.ts loads for its reads). 41 for what those reads say of themselves
+       (adapters/readWitness.ts, a leaf on node: builtins). */
+    assert.ok(help.length <= 41, `${bin} --help loaded ${help.length} modules:\n${help.join('\n')}`);
     assert.ok(help.includes('server/cli/args.ts'));
     const version = loaded(['--version'], '', bin);
     assert.ok(version.length <= 70, `${bin} --version loaded ${version.length} modules`);

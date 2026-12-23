@@ -37,6 +37,7 @@ run, and existing directories are refused too.
 export IGNITION_LENDING_SEED_URL=postgres://…/ignition_lending
 export IGNITION_APPLICANTS_SEED_URL=postgres://…/ignition_applicants
 export MISTRI_AUDIT_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
+export XDG_CONFIG_HOME=/tmp/ignition-fixture/auth   # the sign-in accounts: the seed writes them where the server reads them
 node --import tsx examples/databases/ignition/seed-postgres.mjs /tmp/ignition-fixture
 ```
 
@@ -71,6 +72,10 @@ Then the realm and its people, each one its own journaled transaction under
 account ids those accounts came back with, because a platform command resolves
 its author through `lender_staff.account_id`. There is no private staff-map file
 any more.
+
+One store is left to you: the API token store, which lives with the sign-in
+accounts and not in either database. `mistri api-token provision` makes it, once
+the deployment's settings are exported; the App README has the command.
 
 ## The fixture it seeds
 

@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
@@ -100,6 +101,22 @@ export async function serveApi(
   return { child, closed, started, output: () => output, base: `http://127.0.0.1:${port}/api/apps/${appId}/v1` };
 }
 
+/* The servers each test started (serveCli), for the directory they write in (servedDirectory). */
+const serving = new WeakMap<TestContext, Array<() => Promise<void>>>();
+
+/** A temporary directory for what `serveCli` serves, removed when the test ends and its servers have stopped. A test's
+ * `after` hooks run in the order they were registered and stop at one that throws: removed by a hook of its own, the
+ * directory went first, while a server still wrote there; now and then that was ENOTEMPTY, the server was never
+ * stopped, and the file never exited (a CI shard ran to its 45 minute limit). */
+export function servedDirectory(t: TestContext, prefix: string): string {
+  const directory = mkdtempSync(join(tmpdir(), prefix));
+  t.after(async () => {
+    for (const stop of serving.get(t) ?? []) await stop();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  return directory;
+}
+
 /** The real CLI serving on its own loopback port until the test ends: its origin. */
 export async function serveCli(t: TestContext, args: readonly string[], env: Record<string, string> = {}) {
   const port = await freePort();
@@ -110,12 +127,14 @@ export async function serveCli(t: TestContext, args: readonly string[], env: Rec
   });
   let output = '';
   const closed = new Promise<void>((done) => child.once('close', () => done()));
-  t.after(async () => {
+  const stop = async () => {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
     const timer = setTimeout(() => child.kill('SIGKILL'), 10000);
     await closed;
     clearTimeout(timer);
-  });
+  };
+  serving.set(t, [...(serving.get(t) ?? []), stop]);
+  t.after(stop);
   await new Promise<void>((done, fail) => {
     const timer = setTimeout(() => fail(new Error(`readiness timeout: ${output}`)), 60000);
     const inspect = (chunk: Buffer) => {

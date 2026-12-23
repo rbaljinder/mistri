@@ -483,6 +483,22 @@ async function openMultiPodTenantFixture(t: TestContext, handleA: SharedCacheHan
   };
 }
 
+/**
+ * Refused once the other pod's word arrives: it comes over Pub/Sub, so for a moment after a change the pod still
+ * answers from its own copy. How long is the machine's business (a fixed 40 ms was too short for a busy one); that it ends is the test's.
+ */
+async function refusedOnceHeard(ask: () => Promise<unknown>, refusal: (error: unknown) => boolean): Promise<void> {
+  for (const deadline = Date.now() + 5_000; ; await new Promise((resolve) => setTimeout(resolve, 10))) {
+    try {
+      await ask();
+    } catch (error) {
+      assert.ok(refusal(error), String(error));
+      return;
+    }
+    assert.ok(Date.now() < deadline, 'still answered from the copy the other pod ended');
+  }
+}
+
 test('tenantContexts: lease opened on Pod A serves reads, renew, switch, release/reclaim, and sign-out seamlessly on Pod B', async (t) => {
   const podAValkey = openPodValkey('ctx-mp', 'pod-a');
   const podBValkey = openPodValkey('ctx-mp', 'pod-b');
@@ -522,15 +538,14 @@ test('tenantContexts: lease opened on Pod A serves reads, renew, switch, release
     expectedRevision: opened.revision,
   });
   assert.equal(renewed.revision, 2);
-  await new Promise((resolve) => setTimeout(resolve, 40));
-
-  await assert.rejects(
-    fx.podB.contexts.withContext(
-      reqB,
-      ['north'],
-      { tabId: opened.tabId, expectedContext: opened.context, expectedRevision: 1 },
-      async () => 'stale',
-    ),
+  await refusedOnceHeard(
+    () =>
+      fx.podB.contexts.withContext(
+        reqB,
+        ['north'],
+        { tabId: opened.tabId, expectedContext: opened.context, expectedRevision: 1 },
+        async () => 'stale',
+      ),
     (error: unknown) => error instanceof TenantLeaseError && error.code === 'tenant_lease_stale',
   );
   const readRev2OnB = await fx.podB.contexts.withContext(
@@ -550,15 +565,14 @@ test('tenantContexts: lease opened on Pod A serves reads, renew, switch, release
   });
   assert.equal(switched.tenantId, 'south');
   assert.notEqual(switched.context, renewed.context);
-  await new Promise((resolve) => setTimeout(resolve, 40));
-
-  await assert.rejects(
-    fx.podB.contexts.withContext(
-      reqB,
-      ['north'],
-      { tabId: opened.tabId, expectedContext: renewed.context, expectedRevision: renewed.revision },
-      async () => 'old-tenant',
-    ),
+  await refusedOnceHeard(
+    () =>
+      fx.podB.contexts.withContext(
+        reqB,
+        ['north'],
+        { tabId: opened.tabId, expectedContext: renewed.context, expectedRevision: renewed.revision },
+        async () => 'old-tenant',
+      ),
     (error: unknown) => error instanceof TenantContextError,
   );
   const readSouthOnB = await fx.podB.contexts.withContext(
@@ -582,14 +596,14 @@ test('tenantContexts: lease opened on Pod A serves reads, renew, switch, release
 
   // 6. Sign-out on Pod A -> Pub/Sub evicts Pod B's L1 tab and session revocation blocks L2 re-hydration!
   endAdmissionSession(reqA.session, podAValkey.handle);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  await assert.rejects(
-    fx.podB.contexts.withContext(
-      reqB,
-      ['south'],
-      { tabId: switched.tabId, expectedContext: switched.context, expectedRevision: switched.revision },
-      async () => 'after-signout',
-    ),
+  await refusedOnceHeard(
+    () =>
+      fx.podB.contexts.withContext(
+        reqB,
+        ['south'],
+        { tabId: switched.tabId, expectedContext: switched.context, expectedRevision: switched.revision },
+        async () => 'after-signout',
+      ),
     (error: unknown) => error instanceof TenantContextError,
   );
 });

@@ -39,8 +39,9 @@ const current = (identity: Identity, connection: string | null) =>
 const pendingCurrent = (item: Pending) =>
   current(item.identity, item.connection) && item.scope === appRequestScope() && item.lease === captureTenantLease(item.identity);
 
-/** Fresh reads only: pending callers share one microtask batch, never a result cache. */
-export function commandAvailable(check: Check): Promise<boolean> {
+/** Fresh reads only: pending callers share one microtask batch, never a result cache. `signal` is the asker's: one
+ * nobody waits for any more takes no answer. */
+export function commandAvailable(check: Check, signal?: AbortSignal): Promise<boolean> {
   const identity = sessionIdentity(),
     connection = state.activeConnection ?? null;
   if (!current(identity, connection)) return Promise.resolve(false);
@@ -54,7 +55,11 @@ export function commandAvailable(check: Check): Promise<boolean> {
      record refreshed after a command asks its verbs in the same moment it composes, and asked beside the compose
      they went out on their own (G173). */
   const underway = composeUnderway(connection);
-  if (underway) return underway.then(() => commandAvailable(check));
+  if (underway) return underway.then(() => commandAvailable(check, signal));
+  /* A compose's answer is for one asking. After a write a verb is asked again more than once in a moment (its record's
+     refresh, then its lists'), each cancelling the last while all of them wait for the compose: the first, cancelled,
+     took the answer, and the one the bar was waiting for went to the server for what the page had just been told. */
+  if (signal?.aborted) return Promise.resolve(false);
   const composed = composedCheck(connection, captured.command, captured.commandVersion, captured.key);
   if (composed !== undefined) return Promise.resolve(composed);
   return new Promise((resolve) => {
@@ -272,7 +277,7 @@ export function useCommandAnswers(checks: Check[], enabled = true, surface?: obj
         check.commandVersion,
         check.key,
       ],
-      queryFn: () => commandAvailable(check),
+      queryFn: ({ signal }) => commandAvailable(check, signal),
       enabled: active,
       retry: false,
       staleTime: 0,

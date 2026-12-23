@@ -20,6 +20,7 @@
  * own instant is in it — costs a key.
  */
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
+import { isWitnessed, sayRead, sayUnkept, type ReadOwner } from './readWitness.js';
 
 /** The look at the file's change counter before each read. It reads no row and no catalog, so no trace says it (telemetry/drivers.ts). */
 export const CHANGE_LOOK = 'PRAGMA main.data_version';
@@ -56,8 +57,10 @@ function keyOf(text: string, params: readonly unknown[]): string | undefined {
   return key;
 }
 
-export class KeptReads {
+export class KeptReads implements ReadOwner {
   private version: unknown;
+  /** What a witness is told a read saw: one object for as long as the version stands. */
+  private state: object = {};
   private readonly kept = new Map<string, Kept>();
   private readonly lasting = new Map<string, boolean>();
   private weight = 0;
@@ -76,32 +79,50 @@ export class KeptReads {
 
   /** The rows `read` answers, or the ones it answered before if nothing has been committed since. They are shared: read only. */
   async through(text: string, params: readonly unknown[], read: () => Row[] | Promise<Row[]>): Promise<Row[]> {
-    const version = this.stillStands();
+    const version = this.now();
     const key = keyOf(text, params);
-    if (key === undefined) return read();
+    if (key === undefined) {
+      sayUnkept();
+      return read();
+    }
     const found = this.kept.get(key);
     if (found?.rows) {
       this.kept.delete(key);
       this.kept.set(key, found);
+      sayRead(this, this.state);
       return found.rows;
     }
     const rows = await read();
     // A read in the statement process waits, and what it waited through may have forgotten this version.
-    if (version !== this.version) return rows;
+    if (version !== this.version) {
+      sayUnkept();
+      return rows;
+    }
+    if (isWitnessed()) {
+      if (this.isLasting(text)) sayRead(this, this.state);
+      else sayUnkept();
+    }
     /* Asked of a statement only once its rows would be kept: a read just after a commit pays for one look and no more. */
     if (!found) this.keep(key, undefined);
     else if (this.isLasting(text)) this.keep(key, rows);
     return rows;
   }
 
+  /** Whether the file is as it was when a read said `state` of it. */
+  stillStands(state: object): boolean {
+    this.now();
+    return state === this.state;
+  }
+
   /** The file's version now; what was kept under another is forgotten. */
-  private stillStands(): unknown {
+  private now(): unknown {
     const version = this.look.get()?.data_version;
     if (version !== this.version) {
       this.kept.clear();
       this.weight = 0;
       this.shaped = false;
       this.version = version;
+      this.state = {};
     }
     return version;
   }
@@ -126,7 +147,7 @@ export class KeptReads {
   /** Learn which relations are never kept, where the catalog is being read anyway: a warm request reads none of it. */
   learn(): void {
     // The version first, as a read takes it: a schema that moves between the two is looked at again.
-    this.stillStands();
+    this.now();
     this.readShape();
   }
 

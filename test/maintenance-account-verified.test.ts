@@ -6,19 +6,17 @@
  * unverified, because nothing proved the address.
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { loadApp } from '../packages/mistri/src/server/app/apps.js';
 import { appAuthStore } from '../packages/mistri/src/server/auth/auth.js';
 import { createAppAccounts, TenantMaintenanceRefusal } from '../packages/mistri/src/server/tenant/tenantMaintenance.js';
-import { SESSION_SECRET, serveCli } from './appApiCli.js';
+import { SESSION_SECRET, servedDirectory, serveCli } from './appApiCli.js';
 
 async function household(t: TestContext) {
-  const directory = mkdtempSync(join(tmpdir(), 'tw-verified-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const directory = servedDirectory(t, 'tw-verified-');
   const business = join(directory, 'business.db');
   const db = new DatabaseSync(business);
   try {

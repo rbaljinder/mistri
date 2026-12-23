@@ -2,7 +2,7 @@
 # Actions service containers pull before any step can recover from a registry outage.
 # Only public images from the checked-in Compose file are used here.
 set -euo pipefail
-case "${1:-}" in node|multi-db) ;; *) exit 2 ;; esac
+case "${1:-}" in node|e2e|multi-db) ;; *) exit 2 ;; esac
 project="mistri-$1-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 compose=(docker compose -p "$project" -f .github/ci-services.yml --profile "$1")
 case "${2:-}" in
