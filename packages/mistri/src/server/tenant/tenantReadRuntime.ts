@@ -148,6 +148,9 @@ export interface TenantReadContext {
   /** Internal, for a bounded request (`withBoundedReads`): asked just before its last wave of reads, so the release
       fence leaves with that wave rather than after it (TenantReadSource.lastWave). Elsewhere, nothing. */
   readonly lastWave?: () => void;
+  /** Says a bounded read is about to open this request's snapshot, so what looks at the database's state meanwhile
+      does it there rather than on a second one (TenantReadSource.lookAhead). Elsewhere, nothing. */
+  readonly lookAhead?: () => void;
 }
 export interface TenantReadRuntimeOptions<Request> {
   readonly app: AppDef;
@@ -686,6 +689,7 @@ export function bindTenantReadRuntime<Request>(options: TenantReadRuntimeOptions
                   data,
                   together: fencedTogether,
                   lastWave,
+                  ...(bounded ? { lookAhead: () => source.lookAhead() } : {}),
                   tenant,
                   ...(capabilities === undefined ? {} : { capabilities }),
                   ...(zone === undefined ? {} : { zone }),

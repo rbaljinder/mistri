@@ -964,8 +964,8 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         const boundedBoot = boundedBatch || boundedPageBoot;
         /* What a finished answer here may be kept under (tenantKeptAnswers.ts), and the catalog with it: the copy this
            reader is served, so the day and the reader a computed column says are in it. A member's bounded request
-           alone, and whole: one read, or one batch of them. A page's boot and a composed record are answered from many
-           sources beside their rows, and their reads keep to the one snapshot they share. */
+           alone, and whole: one read, one batch of them, or one composed record. A page's boot is answered from many
+           sources beside its rows, and its reads keep to the one snapshot they share. */
         const keptUnder = (context: ReadContext, schema: DatabaseSchema): AnswerScope | undefined => {
           if (!bounded || platform || onSupport) return undefined;
           const scope = tenantAnswerScopeOf(context);
@@ -996,6 +996,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         ): Promise<{ status: number; body: unknown; headers?: Record<string, string>; raw?: string; contentType?: string }> => {
           if (path === '/api/schema') return { status: 200, body: schema };
           if (metadataGets.has(path) || metadataPosts.has(path)) {
+            const record = path === '/api/pages/compose' && topPath === path ? keptUnder(context, schema) : undefined;
             return answerTenantMetadataRoute({
               app,
               pages,
@@ -1027,6 +1028,15 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               bounded,
               boundedBoot,
               topPath,
+              keptRecord:
+                record &&
+                (async (planned, work) =>
+                  // The App and pages as this reader is offered them: the words, the roles' actions, the look.
+                  (await keptAnswer(
+                    { ...record, owners: [...record.owners, planned] },
+                    { ...keptAsked(context), res, headers: [READS_HEADER] },
+                    work,
+                  ))!),
               projected,
               variantOf,
               sessionOf,

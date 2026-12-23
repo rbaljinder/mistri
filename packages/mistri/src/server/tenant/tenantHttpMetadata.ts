@@ -45,7 +45,7 @@ import { readRecordFlowsFor, startRecordFlowFor } from '../recordFlows.js';
 import { readRecordHistoryFor } from '../recordHistory.js';
 import { flowRunsOf } from '../workflows/flowRuns.js';
 import type { TenantBrandingService } from './tenantBranding.js';
-import { composeRecordChecks, composeTenantRecordPage } from './tenantCompose.js';
+import { composeRecordChecks, composeRecordHistory, composeTenantRecordPage } from './tenantCompose.js';
 import type { tenantDomainsRoute } from './tenantDomainsRoute.js';
 import type { AddressesAhead } from './tenantEnter.js';
 import type { captureTenantEnrollment } from './tenantEnrollment.js';
@@ -105,6 +105,8 @@ interface MetadataRouteParams {
   bounded: boolean;
   boundedBoot: boolean;
   topPath: string;
+  /** What keeps a composed record page (tenantKeptAnswers.ts), for the App and pages it was planned from; undefined where none is. */
+  keptRecord: ((planned: object, work: () => Promise<TenantRouteReply>) => Promise<TenantRouteReply>) | undefined;
   projected: ProjectedRealm['projected'];
   variantOf: ProjectedRealm['variantOf'];
   sessionOf: () => Promise<VerifiedSessionInstance | null>;
@@ -157,6 +159,7 @@ export async function answerTenantMetadataRoute({
   bounded,
   boundedBoot,
   topPath,
+  keptRecord,
   projected,
   variantOf,
   sessionOf,
@@ -803,17 +806,28 @@ export async function answerTenantMetadataRoute({
     together(context, async () => {
       const base = findTable(schema, (page as { base: string }).base);
       if (base && asked.onChecks) asked.onChecks(composeRecordChecks(metadata.app, base.id, input.key as Record<string, unknown>));
-      return composeTenantRecordPage({
-        schema,
-        planned: await plan(),
-        key: input.key as Record<string, unknown>,
-        rows: input.rows,
-        tab: input.tab,
-        app: metadata.app,
-        ask,
-        hasCountEach: Boolean(readAdapter(context).countEach),
-        lastWave: bounded && !boundedBoot && topPath === '/api/pages/compose' ? context.lastWave : undefined,
-      });
+      const record = { schema, key: input.key as Record<string, unknown>, tab: input.tab, app: metadata.app, ask };
+      const composed = async (history: boolean, lastWave: (() => void) | undefined) =>
+        composeTenantRecordPage({
+          ...record,
+          planned: await plan(),
+          rows: input.rows,
+          history,
+          hasCountEach: Boolean(readAdapter(context).countEach),
+          lastWave,
+        });
+      const lastWave = bounded && !boundedBoot && topPath === '/api/pages/compose' ? context.lastWave : undefined;
+      if (!keptRecord) return composed(true, lastWave);
+      /* Kept whole but for its history, which is of a store no look here speaks for, and is read at a moment of its
+         own either way. The record it is of is read on this snapshot, so where there is one, the look is taken there
+         and nothing the page asks is the snapshot's last wave. */
+      if ((page as { sections: Array<{ kind: string }> }).sections.some((section) => section.kind === 'history')) context.lookAhead?.();
+      const history = composeRecordHistory({ ...record, page: page as Parameters<typeof composeRecordHistory>[0]['page'] });
+      // Where the page is refused too, the page's refusal is the one said.
+      void history?.catch(() => {});
+      const whole = await keptRecord(metadata, async () => reply(await composed(false, history ? undefined : lastWave)));
+      const body = whole.body as Awaited<ReturnType<typeof composed>>;
+      return history ? { ...body, reads: [...body.reads, ...(await history)] } : body;
     });
   return reply(await (hasReplicas() ? primaryReads(compose) : compose()));
 }
