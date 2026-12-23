@@ -28,7 +28,9 @@ import {
   type AccountSummary,
   type AccountsPage,
 } from '../../shared/accountAdministration.js';
+import type { AppPasswordPolicy } from '../../shared/appModel.js';
 import type { AccountAuditStore, AccountAuditWrite } from './accountAudit.js';
+import { checkPasswordPolicy } from './accountSecurityPlugin.js';
 
 /** The slice of Better Auth's admin API this calls. */
 export interface AccountAdminApi {
@@ -126,10 +128,13 @@ function emailOf(value: unknown): string {
   return email;
 }
 
-function passwordOf(value: unknown): string {
-  if (typeof value !== 'string' || value.length < PASSWORD_MIN || value.length > PASSWORD_MAX) {
-    refuse(400, `A password is ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`);
+function passwordOf(value: unknown, policy?: AppPasswordPolicy, account?: { email?: string; name?: string }): string {
+  const min = policy?.minLength ?? PASSWORD_MIN;
+  if (typeof value !== 'string' || value.length < min || value.length > PASSWORD_MAX) {
+    refuse(400, `A password is ${min} to ${PASSWORD_MAX} characters.`);
   }
+  const problem = checkPasswordPolicy(value as string, policy, account);
+  if (problem) refuse(400, problem.message);
   return value as string;
 }
 
@@ -156,6 +161,7 @@ export function createAccountAdministration(
   api: AccountAdminApi,
   options: {
     passwords: boolean;
+    passwordPolicy?: AppPasswordPolicy;
     audit: AccountAuditStore;
     /** Ends the account's API tokens and OAuth grants (accountApiTokens.ts), by the actor. */
     revokeTokens?: (accountId: string, by: string) => Promise<void>;
@@ -249,7 +255,7 @@ export function createAccountAdministration(
               given = rolesFor(change.roles, roles);
             /* An App that signs in with a password gives the new account one to
                start with; one that signs in with GitHub or Google has none to give. */
-            const password = options.passwords ? passwordOf(change.password) : undefined;
+            const password = options.passwords ? passwordOf(change.password, options.passwordPolicy, { email, name }) : undefined;
             if (!options.passwords && change.password !== undefined) refuse(400, 'This App signs people in without a password.');
             let made: unknown;
             try {
@@ -316,7 +322,7 @@ export function createAccountAdministration(
           case 'setPassword': {
             if (!options.passwords) refuse(400, 'This App signs people in without a password.');
             const account = await find(headers, change.accountId),
-              password = passwordOf(change.password);
+              password = passwordOf(change.password, options.passwordPolicy, { email: account.email, name: account.name });
             await api.setUserPassword({ headers, body: { userId: account.id, newPassword: password } });
             // Whoever held the old password may hold a session; a reset ends them, as the reset link does.
             const others = account.id !== actor.id;

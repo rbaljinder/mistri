@@ -105,6 +105,9 @@ function extractSimpleParams(view: CompiledViewInput): { readonly masked: Compil
       ) {
         return undefined;
       }
+      if (typeof c.value === 'string' && c.value.includes('\u0000')) {
+        return undefined;
+      }
       values.push(c.value);
       maskedGroup.push({ ...c, value: typeof c.value as unknown as typeof c.value });
     }

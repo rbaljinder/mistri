@@ -251,7 +251,7 @@ function subtitleUnseenWarnings(app: AppDef, pages: readonly PageDef[], schema: 
    On an App that does not, nothing is followed and the word changes nothing: said, so the author does not believe a
    table is held out of something the App never does, or that the rest of it follows changes. */
 function liveOffWarnings(app: AppDef): string[] {
-  if ((app as { live?: true }).live === true) return [];
+  if (app.live) return [];
   return Object.entries(app.resources ?? {}).flatMap(([name, resource]) =>
     (resource as { live?: false }).live === false
       ? [

@@ -12,6 +12,7 @@ import { TransactionOutcomeUnknown, type TransactionOperations } from '@mistriwo
 import { PostgresAdapter } from '@mistriwork/engine/adapters/postgres.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { SqliteAdapter } from '@mistriwork/engine/adapters/sqlite.js';
+import { refusalReasons } from '@mistriwork/engine/shared/refusal.js';
 import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { describePostgresRelations } from '../../adapters/commands/postgresCommandJournal.js';
 import { loadApp, type LoadedApp } from '../app/apps.js';
@@ -517,7 +518,7 @@ export async function transact<T>(where: unknown, owner: TenantStoreBinding, wor
         'unknown',
       );
     }
-    const causeMsg = error instanceof Error ? error.message : String(error ?? '');
+    const causeMsg = [error instanceof Error ? error.message : String(error ?? ''), ...refusalReasons(error)].join('\n');
     if (/tenant administration journal|__mistri_tenant_admin/i.test(causeMsg)) {
       throw new TenantMaintenanceRefusal(
         'This policy has no administration part (or its tenant-administration journal has not been provisioned), which opening a tenant needs. Add an administration section to the tenant policy and run mistri migrate stores up.',
