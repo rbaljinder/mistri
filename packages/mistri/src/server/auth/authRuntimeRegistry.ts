@@ -39,6 +39,8 @@ export interface Identity {
   /** Anyone may sign up here and this account has not proved its email: until it does, the address names
       nobody — no `me`, no inbox — since any visitor could have typed it (appStamps.ts signedInAs). */
   emailUnproven?: true;
+  /** And this App sends mail, so the person can be told to follow the link, and sent another. */
+  emailAsked?: true;
 }
 
 /** Server-only identity for one particular verified login, never a cookie token

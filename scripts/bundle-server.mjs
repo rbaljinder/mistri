@@ -282,7 +282,7 @@ if (existsSync(BETTER_AUTH_PKG)) {
 import { betterAuth } from 'better-auth';
 import { toNodeHandler, fromNodeHeaders } from 'better-auth/node';
 import { admin } from 'better-auth/plugins/admin';
-import { createAuthMiddleware, createAuthEndpoint } from 'better-auth/api';
+import { createAuthMiddleware, createAuthEndpoint, getSessionFromCtx } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
 import * as transactions from '@better-auth/core/context';
 import * as jose from 'jose';
@@ -293,7 +293,7 @@ export const modules = Object.freeze({
   'better-auth': { betterAuth },
   'better-auth/node': { toNodeHandler, fromNodeHeaders },
   'better-auth/plugins/admin': { admin },
-  'better-auth/api': { createAuthMiddleware, createAuthEndpoint },
+  'better-auth/api': { createAuthMiddleware, createAuthEndpoint, getSessionFromCtx },
   'better-auth/cookies': { setSessionCookie },
 });
 export { transactions, jose, APIError };

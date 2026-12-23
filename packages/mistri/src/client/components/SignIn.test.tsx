@@ -871,6 +871,33 @@ describe('the sign-in screen', () => {
     expect(replaced).toEqual(['/crm']);
   });
 
+  test('a confirmation link followed where nobody is signed in asks for the password, then follows the link', async () => {
+    const user = userEvent.setup();
+    const replaced: string[] = [];
+    vi.spyOn(window.history, 'replaceState').mockImplementation((_state, _title, url) => {
+      replaced.push(String(url));
+    });
+    const assign = vi.fn();
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: {
+        ...window.location,
+        reload: vi.fn(),
+        assign,
+        search: '?confirm=signed.link',
+        href: 'http://app.test/sign-in?confirm=signed.link',
+      },
+    });
+    draw(<SignIn info={info} />);
+    expect(screen.getByRole('status')).toHaveTextContent('confirm');
+    expect(replaced, 'the link is not left in the address').toEqual(['/sign-in']);
+    await user.type(screen.getByLabelText('Email'), 'ada@example.com');
+    await user.type(screen.getByLabelText('Password'), 'a-long-password');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('/api/auth/verify-email?token=signed.link&callbackURL=%2F'));
+    expect(window.location.reload).not.toHaveBeenCalled();
+  });
+
   test('opens with the email field focused, so the first keystroke lands', () => {
     draw(<SignIn info={info} />);
     expect(screen.getByLabelText('Email')).toHaveFocus();

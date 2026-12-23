@@ -151,6 +151,8 @@ function createMockPostgresQuery(): { readonly client: PgQuery; readonly queries
       }
       // No table of insert receipts here.
       if (sql.includes('FROM pg_class')) return { rows: [], fields: [], rowCount: 0 };
+      // Nor of saved views.
+      if (sql.includes('to_regclass')) return { rows: [{ here: false }], fields: [], rowCount: 1 };
       throw new Error(`Unexpected SQL in mock PgQuery: ${sql}`);
     }) as PgQuery['query'],
   };

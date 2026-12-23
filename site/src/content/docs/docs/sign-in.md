@@ -120,7 +120,7 @@ by email. What makes an account depends on how it was made:
 | `createAppAccounts` (the maintenance step) | No | Pass `{ verified: true }` to assert the address; the account trail's row records `verified: true`. |
 | `mistri tenant grant` | No | The person verifies it through the [email service](/docs/email/). |
 | An accepted invitation | No | The invitation's token vouched for the holder, not for the address; the person verifies it. |
-| Public sign-up (`signUp: 'open'`) | No | The person follows the link in the verification email. |
+| Public sign-up (`signUp: 'open'`) | No | The person follows the link in the verification email, signed in to that account or giving its password. Until then a line over the App says so and sends the link again. A password reset by mail verifies it too, and ends whatever sign-in was set up before. |
 | SSO (an identity provider) | When the provider says the address is verified | The provider's `email_verified` claim, or `verifiedEmails` on the [provider](/docs/identity-providers/). |
 
 ### Managing accounts

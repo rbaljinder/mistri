@@ -45,6 +45,7 @@
  * - Ill-formed UTF-16 (a lone surrogate) is refused. PostgreSQL would store
  *   it as U+FFFD, which would then compare equal to a genuine U+FFFD.
  */
+import { forgetPostgresMemberViews } from '../../adapters/savedViews/tenantSavedViewRows.js';
 import { Refusal, type TransactionOperations } from '@mistriwork/engine/adapters/adapter.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import {
@@ -1234,6 +1235,7 @@ export function createPostgresTenantAdministration(
           [value.status, nextRevision(value.expectedVersion), json, value.validUntil, value.membershipId],
         ),
       );
+      if (value.status === 'revoked') await forgetPostgresMemberViews(client, owner.appId, anchorId, value.accountId);
     }
     if (value.displayName !== undefined) {
       if (value.displayName === null) {

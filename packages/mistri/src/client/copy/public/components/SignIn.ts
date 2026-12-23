@@ -9,6 +9,7 @@ export const say = defineMessages({
   anAccountAlreadyUsesThisEmail: 'An account already uses this email address. Sign in instead.',
   enterAnEmailAddress: 'Enter an email address, like name@example.com.',
   useAtLeastCharacters: 'Use at least {min} characters.',
+  signInToConfirm: 'Sign in to confirm this address. If you did not make this account, choose “Forgot password” to make it yours.',
   thatLinkHasExpired: 'That link has expired or was already used. Ask for a new one below.',
   yourPasswordIsChanged: 'Your password is changed. Sign in with the new one.',
   enterYourEmailAddress: 'Enter your email address.',

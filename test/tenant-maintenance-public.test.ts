@@ -16,6 +16,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, test, type TestContext } from 'node:test';
 import * as maintenance from '@mistriwork/mistri/maintenance';
 import { migratePostgresAuthStore } from '../packages/mistri/src/adapters/auth/postgresAuthStore.js';
+import {
+  openPostgresSavedViews,
+  openSqliteSavedViews,
+  provisionPostgresSavedViews,
+  provisionSqliteSavedViews,
+} from '../packages/mistri/src/adapters/savedViews/savedViews.js';
 import { loadApp } from '../packages/mistri/src/server/app/apps.js';
 import { createAppAuth } from '../packages/mistri/src/server/auth/auth.js';
 import { ADMINISTRATION_JOURNAL_TABLES as journal } from '../packages/mistri/src/server/tenant/tenantAdministrationJournal.js';
@@ -25,6 +31,15 @@ import { pgClient, TENANT_DIALECTS, uuidPostgresDatabase, type TenantDialect } f
 import { postgresRuntimeSql } from './support/runtimeSql.js';
 
 const binding = { appId: 'lending', source: { id: 'business', connection: 'db' }, storeId: 'lending-store' };
+/** The saved views store beside these memberships, as `mistri migrate stores up` leaves it. */
+async function savedViewsAt(where: maintenance.TenantMaintenanceTarget) {
+  if ('postgres' in where) {
+    await provisionPostgresSavedViews(where.postgres as string);
+    return openPostgresSavedViews(where.postgres as string);
+  }
+  provisionSqliteSavedViews(where.sqlite as string);
+  return openSqliteSavedViews(where.sqlite as string);
+}
 const DAY = 24 * 60 * 60 * 1000;
 const password = (name: string) => `maintenance-${name}-password-123`;
 const people = ['ada', 'lee', 'sam', 'kim'].map((name) => ({ email: `${name}@example.test`, name, password: password(name) }));
@@ -517,7 +532,15 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
       await unchanged(f, () => revoke({ tenantId: '@platform', membershipId: staff.membershipId }), /tenant id/);
       await unchanged(f, () => revoke({ membershipId: staff.membershipId }), /nothing was written/);
 
+      // What the member saved goes with the membership, and a colleague's stays.
+      const views = await savedViewsAt(f.where);
+      const saved = (account: string) => ({ app: binding.appId, tenant: 'north', account });
+      t.after(() => views.close());
+      for (const account of [sam, lee]) await views.write(saved(account), 'tasks', [{ name: 'Mine', query: 'q=SECRETNAME' }]);
+
       const revoked = await revoke();
+      assert.deepEqual(await views.read(saved(sam)), {});
+      assert.deepEqual(Object.keys(await views.read(saved(lee))), ['tasks']);
       assert.deepEqual({ ...revoked, receiptId: 'receipt' }, { membershipId: granted.membershipId, version: '2', receiptId: 'receipt' });
       assert.equal(typeof revoked.receiptId, 'string');
       assert.deepEqual(

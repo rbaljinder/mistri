@@ -366,10 +366,11 @@ export function AppList({ entry, spec, navigate, embedded = false, newButton, in
      that this reader cannot save (a row policy, a tenant, signed out). */
   const viewKey = spec.id ?? `table:${entry.table}`;
   const saved = useSavedViews(viewKey);
-  // A dashboard's list keeps the dashboard's question: views are the list room's to save.
-  const yours = inDashboard ? [] : saved.views;
+  // A dashboard's list keeps the dashboard's question: views are the list room's to save, where the list keeps any.
+  const keepsViews = !inDashboard && spec.savedViews !== false;
+  const yours = keepsViews ? saved.views : [];
   const store = saved.store;
-  const savable = !inDashboard && (store === 'shared' || store === 'account');
+  const savable = keepsViews && (store === 'shared' || store === 'account');
   const yourLit = yours.findIndex((f) => canonicalize(f.query) === canonicalize(refinement));
   const writeViews = useMutation({
     mutationFn: (change: (views: SavedView[]) => SavedView[]) => writeSavedViews(client, viewKey, change),

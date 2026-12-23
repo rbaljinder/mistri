@@ -12,6 +12,7 @@ import {
 } from '@mistriwork/engine/server/evidence.js';
 import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { cachedStatement, schemaFingerprint } from '@mistriwork/engine/adapters/sqlite.js';
+import { forgetSqliteMemberViews } from '../../adapters/savedViews/tenantSavedViewRows.js';
 import { APP_SETTING_TABLE, ensureSqliteAppSettingTable, sqliteAppSettingTableReady } from '@mistriwork/engine/adapters/appSetting.js';
 import {
   STORE_META_TABLE,
@@ -667,6 +668,7 @@ export function createSqliteTenantAdministration(
         value.validUntil,
         value.membershipId,
       );
+      if (value.status === 'revoked') forgetSqliteMemberViews(db, owner.appId, anchorId, value.accountId);
     }
     if (value.displayName !== undefined) {
       if (value.displayName === null) {

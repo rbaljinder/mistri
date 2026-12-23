@@ -4248,7 +4248,14 @@ function fenceDoors(): Record<string, Door> {
       },
     },
     '/api/filters': { lease: {} },
-    '/api/filters/save': { lease: { body: { list: 'items', filters: null } } },
+    '/api/filters/save': {
+      lease: {
+        /* This fixture's database holds no store for them: refused, and nothing filed instead. */
+        body: { list: 'items', filters: null },
+        ok: 409,
+        also: ['tenant-saved-views.test.ts', "a member's saved views are kept in the clinic's database and in no file"],
+      },
+    },
     '/api/tokens': { lease: { body: {} } },
     '/api/tokens/issue': { lease: { body: { label: 'Fence', roles: ['operator'], operations: [], days: 1 } } },
     '/api/tokens/revoke': { lease: { body: { id: 'fence-token' } } },

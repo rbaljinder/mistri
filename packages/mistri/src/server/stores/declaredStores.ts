@@ -3,7 +3,8 @@
  * the App instead of a list someone keeps beside it: a resource that notifies
  * wants the inbox, one with a history page wants the record history, one
  * whose reads are audited wants the read audit, a
- * `branding` or `assistant` declaration wants theirs, and a `choose` wants the preferences its picks are kept in. `provisionStores` reads
+ * `branding` or `assistant` declaration wants theirs, a `choose` wants the preferences its picks are kept in, and a tenant App's
+ * lists want the store of their members' saved views. `provisionStores` reads
  * it twice: to derive what to make when it is given the App and no `only`, and
  * to refuse an `only` that names a store the App never declared (a store made
  * for nothing is a store nobody attests, migrates or remembers to drop).
@@ -11,7 +12,7 @@
 import type { PageDef } from '@mistriwork/engine/shared/page.js';
 import type { AppDef } from '../../shared/app.js';
 import { queuesOffline } from '../../shared/pwaOffline.js';
-import { appUsesRecordComments } from '../../shared/appModel.js';
+import { appSavesViews, appUsesRecordComments, isTenantApp } from '../../shared/appModel.js';
 import { capturedJobModule, type JobModule } from '../jobs/jobModule.js';
 
 /** The stores whose need an App's declaration decides. A store not listed (the command journal, the tenant stores) is bound by other means. */
@@ -27,6 +28,7 @@ export const DECLARABLE_STORES: readonly string[] = [
   'live-change',
   'record-comments',
   'preferences',
+  'saved-views',
   'insert-receipts',
 ];
 
@@ -58,6 +60,8 @@ export async function declaredStores(app: AppDef, pages: readonly PageDef[] = []
   if (appUsesRecordComments(app)) declared.add('record-comments');
   /* A person's App-wide picks follow them across devices where the store is; without it they stay in the browser. */
   if (app.choose) declared.add('preferences');
+  /* A tenant App's members keep their saved views in its database, never on the server's disk. */
+  if (isTenantApp(app) && appSavesViews(app)) declared.add('saved-views');
   /* A new record a disconnected browser sends again is saved once where its receipt is kept. */
   if (queuesOffline(app) && resources.length) declared.add('insert-receipts');
   return DECLARABLE_STORES.filter((id) => declared.has(id));

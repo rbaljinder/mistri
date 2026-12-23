@@ -282,11 +282,13 @@ export async function startSample(
 /**
  * Follow the confirmation link a sign-up was sent. Where an App's sign-up is
  * open, `me` and the inbox wait for a proven address; a sample's mail service
- * is `log:`, so the link is a JSON line in the server's output.
+ * is `log:`, so the link is a JSON line in the server's output. It confirms only
+ * in a browser signed in to the account, and names `localhost` where a spec signs
+ * up at `127.0.0.1`: another site to a cookie, so it is followed at `origin`.
  */
 export async function confirmEmail(
-  request: { get(url: string): Promise<{ ok(): boolean; text(): Promise<string> }> },
-  log: () => string,
+  request: { get(url: string): Promise<{ ok(): boolean; url(): string; text(): Promise<string> }> },
+  { origin, log }: { origin: string; log: () => string },
   email: string,
 ): Promise<void> {
   const deadline = Date.now() + 10_000;
@@ -301,8 +303,10 @@ export async function confirmEmail(
       }
       const link = typeof message.text === 'string' ? /https?:\/\/\S+verify-email\?token=\S+/.exec(message.text)?.[0] : undefined;
       if (!link || !JSON.stringify(message.to ?? '').includes(email)) continue;
-      const answer = await request.get(link);
+      const { pathname, search } = new URL(link);
+      const answer = await request.get(`${origin}${pathname}${search}`);
       if (!answer.ok()) throw new Error(`Confirming ${email} failed: ${await answer.text()}`);
+      if (new URL(answer.url()).searchParams.has('confirm')) throw new Error(`Confirming ${email} asked for the account's password.`);
       return;
     }
     if (Date.now() > deadline) throw new Error(`No confirmation link was sent to ${email}.`);

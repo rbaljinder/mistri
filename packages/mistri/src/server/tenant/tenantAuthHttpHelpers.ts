@@ -342,6 +342,7 @@ export function createWhoamiAnswer(deps: WhoamiBuilderDeps) {
         ...(!pinned && deps.hasInvitations ? { tenantInvitations: true } : {}),
         ...(!pinned && deps.hasSupport ? { tenantSupport: true } : {}),
         ...(hasInbox ? { inbox: true } : {}),
+        ...(proof.identity.emailAsked ? { confirmEmail: true } : {}),
         ...(browser
           ? {
               tenant: true,

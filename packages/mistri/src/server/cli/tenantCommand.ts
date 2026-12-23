@@ -110,7 +110,7 @@ const HELP = `${TENANT_USAGE}
           HMAC-SHA256 signature via --sign-key-env <VAR>). Never exports
           platform or global tables. The receipts of new records sent
           offline go with it, so one sent again after a restore is saved
-          once.
+          once, and so do the views its members saved.
   verify-archive
           Verifies an exported tenant archive JSON file offline: every table
           digest, byte length, row count, file parity, root manifest SHA-256,
@@ -235,6 +235,10 @@ export async function runTenantCommand(
           write(
             `${receipt.insertReceiptsDeleted} receipt${receipt.insertReceiptsDeleted === 1 ? '' : 's'} of a new record sent offline: ${receipt.dryRun ? 'would be erased' : 'erased'}`,
           );
+        if (receipt.savedViewsDeleted)
+          write(
+            `saved views on ${receipt.savedViewsDeleted} list${receipt.savedViewsDeleted === 1 ? '' : 's'}: ${receipt.dryRun ? 'would be erased' : 'erased'}`,
+          );
       }
       return 0;
     } catch (error) {
@@ -297,6 +301,11 @@ export async function runTenantCommand(
       );
       if (result.insertReceipts)
         write(`${result.insertReceipts} receipt${result.insertReceipts === 1 ? '' : 's'} of a new record sent offline: restored`);
+      if (result.savedViews) write(`saved views on ${result.savedViews} list${result.savedViews === 1 ? '' : 's'}: restored`);
+      if (result.savedViewsLeftOut)
+        write(
+          `saved views on ${result.savedViewsLeftOut} list${result.savedViewsLeftOut === 1 ? '' : 's'}: left out, since ${targetDb} has no store for them. Run mistri migrate stores up against it and import again to keep them.`,
+        );
     } else {
       return fail(result.error ?? 'Tenant archive import failed.');
     }

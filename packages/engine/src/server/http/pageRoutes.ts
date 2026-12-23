@@ -25,6 +25,8 @@ import type { PostContext } from './context.js';
 interface PageRules {
   /** Whether the App this request names signs people in: its saved filters are then each account's own. */
   signsIn(post: PostContext): boolean;
+  /** Whether the App this request names keeps saved views for `list`: one of its lists, that has not turned them off. */
+  savesViews(post: PostContext, list: string): boolean;
   /** Whether a reader whose grant names fields reads every field `page` shows (appFieldProjection.ts). */
   readsPage(schema: DatabaseSchema, page: PageDef): boolean;
   /** The record a row policy admits, or a refusal (appPolicyHttp.ts). */
@@ -71,6 +73,10 @@ export async function pageRoutes(post: PostContext, hooks: PageHooks): Promise<b
     const list = String(body.list ?? '');
     if (!list) {
       send(res, 400, { error: 'Saved filters belong to a list.' });
+      return true;
+    }
+    if (rules && !rules.savesViews(post, list)) {
+      send(res, 404, { error: 'That list keeps no saved views.', code: 'not_found' });
       return true;
     }
     const filters = body.filters;

@@ -92,6 +92,8 @@ export function appConnectionRoutes(ctx: RequestContext): boolean {
       // A bell only where there is an inbox to ring for (inbox.ts): a signed-in account in an App that notifies.
       // An address not yet proven where anyone may sign up has no inbox (inboxRoutes.ts).
       ...(signedIn?.auth && identity.id && !identity.emailUnproven && appKeepsInbox(signedIn.app.app) ? { inbox: true } : {}),
+      // Until the address is proved the App matches this account to nobody, and only the person can put that right.
+      ...(identity.emailAsked ? { confirmEmail: true } : {}),
     });
     return true;
   }

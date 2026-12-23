@@ -549,6 +549,8 @@ const CLIENT_CROSSINGS = [
   'SiteHeader',
   // Lean public site surface (`index.site.html`): siteSurface.js mounts FreePage and AppFooter without booting the full shell.
   'AppFooter',
+  // The strip that asks for an address to be confirmed, fetched on demand by appChrome.js for the few who see it.
+  'ConfirmEmail',
   'FreePage',
   // Lazy PWA offline status pill & conflict sheet, mounted on demand by appChrome.js only when ui.pwa.offline is active.
   'OfflineSyncIndicator',

@@ -15,6 +15,8 @@ import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Field } from '@mistriwork/ui/Field.js';
 import { AuthRefusal, post, reload } from './authRequest.js';
+import { announceSessionChange } from '@mistriwork/kit/client/sessionLifecycle.js';
+import { served } from '@mistriwork/kit/client/addressMount.js';
 import { applyBrandLogo, brandMarkShape, brandShape, headBrandingMark } from '../appBrand.js';
 import { say } from '../copy/public/components/SignIn.js';
 import { navReplace, navState } from '@mistriwork/kit/client/shellHost.js';
@@ -253,6 +255,25 @@ function forgetResetAddress(): void {
   navReplace(`${url.pathname}${url.search}${url.hash}`, navState());
 }
 
+/** The mailed link that proves an address, followed where nobody is signed in to its account (server/auth/provenAddress.ts):
+    the account's password comes first, then the link is followed again. */
+function arrivedConfirm(): string {
+  return typeof window === 'undefined' ? '' : (new URLSearchParams(window.location.search).get('confirm') ?? '');
+}
+
+/** Take the link's words out of the address, as a reset's are. */
+function forgetConfirmAddress(): void {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('confirm');
+  navReplace(`${url.pathname}${url.search}${url.hash}`, navState());
+}
+
+/** Follow the link again, signed in this time; it comes back to the App's first page. */
+function followConfirm(token: string): void {
+  announceSessionChange();
+  window.location.assign(served(`/api/auth/verify-email?${new URLSearchParams({ token, callbackURL: served('/') })}`));
+}
+
 export function SignIn({
   info,
   home,
@@ -277,10 +298,11 @@ export function SignIn({
           : 'in',
   );
   const token = useRef(arrived?.token ?? '');
+  const [confirms] = useState(arrivedConfirm);
   // The address an invitation claim just made an account for, handed to sign-in.
   const [claimed, setClaimed] = useState<string | null>(null);
   // A sentence the sign-in form opens with: an account made, a password changed.
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(() => (confirms ? say('signInToConfirm') : ''));
   const first = useRef<HTMLInputElement>(null);
   const [revealed, setRevealed] = useState(false);
   /* Caps Lock is read off the keys pressed in the password box: there is no event for the lock itself, and a
@@ -305,7 +327,8 @@ export function SignIn({
 
   useEffect(() => {
     if (arrived) forgetResetAddress();
-  }, [arrived]);
+    if (confirms) forgetConfirmAddress();
+  }, [arrived, confirms]);
   useEffect(() => {
     first.current?.focus();
   }, [mode, otpEmail, twoFactorBackup]);
@@ -350,6 +373,9 @@ export function SignIn({
     } else setFormProblem((error as Error).message);
   };
 
+  /** Signed in: the page starts over, or the link that asked for it is followed. */
+  const entered = (): void => (confirms && mode !== 'up' ? followConfirm(confirms) : reload());
+
   const credentials = useMutation({
     mutationFn: async (form: { name: string; email: string; password: string }) =>
       mode === 'up'
@@ -361,7 +387,7 @@ export function SignIn({
         go('twoFactor');
         return;
       }
-      reload();
+      entered();
     },
     onMutate: asked,
     onError: refusedHere,
@@ -372,7 +398,7 @@ export function SignIn({
       const { authenticateWithPasskey } = await import('./webAuthnHelper.js');
       return authenticateWithPasskey();
     },
-    onSuccess: reload,
+    onSuccess: entered,
     onError: (error) => {
       const code = (error as { code?: unknown } | null)?.code;
       if (code === 'unsupported') setFormProblem(say('passkeyUnsupported'));
@@ -407,7 +433,7 @@ export function SignIn({
     mutationFn: ({ address, code }: { address: string; code: string }) =>
       post('/api/auth/sign-in/email-otp', { email: address, otp: code }),
     onMutate: asked,
-    onSuccess: reload,
+    onSuccess: entered,
     onError: refusedHere,
   });
 
@@ -415,7 +441,7 @@ export function SignIn({
     mutationFn: ({ code, backup }: { code: string; backup: boolean }) =>
       post(backup ? '/api/auth/two-factor/verify-backup-code' : '/api/auth/two-factor/verify-totp', { code }),
     onMutate: asked,
-    onSuccess: reload,
+    onSuccess: entered,
     onError: refusedHere,
   });
 

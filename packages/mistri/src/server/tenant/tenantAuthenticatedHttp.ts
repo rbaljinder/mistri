@@ -49,6 +49,8 @@ import { INVITATION_HTTP_HEADER } from '../../shared/tenantInvitations.js';
 import { createTenantInvitationHttp, isTenantInvitationHttpRequest } from './tenantInvitationHttp.js';
 import { preferencesAt } from '../app/appPreferences.js';
 import { tenantPreferences } from './tenantPreferences.js';
+import { appSavesViews } from '../../shared/appModel.js';
+import { tenantSavedViews } from './tenantSavedViews.js';
 import { createTenantHttpServer, tenantHttpHeader } from './tenantHttp.js';
 import { readRouteOf, withReadRoute } from '../readAudit.js';
 import type { PageLoader } from '../commands/pageLoaders.js';
@@ -574,7 +576,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     const quotaMeter = raw.quotaMeter as TenantAuthenticatedHttpOptions['quotaMeter'];
     const usedStorageBytes = raw.usedStorageBytes as TenantAuthenticatedHttpOptions['usedStorageBytes'];
 
-    const pickedAt = loaded.app.choose ? captureTenantEnrollment(enrollment).source : undefined;
+    const keptAt = captureTenantEnrollment(enrollment).source;
+    const pickedAt = loaded.app.choose ? keptAt : undefined;
     data = createTenantHttpServer({
       app: loaded.app,
       look: () => look,
@@ -600,6 +603,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       ...(team ? { team } : {}),
       /* A member's picks (`choose`), kept beside the tenant source and scoped to the tenant (tenantPreferences.ts). */
       ...(pickedAt ? { preferences: tenantPreferences(loaded.app, () => preferencesAt(loaded.app, pickedAt)) } : {}),
+      ...(appSavesViews(loaded.app) ? { savedViews: tenantSavedViews(loaded.app, keptAt) } : {}),
       ...(integrations?.settings ? { integrations: integrations.settings } : {}),
       ...(effectiveQuotaPolicy ? { quotas: effectiveQuotaPolicy } : {}),
       ...(quotaCache ? { quotaCache } : {}),

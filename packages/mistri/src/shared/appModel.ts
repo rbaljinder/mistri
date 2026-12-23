@@ -182,6 +182,8 @@ export interface AppListView {
   count?: boolean;
   /** Whether the list's tab strip counts each tab and saved view. Off by default. */
   tabCounts?: boolean;
+  /** false: readers save no views of this list. On unless the App turns them off everywhere. */
+  savedViews?: false;
   /**
    * Columns offered as quick filters above the list, in order. Absent means
    * the client derives them — enum-vocabulary columns and boolean flags.
@@ -998,6 +1000,8 @@ export interface AppDef {
    * view's `drawer` includes `'comments'`.
    */
   comments?: boolean;
+  /** false: no list of the App keeps saved views, and no store for them is asked for. */
+  savedViews?: false;
   /**
    * The module that draws the App's controls (Preview): a path inside the App directory whose default export is
    * `defineUiKit({ … })`. Compiled with its components and put in place before the first render.
@@ -1067,6 +1071,14 @@ export function appUsesRecordComments(app: Pick<AppDef, 'comments' | 'views'>): 
   }
   return false;
 }
+
+/** Whether one view, as it is served, is a list that keeps the views its readers save. */
+export const viewSavesViews = (view: unknown): boolean =>
+  typeof (view as { table?: unknown } | null)?.table === 'string' && (view as { savedViews?: unknown }).savedViews !== false;
+
+/** Whether any list of the App keeps saved views: on unless the App, or each of its lists, says `savedViews: false`. */
+export const appSavesViews = (app: Pick<AppDef, 'savedViews' | 'views'>): boolean =>
+  app.savedViews !== false && Object.values(app.views ?? {}).some(viewSavesViews);
 
 /** One home rule: `signedOut` matches a visitor with no session, `roles` a
     signed-in one holding any of them, and a rule with neither everyone. */

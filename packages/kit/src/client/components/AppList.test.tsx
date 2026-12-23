@@ -717,6 +717,16 @@ describe('the page', () => {
     expect(screen.queryByRole('button', { name: /^Remove the view/ })).not.toBeInTheDocument();
   });
 
+  test('a list with savedViews: false shows none and offers no Save, whoever asks', async () => {
+    savedFilters = { tasks: [{ name: 'Twos', query: 'priority = 2 sort due_on' }] };
+    viewStore = 'account';
+    draw(`task status = open and priority = 2 ${PLUMBING}`, { spec: { ...spec, savedViews: false } });
+    expect(await screen.findByRole('tablist')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole('button', { name: 'Views' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /^Twos/ })).not.toBeInTheDocument();
+  });
+
   test('a view opens by its question, which is the ordinary list address', async () => {
     savedFilters = { tasks: [{ name: 'Twos', query: 'priority = 2 sort due_on' }] };
     const user = userEvent.setup();

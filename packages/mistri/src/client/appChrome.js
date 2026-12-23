@@ -305,6 +305,12 @@ export async function showAccount(me, kit) {
     }
     if (!me.signedIn || !me.who) return;
     setProfileOffered(me.accountProfile === true);
+    const strip = shellQuery('.confirm-email-host');
+    if (me.confirmEmail !== true) strip?.remove();
+    else if (!strip)
+      shellQuery('.topbar')?.after(
+        element('div', createElement(ConfirmEmail, { email: me.who, owner: captureAccountIdentity() }), 'confirm-email-host'),
+      );
     const navigationApp = activeApp();
     const account = createElement(AccountControl, {
       key: captureAccountIdentity().epoch,
@@ -560,6 +566,7 @@ function renderAssistant() {
  * entries is one this reader may use: no button that opens an empty menu.
  */
 // Fetched only when a development server runs at another moment: a deployed App never draws it.
+const ConfirmEmail = onDemand(() => import('./components/ConfirmEmail.js'), 'ConfirmEmail', { quiet: true });
 const AsOfChip = onDemand(() => import('@mistriwork/kit/client/components/AsOfChip.js'), 'AsOfChip', { quiet: true });
 const AppNewMenu = onDemand(() => import('./components/NewMenu.js'), 'AppNewMenu', { quiet: true });
 /* Fetched only when an App enables `ui.pwa.offline` (or host PWA offline hooks are present). */

@@ -416,6 +416,7 @@ async function appSession(
       identity.name = session.name;
       if (session.emailVerified === true) identity.emailVerified = true;
       if (session.emailUnproven === true) identity.emailUnproven = true;
+      if (session.emailAsked === true) identity.emailAsked = true;
       if (validId && path.startsWith('/api/')) res.setHeader('x-mistri-account', session.id);
       // This is a stale-tab precondition, never a source of identity or grants.
       const expectedAccount = req.headers['x-mistri-account'];

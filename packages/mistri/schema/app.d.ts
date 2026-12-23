@@ -1972,6 +1972,9 @@ export interface AppListView<Table extends string = string, Column extends strin
   /** Whether the list's tab strip shows a count badge on each tab and saved view. Off by default; set true to count
       every tab on open (`/api/counts`). */
   tabCounts?: boolean;
+  /** Whether readers may save views of this list (its search, filters, sort and tab, under a name). On by default;
+      `false` offers no Save and keeps none, for a list whose searches should not be stored. */
+  savedViews?: boolean;
   /** false draws the list without its title (it stays for a screen reader), where the room above already says where the reader is. */
   heading?: false;
   /** Shown when the list as it opens (its first tab) has no rows; a tab says its own with its `empty`, and a search or
@@ -4688,6 +4691,12 @@ export interface AppConfig {
    * Provision the `record-comments` store explicitly with `mistri migrate stores up` before serving.
    */
   comments?: boolean;
+  /**
+   * Whether the App's lists keep the views their readers save. On by default; `false` turns them off for every list, and
+   * `savedViews: false` on one list turns off that one. A tenant App keeps each member's in its own database, in the
+   * `saved-views` store `mistri migrate stores up` makes; without the store its lists offer no Save.
+   */
+  savedViews?: boolean;
   /** The module that draws the App's controls — `uiKit: './ui/kit.tsx'`, whose default export is
       `defineUiKit({ Button, Modal, … })` from `@mistriwork/mistri/page`. A slot the kit leaves out draws as the
       platform's own; the page around the controls stays the platform's. `mistri check` refuses a slot the kit does not

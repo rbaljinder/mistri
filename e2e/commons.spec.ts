@@ -18,7 +18,7 @@ async function signUp(page: Page, sample: { origin: string; log: () => string },
     data: { name: email.split('@')[0], email, password: 'disposable-commons-member-password' },
   });
   expect(answer.ok(), await answer.text()).toBe(true);
-  await confirmEmail(page.request, sample.log, email);
+  await confirmEmail(page.request, sample, email);
 }
 
 /** Join through the signed-in form: a handle and a name. */

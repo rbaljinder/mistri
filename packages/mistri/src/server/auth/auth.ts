@@ -73,6 +73,7 @@ import { withPostgresAuthModels } from '../../adapters/auth/postgresAuthStore.js
 
 import { instantOf, observedSessionKey, observedSessionOf, postgresObserver, sessionTagsOf, sqliteObserver } from './storeObserver.js';
 import { signInState } from './signInState.js';
+import { provenAddressPlugin, provenByReset, type ProvenAddressOptions } from './provenAddress.js';
 import { signInLockoutPlugin } from './signInLockout.js';
 import { accountSecurityPlugin } from './accountSecurityPlugin.js';
 import { installSessionTokenHashing } from './sessionTokenHash.js';
@@ -633,10 +634,20 @@ export async function createAppAuth(
       ? {
           emailAndPassword: {
             ...passwords,
-            onPasswordReset: async ({ user }: { user: { id: string } }) => revokeAccountTokens(user.id, user.id),
+            onPasswordReset: async ({ user }: { user: { id: string; email: string; emailVerified?: unknown } }) => {
+              await revokeAccountTokens(user.id, user.id);
+              /* Only a link that went by mail says the mailbox is theirs; one read from the log was handed over. */
+              const { auth } = await ensureBetterAuth();
+              if (mail)
+                await provenByReset((await auth.$context) as unknown as Parameters<typeof provenByReset>[0], user, keptFeatures, (id) =>
+                  revokeAccountTokens(id, id),
+                );
+            },
           },
         }
       : {};
+
+    const keptFeatures = new Set([...(spec.passkey ? ['passkey'] : []), ...(spec.twoFactor ? ['twoFactor'] : [])]);
 
     interface InitializedBetterAuth {
       readonly mods: LoadedBetterAuthModules;
@@ -701,6 +712,18 @@ export async function createAppAuth(
             plugins: [
               mods.admin({ defaultRole: spec.defaultRole }),
               accountAuditPlugin(),
+              ...(mail && spec.providers.includes('email')
+                ? [
+                    provenAddressPlugin({
+                      createAuthMiddleware: mods.createAuthMiddleware as unknown as ProvenAddressOptions['createAuthMiddleware'],
+                      jwtVerify: mods.jose.jwtVerify as unknown as ProvenAddressOptions['jwtVerify'],
+                      session: (await mods.load('better-auth/api')).getSessionFromCtx as ProvenAddressOptions['session'],
+                      features: keptFeatures,
+                      revokeTokens: (id) => revokeAccountTokens(id, id),
+                      signIn: `${served.origin}${under}/sign-in`,
+                    }),
+                  ]
+                : []),
               signInLockoutPlugin({ appId: loaded.app.id, createAuthMiddleware: mods.createAuthMiddleware, APIError: mods.APIError }),
               accountSecurityPlugin({
                 profile: spec.profile,
@@ -1065,6 +1088,9 @@ export async function createAppAuth(
         ...(sayableName(user.name) ? { name: user.name } : {}),
         ...(verified ? { emailVerified: true as const } : {}),
         ...(spec.signUp === 'open' && !verified ? { emailUnproven: true as const } : {}),
+        ...(spec.signUp === 'open' && !verified && user.email && mail && spec.providers.includes('email')
+          ? { emailAsked: true as const }
+          : {}),
       };
     };
     const surfaceAdmitted = new WeakMap<IncomingMessage, Identity>();

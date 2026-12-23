@@ -17,7 +17,7 @@ import type { StartupConfig } from '@mistriwork/engine/server/cli/config.js';
 import { STORES, storeStatuses, upgradeStores, type StoreStatus } from '../storeLayouts.js';
 import { dialectOf, openMigrationDb, type MigrationDb } from '@mistriwork/engine/server/migrate/database.js';
 import { RUNTIME_SCHEMA } from '@mistriwork/engine/shared/runtimeTables.js';
-import { appUsesRecordComments, homeSourceOf, isTenantApp } from '../../shared/appModel.js';
+import { appSavesViews, appUsesRecordComments, homeSourceOf, isTenantApp } from '../../shared/appModel.js';
 import { getCommandEffects, getCommandEvents } from '../commands/businessCommands.js';
 import { resolveTarget } from '@mistriwork/engine/server/migrate/target.js';
 import { projectContext } from '@mistriwork/engine/server/config/profile.js';
@@ -380,6 +380,7 @@ const STORE_WORDS: Readonly<Record<string, string>> = {
   'read-audit': 'read audit',
   assistant: 'assistant store',
   preferences: 'preferences store',
+  'saved-views': 'saved views store',
   'live-change': 'live sync',
   'insert-receipts': 'insert receipts',
   'record-comments': 'record comments',
@@ -543,6 +544,8 @@ async function appStoreSteps(
     if (app.assistant) add(home, ['assistant'], unbound('assistant', 'assistant store'));
     /* The picks `choose` keeps per person and tenant, beside the tenant source; a start without it keeps them in the browser. */
     if (app.choose) add(home, ['preferences'], unbound('preferences', 'preferences store'));
+    /* The views members save on its lists, by tenant and account (tenantSavedViews.ts); a start without it offers no Save. */
+    if (appSavesViews(app)) add(home, ['saved-views'], unbound('saved-views', 'saved views store'));
     /* Live sync's change store, where every tenant's writes are told to the pages that show them. */
     add(home, ['live-change'], unbound('live-change', 'live sync store'));
     /* What a disconnected member's browser sends again is saved once, by its receipt. */

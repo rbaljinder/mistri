@@ -5,7 +5,7 @@
  * - Supports `--dry-run` preview without mutating any data
  * - Requires explicit confirmation (`confirm === tenantId`) before live deletion
  * - Deletes tenant-owned rows transactionally, and the receipts of its new records
- *   (../../adapters/receipts/insertReceipt.ts) with them (+ optional comments & attachments)
+ *   (../../adapters/receipts/insertReceipt.ts) and its members' saved views with them (+ optional comments & attachments)
  * - Emits a deterministic SHA-256 (and optional HMAC-SHA256 signed) erasure receipt
  */
 import { createHash, createHmac } from 'node:crypto';
@@ -14,6 +14,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { sharedPgConnections } from '@mistriwork/engine/adapters/postgresPool.js';
 import { SMALL_STORE_POOL } from '@mistriwork/engine/adapters/connectionBudget.js';
+import { erasePostgresViews, eraseSqliteViews } from '../../adapters/savedViews/tenantSavedViewRows.js';
 import { erasePostgresReceipts, eraseSqliteReceipts } from '../../adapters/receipts/storedInsertReceipts.js';
 import type { ResourceOwnership } from './tenantOwnership.js';
 import { topologicalTableOrder } from './tenantArchiveImport.js';
@@ -41,6 +42,8 @@ interface TenantEraseReceipt {
   readonly totalRowsDeleted: number;
   /** Receipts of new records sent offline, erased with the rows (in a dry run, how many would be); absent where there were none. */
   readonly insertReceiptsDeleted?: number;
+  /** Lists of saved views its members kept, erased with the rows; absent where there were none. */
+  readonly savedViewsDeleted?: number;
   readonly receiptSha256: string;
   readonly signature?: {
     readonly algorithm: 'hmac-sha256';
@@ -80,6 +83,7 @@ function computeReceiptHash(parts: {
   readonly commentsDeleted: number;
   readonly attachmentsDeleted: number;
   readonly insertReceiptsDeleted?: number;
+  readonly savedViewsDeleted?: number;
 }): string {
   return createHash('sha256').update(JSON.stringify(parts), 'utf8').digest('hex');
 }
@@ -179,6 +183,7 @@ export async function eraseTenantData(options: EraseTenantOptions): Promise<Tena
       const summaries: TenantEraseTableSummary[] = [];
       let commentsDeleted = 0;
       let insertReceiptsDeleted = 0;
+      let savedViewsDeleted = 0;
       const hasCommentsTable = Boolean(
         options.includeComments &&
         db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__mistri_record_comments'`).get(),
@@ -206,6 +211,7 @@ export async function eraseTenantData(options: EraseTenantOptions): Promise<Tena
           commentsDeleted = Number(c?.n ?? 0);
         }
         insertReceiptsDeleted = eraseSqliteReceipts(db, options.tenantId, true);
+        savedViewsDeleted = eraseSqliteViews(db, options.tenantId, true);
       } else {
         db.exec('BEGIN IMMEDIATE');
         try {
@@ -230,6 +236,7 @@ export async function eraseTenantData(options: EraseTenantOptions): Promise<Tena
             commentsDeleted = Number(info.changes ?? 0);
           }
           insertReceiptsDeleted = eraseSqliteReceipts(db, options.tenantId, false);
+          savedViewsDeleted = eraseSqliteViews(db, options.tenantId, false);
           db.exec('COMMIT');
         } catch (error) {
           try {
@@ -252,6 +259,7 @@ export async function eraseTenantData(options: EraseTenantOptions): Promise<Tena
         commentsDeleted,
         attachmentsDeleted,
         ...(insertReceiptsDeleted ? { insertReceiptsDeleted } : {}),
+        ...(savedViewsDeleted ? { savedViewsDeleted } : {}),
       });
       const signature = signReceipt(receiptSha256, options.signingSecret, options.keyId);
       return Object.freeze({
@@ -267,6 +275,7 @@ export async function eraseTenantData(options: EraseTenantOptions): Promise<Tena
         attachmentsDeleted,
         totalRowsDeleted,
         ...(insertReceiptsDeleted ? { insertReceiptsDeleted } : {}),
+        ...(savedViewsDeleted ? { savedViewsDeleted } : {}),
         receiptSha256,
         ...(signature ? { signature } : {}),
       });
@@ -315,6 +324,7 @@ export async function eraseTenantData(options: EraseTenantOptions): Promise<Tena
       const summaries: TenantEraseTableSummary[] = [];
       let commentsDeleted = 0;
       let insertReceiptsDeleted = 0;
+      let savedViewsDeleted = 0;
 
       if (dryRun) {
         for (const physical of deleteOrder) {
@@ -334,6 +344,7 @@ export async function eraseTenantData(options: EraseTenantOptions): Promise<Tena
           );
         }
         insertReceiptsDeleted = await erasePostgresReceipts(client, options.tenantId, true);
+        savedViewsDeleted = await erasePostgresViews(client, options.tenantId, true);
       } else {
         await client.query('BEGIN');
         try {
@@ -362,6 +373,7 @@ export async function eraseTenantData(options: EraseTenantOptions): Promise<Tena
             commentsDeleted = Number(cRes.rowCount ?? 0);
           }
           insertReceiptsDeleted = await erasePostgresReceipts(client, options.tenantId, false);
+          savedViewsDeleted = await erasePostgresViews(client, options.tenantId, false);
           await client.query('COMMIT');
         } catch (error) {
           await client.query('ROLLBACK').catch(() => {});
@@ -380,6 +392,7 @@ export async function eraseTenantData(options: EraseTenantOptions): Promise<Tena
         commentsDeleted,
         attachmentsDeleted,
         ...(insertReceiptsDeleted ? { insertReceiptsDeleted } : {}),
+        ...(savedViewsDeleted ? { savedViewsDeleted } : {}),
       });
       const signature = signReceipt(receiptSha256, options.signingSecret, options.keyId);
       return Object.freeze({
@@ -395,6 +408,7 @@ export async function eraseTenantData(options: EraseTenantOptions): Promise<Tena
         attachmentsDeleted,
         totalRowsDeleted,
         ...(insertReceiptsDeleted ? { insertReceiptsDeleted } : {}),
+        ...(savedViewsDeleted ? { savedViewsDeleted } : {}),
         receiptSha256,
         ...(signature ? { signature } : {}),
       });

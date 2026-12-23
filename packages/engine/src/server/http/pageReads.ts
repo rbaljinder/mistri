@@ -20,6 +20,8 @@ export interface PageReadHooks {
   suggested(source: ResolvedSource, schema: DatabaseSchema, table: string): PageDef | null;
   /** Whether the App this source belongs to signs people in. */
   signsIn(ctx: RequestContext, source: ResolvedSource): boolean;
+  /** Whether the App keeps saved views at all; absent, it does. */
+  savesViews?(ctx: RequestContext, source: ResolvedSource): boolean;
 }
 
 export async function pageReadRoutes(ctx: RequestContext, source: ResolvedSource, hooks: PageReadHooks): Promise<boolean> {
@@ -165,7 +167,10 @@ export async function pageReadRoutes(ctx: RequestContext, source: ResolvedSource
    */
   if (path === '/api/filters') {
     const account = typeof identity.id === 'string' ? identity.id : undefined;
-    const section = filtersSection(connectionId!, { signIn: hooks.signsIn(ctx, source), account, rowPolicy: Boolean(policyContext) });
+    const section =
+      hooks.savesViews?.(ctx, source) === false
+        ? null
+        : filtersSection(connectionId!, { signIn: hooks.signsIn(ctx, source), account, rowPolicy: Boolean(policyContext) });
     const store = section === null ? 'none' : section === connectionId ? 'shared' : 'account';
     send(res, 200, { ...publicScope, store, filters: section === null ? {} : await layoutsFor(section, filtersPath()) });
     return true;
