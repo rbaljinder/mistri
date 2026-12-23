@@ -153,7 +153,10 @@ reads, then `http/dataWriteRoutes.ts` (update, insert, SQL, revert, delete).
   snapshots detached, validated and deeply frozen by the framework can reuse
   their captured data and authority fingerprints. External catalogs still pass
   full validation; fresh database attestation and session/membership checks
-  remain request-bound. The
+  remain request-bound. A member's finished list, count or breakdown is kept until
+  its database changes (`tenantKeptAnswers.ts`, performance.md): the source says
+  which state its snapshot saw, and every one of those checks is made before a
+  kept answer leaves. The
   optional platform realm (`auth.tenancy.platform`) is the second context: its
   members read across tenants under `resolvePlatformRows` and write only
   through `realm: 'platform'` commands, which update a tenant's rows by key and

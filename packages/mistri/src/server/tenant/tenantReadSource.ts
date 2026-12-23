@@ -315,25 +315,31 @@ export async function openPostgresTenantReadSource(
     const assertFenceRows = (fence: ReadFence, rows: readonly Record<string, unknown>[]): void =>
       assertFenceRowsFor(owned, owner, clock, fence, rows);
     const fenceRoute = (fence: ReadFence): Route => (fence.kind === 'platform' ? OWNER : fence.evidence.tenantId);
-    const { togetherOf, togetherFencedOf, markLastWave, inRequest, bind, batchCore, batch, bindLater } = createPostgresSharedReadSupport({
-      url,
-      owned,
-      owner,
-      physicalSchema,
-      style,
-      toPhysical,
-      toLogical,
-      pinProfile,
-      hasOwnerTarget: ownerTarget !== undefined,
-      hasStandbys,
-      active,
-      trusted,
-      targetForRoute,
-      invoke,
-      revalidateFence,
-      assertFenceRows,
-      fenceRoute,
-    });
+    const { togetherOf, togetherFencedOf, markLastWave, lookAhead, inRequest, bind, batchCore, batch, bindLater } =
+      createPostgresSharedReadSupport({
+        url,
+        owned,
+        owner,
+        physicalSchema,
+        style,
+        toPhysical,
+        toLogical,
+        pinProfile,
+        hasOwnerTarget: ownerTarget !== undefined,
+        hasStandbys,
+        active,
+        trusted,
+        targetForRoute,
+        invoke,
+        revalidateFence,
+        assertFenceRows,
+        fenceRoute,
+        policed: new Set(
+          tenantBackstop(url)
+            ? Object.entries(owned.ownership).flatMap(([id, rule]) => (rule.kind === 'tenant' ? [owned.resources[id]!] : []))
+            : [],
+        ),
+      });
     const source: TenantReadSource = Object.freeze({
       ownership: owned,
       /* Each read in the message that begins its snapshot (`on`'s `lead`), judged as the parameterized read judges its
@@ -419,6 +425,7 @@ export async function openPostgresTenantReadSource(
         options?: { readonly lastWave?: boolean },
       ): Promise<{ value: T; fenced: boolean }> => togetherFencedOf({ kind: 'tenant', evidence }, work, options),
       lastWave: markLastWave,
+      lookAhead,
       withReads: <T>(evidence: TenantMembershipEvidence, rows: RowScope, work: (reads: ScopedReads) => T | Promise<T>) =>
         batch(
           { evidence, rows },

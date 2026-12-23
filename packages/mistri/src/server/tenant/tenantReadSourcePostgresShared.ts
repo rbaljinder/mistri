@@ -20,6 +20,9 @@ import {
 } from '@mistriwork/engine/server/evidence.js';
 import { schemaMoved } from '@mistriwork/engine/adapters/postgresSchemaEpoch.js';
 import { pipelinesAs, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
+import { LOOK } from '@mistriwork/engine/adapters/postgresKeptReads.js';
+import { isWitnessed, sayRead, sayUnkept, unwitnessed, type ReadOwner } from '@mistriwork/engine/adapters/readWitness.js';
+import { PostgresTenantStates, type TenantState } from './tenantKeptAnswers.js';
 import type { TenantOwnershipSnapshot } from './tenantOwnership.js';
 import type { TenantStoreBinding } from './tenantStore.js';
 import { physicalRowScope } from './tenantReadScope.js';
@@ -60,6 +63,14 @@ interface Shared {
   finishing?: { readonly standing: string; readonly answers: ReturnType<NonNullable<Snapshot['finish']>> };
   /* A read was asked after the fence left: the request is denied even where its work caught the refusal. */
   overrun?: boolean;
+  /* `lookAhead`: the statement that opens the snapshot takes a look with it. */
+  ahead?: boolean;
+  /* The state this snapshot sees, once anything asked for it (tenantKeptAnswers.ts): one look answers all. */
+  looked?: Promise<TenantState | undefined>;
+  /* A kept answer's look, asked before anything was read: the state it found, and that the membership was proved
+     beside it. Where nothing is read after it, that is the release fence. */
+  alone?: Promise<TenantState | undefined>;
+  stood?: boolean;
 }
 
 export function createPostgresSharedReadSupport(deps: {
@@ -73,6 +84,8 @@ export function createPostgresSharedReadSupport(deps: {
   readonly pinProfile: string;
   readonly hasOwnerTarget: boolean;
   readonly hasStandbys: () => boolean;
+  /** The relations (`schema.name`) under a row policy of mistri's own: every tenant's table under the backstop. */
+  readonly policed: ReadonlySet<string>;
   readonly active: () => void;
   readonly trusted: (target: PostgresReadTarget) => string | undefined;
   readonly targetForRoute: (route: Route) => PostgresReadTarget;
@@ -84,6 +97,7 @@ export function createPostgresSharedReadSupport(deps: {
     alone?: boolean,
     route?: (captured: A) => Route,
     wholeLock?: WholeLock,
+    beside?: string,
   ) => Promise<R>;
   readonly revalidateFence: (lease: Snapshot, fence: ReadFence) => Promise<void>;
   readonly assertFenceRows: (fence: ReadFence, rows: readonly Record<string, unknown>[]) => void;
@@ -100,6 +114,7 @@ export function createPostgresSharedReadSupport(deps: {
     pinProfile,
     hasOwnerTarget,
     hasStandbys,
+    policed,
     active,
     trusted,
     targetForRoute,
@@ -266,6 +281,83 @@ export function createPostgresSharedReadSupport(deps: {
       shared.closed = held;
       held.catch(reject);
     });
+  /* What a finished answer read is said from here (tenantKeptAnswers.ts), to whoever watches it being made: the
+     state its own snapshot sees. Every read of an answer that is watched is on the shared snapshot, or is no part
+     of one that is kept. */
+  const states = new PostgresTenantStates(policed);
+  const lookOn = (shared: Shared, lease: Snapshot, target: PostgresReadTarget): Promise<TenantState | undefined> =>
+    (shared.looked ??= states.look(lease.client, target).catch(() => undefined));
+  const watched = (shared: Shared, lease: Snapshot): Snapshot => {
+    if (!isWitnessed()) return lease;
+    // A replica's rows are of a state no look here speaks for, whichever of an answer's reads one takes.
+    if (hasStandbys()) {
+      sayUnkept();
+      return lease;
+    }
+    const target = targetForRoute(fenceRoute(shared.readFence));
+    return Object.freeze({
+      ...lease,
+      execute: (async (sql, hint) => {
+        const rows = lease.execute(sql, hint);
+        void rows.catch(() => {});
+        /* Sent in the turn the read is, so the two are one flight and the fence behind them leaves after both. */
+        const looked = states.speaksFor(sql.text, sql.params, lease.client, target) ? lookOn(shared, lease, target) : undefined;
+        const answer = await rows;
+        const state = await looked;
+        if (state) sayRead(keeper, state);
+        else sayUnkept();
+        return answer;
+      }) as Snapshot['execute'],
+    });
+  };
+  /* Whether nothing has been committed since an answer saw `state`, and the person is still a member. Before anything
+     is read, both leave in a message that is a snapshot of its own; past that, the look is on the request's. */
+  const keeper: ReadOwner = Object.freeze({
+    async stillStands(state: object): Promise<boolean> {
+      const shared = sharing.getStore();
+      if (!shared?.open || !shared.closable || shared.finishing) return false;
+      const target = targetForRoute(fenceRoute(shared.readFence));
+      if (hasStandbys() || !states.worthALook(state, target)) return false;
+      let found: TenantState | undefined;
+      if (shared.lease) found = await onShared(shared, undefined, (_nothing, lease) => lookOn(shared, lease, target));
+      else {
+        // The catalog is attested by the read that finds it due, not by a look.
+        if (trusted(target) === undefined) return false;
+        found = await (shared.alone ??= invoke(
+          shared.readFence,
+          async (fence, lease) => {
+            await revalidateFence(lease, fence);
+            return lease.beside && states.said(lease.beside, target);
+          },
+          (fence) => fence,
+          undefined,
+          true,
+          fenceRoute,
+          undefined,
+          LOOK,
+        ));
+        // Only where the answer is given: one read again is fenced after its reads.
+        shared.stood = found === state;
+      }
+      states.looked(found === state);
+      return found === state;
+    },
+  });
+  const lookAhead = () => {
+    const shared = sharing.getStore();
+    if (shared?.closable && !shared.lease) shared.ahead = true;
+  };
+  /* The shared snapshot, opened by its first read: whoever watches that read hears of its rows, not of the connection. */
+  const opened = (shared: Shared): Promise<Snapshot> => {
+    if (shared.lease) return shared.lease;
+    const lease = (shared.lease = unwitnessed(() => openShared(shared)));
+    const target = targetForRoute(fenceRoute(shared.readFence));
+    if (!shared.ahead || hasStandbys() || !states.warm(target)) return lease;
+    return (shared.lease = lease.then((snapshot) => {
+      void lookOn(shared, snapshot, target);
+      return snapshot;
+    }));
+  };
   /* One read on the shared snapshot: its arguments captured as `invoke` captures them, counted until it settles
      (the snapshot ends only after every read on it has), and its failure mapped as any snapshot's is. */
   const onShared = <A, R>(shared: Shared, input: A, work: (captured: A, lease: Snapshot) => Promise<R>): Promise<R> => {
@@ -285,7 +377,7 @@ export function createPostgresSharedReadSupport(deps: {
     const sharedTarget = targetForRoute(fenceRoute(shared.readFence));
     const operation = (async () => {
       try {
-        const result = await work(value, await (shared.lease ??= openShared(shared)));
+        const result = await work(value, await opened(shared));
         active();
         return result;
       } catch (error) {
@@ -385,8 +477,9 @@ export function createPostgresSharedReadSupport(deps: {
       end();
     }
     /* Never opened (nothing read), or let go without the fence: the caller fences as before. A refused
-       fence, or a database that failed to answer it, is the answer. */
-    const fenced = shared.lease === undefined ? false : await shared.closed!;
+       fence, or a database that failed to answer it, is the answer. Where a kept answer's look was all that was
+       asked, the membership was proved beside it. */
+    const fenced = shared.lease === undefined ? shared.stood === true : await shared.closed!;
     /* It asked more than it said its last wave was: an answer built past what the fence proved fails closed. */
     if (shared.overrun) return denyTenant(new Error('Tenant read snapshot ran a query after lastWave().'));
     return { value, fenced };
@@ -401,6 +494,7 @@ export function createPostgresSharedReadSupport(deps: {
      read on it is — and on a snapshot of its own otherwise. It admits nobody either way; what it reads is named by
      the caller, and the snapshot it joins is only ever found in the async context the request itself began. */
   const inRequest = <A, R>(input: A, work: (captured: A, lease: Snapshot) => Promise<R>): Promise<R> => {
+    sayUnkept();
     const shared = sharing.getStore();
     if (shared?.open && !(hasStandbys() && replicaReadWanted())) return onShared(shared, input, work);
     // A store's rows, which no policy binds: no tenant is needed to read them.
@@ -420,7 +514,8 @@ export function createPostgresSharedReadSupport(deps: {
          that wants a replica keeps to one, on a snapshot of its own (the shared one is the primary's). */
       const shared = fenceKey === undefined ? undefined : sharing.getStore();
       if (shared?.open && shared.key === fenceKey && !(hasStandbys() && replicaReadWanted()))
-        return onShared(shared, args, (capturedArgs, lease) => work(reads(lease), ...capturedArgs));
+        return onShared(shared, args, (capturedArgs, lease) => work(reads(watched(shared, lease)), ...capturedArgs));
+      sayUnkept();
       return invoke(
         args,
         async (capturedArgs, next) => {
@@ -486,6 +581,7 @@ export function createPostgresSharedReadSupport(deps: {
     lastWave = false,
   ): Promise<{ value: T; fenced: boolean }> => {
     if (typeof work !== 'function') return Promise.reject(new TenantContextError());
+    sayUnkept();
     let own: { error: unknown } | undefined;
     const heard = (error: unknown) => {
       own = { error };
@@ -602,6 +698,7 @@ export function createPostgresSharedReadSupport(deps: {
     togetherOf,
     togetherFencedOf,
     markLastWave,
+    lookAhead,
     inRequest,
     bind,
     batchCore,

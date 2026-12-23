@@ -110,7 +110,10 @@ import { GLOBAL_SEARCH_PATH } from '../http/globalSearchRoute.js';
 import { handleTenantGlobalSearch } from './tenantGlobalSearch.js';
 import { tenantSearchColumns } from './tenantSearch.js';
 import { liveOffResources, liveSyncOn } from '../live/liveBinding.js';
-import { trackingReads } from '../live/liveReads.js';
+import { READS_HEADER, trackingReads } from '../live/liveReads.js';
+import { keptAnswer, type AnswerScope } from '@mistriwork/engine/server/http/keptAnswers.js';
+import { sayUnkept } from '@mistriwork/engine/adapters/readWitness.js';
+import { tenantAnswerScopeOf } from './tenantKeptAnswers.js';
 import type { RoomInput } from '../http/firstPaintRooms.js';
 import { bootRoom } from './tenantBootRoom.js';
 import { itemKey, readKey, type FirstPaintData } from '@mistriwork/engine/shared/firstPaint.js';
@@ -959,6 +962,22 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
           loaderCount: tenantBootRequest(input, app.id)?.loaders?.length ?? 0,
         });
         const boundedBoot = boundedBatch || boundedPageBoot;
+        /* What a finished answer here may be kept under (tenantKeptAnswers.ts), and the catalog with it: the copy this
+           reader is served, so the day and the reader a computed column says are in it. A member's bounded request
+           alone, and whole: one read, or one batch of them. A page's boot and a composed record are answered from many
+           sources beside their rows, and their reads keep to the one snapshot they share. */
+        const keptUnder = (context: ReadContext, schema: DatabaseSchema): AnswerScope | undefined => {
+          if (!bounded || platform || onSupport) return undefined;
+          const scope = tenantAnswerScopeOf(context);
+          // And whether it says which tables it read, which a page following changes asks of it.
+          return scope && { owners: [...scope.owners, schema], said: [...scope.said, liveSyncOn() ? 'live' : ''] };
+        };
+        const keptAsked = (context: ReadContext) => ({
+          path: topPath,
+          body: input,
+          now: () => zonedNow(appZone(app.ui, context.zone), appNow()),
+          held: captureTenantData,
+        });
         /* One read on this context, as its own request is answered: the
            metadata posts and the resource reads. A composed record page asks
            each of its parts through this, under the one context it holds. */
@@ -1059,11 +1078,17 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               app: APP_READS,
               now: () => zonedNow(appZone(app.ui, context.zone), appNow()),
               weekStart: localeWeekStart(app.ui.locale),
-              me: () => tenantPerson(context, schema),
+              // Who is asking is theirs alone: an answer that asked is kept for nobody.
+              me: () => {
+                sayUnkept();
+                return tenantPerson(context, schema);
+              },
               lastWave: bounded && !boundedBoot && topPath !== '/api/pages/compose' ? context.lastWave : undefined,
               ...(bounded || topPath === TENANT_BOOT_PATH ? { concurrency: BREAKDOWN_BATCH } : {}),
             });
-          const result = await (hasReplicas() && toleratesLag(path, input) ? lagTolerantReads(dispatch) : dispatch());
+          const kept = topPath === path && BOUNDED_READS.has(path) ? keptUnder(context, schema) : undefined;
+          const answer = () => keptAnswer(kept, { ...keptAsked(context), res, headers: [READS_HEADER] }, dispatch);
+          const result = await (hasReplicas() && toleratesLag(path, input) ? lagTolerantReads(answer) : answer());
           if (!result) return denyTenant();
           return result;
         };
@@ -1204,10 +1229,18 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
                 return answer;
               };
               if (batch) {
-                if (batch.every((read) => read.method === 'POST' && isSingleWaveBootRead(read.path, read.body, schema)))
-                  context.lastWave?.();
-                await Promise.all(batch.map((read) => ask(read.method, read.path, read.body, read.read)));
-                return { reads: answers, items: itemAnswers };
+                const answered = async () => {
+                  if (batch.every((read) => read.method === 'POST' && isSingleWaveBootRead(read.path, read.body, schema)))
+                    context.lastWave?.();
+                  await Promise.all(batch.map((read) => ask(read.method, read.path, read.body, read.read)));
+                  // One left out is the page's to ask itself, and to hear why.
+                  if (Object.keys(answers).length < asking.size) sayUnkept();
+                  return { status: 200, body: { reads: answers, items: itemAnswers } };
+                };
+                /* Whole, never read by read: what it carries is one state (`together`), and a kept answer beside one
+                   just read could be two. */
+                const kept = boundedBatch ? keptUnder(context, schema) : undefined;
+                return (await keptAnswer(kept, { ...keptAsked(context), res, headers: [] }, answered))!.body;
               }
               const plannedRoom = bootRoom(ask, one, (kind, key, body) => {
                 itemAnswers[itemKey(kind, app.id, key)] = { body };
