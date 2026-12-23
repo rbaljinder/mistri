@@ -248,7 +248,7 @@
 }
 /* A true flag is a tick in the ink; a false one is an empty cell (Grid.tsx names it "No" for assistive technology), so
    a column of flags shows the rows that are, not a column of crosses. */
-:root[data-visual-theme] .app-mode td.bool .yes { color: var(--ink); }
+:root[data-visual-theme] .app-mode :is(td.bool .yes, .bool-value.yes) { color: var(--ink); }
 
 :root[data-visual-theme] .dash-controls { padding-top: var(--field-gap); padding-bottom: var(--space-3); gap: var(--space-4); }
 :root[data-visual-theme] .dash-windows { padding: var(--space-1h); gap: var(--space-1); background: var(--raised); border: 1px solid var(--line); border-radius: var(--control-radius, var(--radius)); }
@@ -320,7 +320,7 @@
   outline-offset: var(--focus-offset, 2px);
   box-shadow: none;
 }
-:root[data-visual-theme] .metric-number { font-family: var(--figures-face, var(--sans)); font-size: var(--text-xl); font-variant-numeric: tabular-nums; }
+:root[data-visual-theme] .metric-number { font-family: var(--figures-face, var(--sans)); font-size: calc(var(--text-xl) * 1.2); font-variant-numeric: tabular-nums; }
 /* A New form's switch is not a field box: the field's height and corners squashed its track into a rounded square. */
 :root[data-visual-theme] .insert-field
   :is(input:not(.picker-input, [role=switch]), textarea, [data-slot='select-trigger'], .picker) { min-height: 36px; border-radius: var(--field-radius); }
@@ -435,6 +435,12 @@ body.type-mono { --mono: var(--code); --data-face: var(--code); }
   min-height: var(--form-control-h, 36px); box-sizing: border-box; font-size: var(--text-md); font-family: var(--sans);
   background: var(--field-fill, var(--surface)); color: var(--ink);
   border: var(--control-border-w, 1px) solid var(--line-control); border-radius: var(--field-radius, var(--radius));
+}
+/* A value shown and not changed here wears the quiet ground @mistriwork/ui gives it (parts.css), which the rule above
+   outranks: Settings' current email looked as open to typing as the name over it. */
+:root[data-visual-theme] :is([data-slot='dialog-content'][data-kind='modal'], .form-page, .insert-form, .command-field, .insert-field, .signin-form, .front-search-form, .account-profile-field, .confirm,[data-slot='field'])
+  :is(input[data-slot='input'], textarea[data-slot='textarea']):read-only:not(:disabled, [aria-busy='true']) {
+  background: var(--raised); border-color: var(--line); color: var(--ink-muted); box-shadow: none;
 }
 /* A finger's 44px, as forms.css asks of every field on a coarse pointer: the rule above sits in a later layer than that
    one and held the box at 36px on a phone (grade's small-target on the kit's own Search and TextField). */

@@ -20,6 +20,7 @@ import type { BusinessCommandResult } from '../commands/businessCommandExecution
 import { COMMAND_ROUTES } from '../../shared/commandRoutes.js';
 import { appAddressBook, recordSegments, type AddressBook } from '../../shared/appAddress.js';
 import { navViewKeys, viewOrder, type AppNavNode } from '../../shared/appModel.js';
+import { quoteValue } from '@mistriwork/engine/shared/query.js';
 import { FIRST_PAINT_ELEMENT, type FirstPaintData } from '@mistriwork/engine/shared/firstPaint.js';
 import { BULK_LIMIT, type AppCommandField } from '../../shared/command.js';
 
@@ -694,6 +695,24 @@ export function appRequests<
     const response = await send(path, { headers: { accept: 'text/html' } });
     const html = await response.text();
     if (!response.ok) return { ok: false, status: response.status, message: html.slice(0, 500), body: html };
+    /* A page's address answers 200 whatever it names, and the page then says the record was not found. Asked for a
+       record, the answer is whether this session reads it: it read as "a member can open this" for a loan that is
+       not theirs, and for one that does not exist. */
+    if (typeof target !== 'string') {
+      const where = Object.entries(target.key)
+        .map(([column, value]) => `${column} = ${quoteValue(value)}`)
+        .join(' and ');
+      const found = await rows(target.table, { where, limit: 1 });
+      if (!found.ok) return found;
+      if (!found.value.length)
+        return {
+          ok: false,
+          status: 404,
+          code: 'not_found',
+          message: `No ${target.table} record with ${where} for this session.`,
+          body: {},
+        };
+    }
     const block = new RegExp(`<script type="application/json" id="${FIRST_PAINT_ELEMENT}">([\\s\\S]*?)</script>`).exec(html);
     const data = block ? (JSON.parse(block[1]) as FirstPaintData) : { reads: {}, items: {} };
     return { ok: true, status: response.status, value: { address: path, reads: data.reads } };

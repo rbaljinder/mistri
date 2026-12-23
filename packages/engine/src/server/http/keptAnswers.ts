@@ -139,7 +139,15 @@ async function stands(from: Testimony): Promise<boolean> {
  */
 export async function keptAnswer<T extends Answer>(
   scope: AnswerScope | undefined,
-  asked: { path: string; body: Record<string, unknown>; now: () => Date; res: ServerResponse; headers: readonly string[] },
+  asked: {
+    path: string;
+    body: Record<string, unknown>;
+    now: () => Date;
+    res: Pick<ServerResponse, 'headersSent' | 'setHeader' | 'getHeader'>;
+    headers: readonly string[];
+    /** How the server holds an answer it hands out again, where that is not as it is kept here. */
+    held?: (body: object) => object;
+  },
   work: () => Promise<T | undefined>,
 ): Promise<T | undefined> {
   if (!scope) return work();
@@ -169,7 +177,7 @@ export async function keptAnswer<T extends Answer>(
   }
   const fixed = fixedJson(value.body);
   if (!fixed || fixed.weight > WEIGHT_EACH) return value;
-  const answer = { status: value.status, body: fixed.value } as T;
+  const answer = { status: value.status, body: asked.held?.(fixed.value) ?? fixed.value } as T;
   const headers = asked.headers.flatMap((name) => {
     const said = res.getHeader(name);
     return typeof said === 'string' ? [[name, said] as const] : [];

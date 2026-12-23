@@ -3,6 +3,7 @@
  * and an App's page bodies. A malformed page throws with the page and, where
  * there is one, the fix; nothing is skipped.
  */
+import { readEach } from './refusal.js';
 import { isMessageRef, parseCaption } from './appMessages.js';
 import type { OpenPageTarget } from './servedApp.js';
 import { parseTableSizing } from './tableSizing.js';
@@ -258,7 +259,7 @@ function parseSections(raw: unknown, at: string, name: string, config: boolean):
   if (raw.length > MAX_PAGE_SECTIONS) {
     throw new Error(`${at} ("${name}") has more than ${MAX_PAGE_SECTIONS} sections, its tabs' included.`);
   }
-  const sections = raw.map((entry, i) => parseSection(entry, `${at} ("${name}") section ${i + 1}`, config));
+  const sections = readEach(raw, (entry, i) => parseSection(entry, `${at} ("${name}") section ${i + 1}`, config));
   /* A page is a screen, not a report: what one screen draws is counted, so a record that holds more says it in
      tabs, each a screen of its own (a major incident's comms log, bridge and review beside the ticket's work). */
   const drawn = screenSections(sections);

@@ -120,3 +120,24 @@ function tabularGain(font: string): Map<string, number> {
   }
   return gain;
 }
+
+/**
+ * What draws a cell's value, whose font its column is measured in, and which is not always the cell: a look sets a
+ * telephone number or a code in its data face on a span inside it, and measured in the cell's sans a column came out
+ * too narrow for the monospace drawn in it, so Mono broke every number over two lines. The longest text in the cell is
+ * the value (an avatar's initials beside a name are not), a figure's unit aside: it is set a size down, and
+ * "480 sq ft" in the first row measured the column in the unit's type, so it cut "1,240 sq ft".
+ */
+export function valueElement(cell: Element): Element {
+  const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+  let longest: Element = cell;
+  let length = 0;
+  for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+    const said = node.textContent?.trim().length ?? 0;
+    if (said > length && node.parentElement && !node.parentElement.classList.contains('num-unit')) {
+      length = said;
+      longest = node.parentElement;
+    }
+  }
+  return longest;
+}

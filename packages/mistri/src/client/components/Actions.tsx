@@ -366,8 +366,13 @@ export function ActionBar({
     if (operation.phase === 'success' || operation.phase === 'error') {
       commandOperations.forget(submitted);
       if (operation.phase === 'error') {
-        toast(operation.message, 'error');
-        told(action, submitted.key, { status: 'failed', detail: operation.message });
+        /* The words are fetched when a press is refused: they are the form's, which a page's first paint leaves out. */
+        const detail = await import('./outcomeModel.js').then(
+          ({ refusedAtOnce }) => refusedAtOnce(operation),
+          () => operation.message,
+        );
+        toast(detail, 'error');
+        told(action, submitted.key, { status: 'failed', detail });
         return;
       }
       // The command's own words when it said any ("Order #2461 is packed at SEC"), as its form would have said them.
@@ -477,9 +482,11 @@ export function ActionBar({
     : available.map((action, i) => ({ action, intent: i === 0 ? ('primary' as const) : ('secondary' as const) }));
   /* A header's `actions` lead in the order the author named them, the filled one first; whatever it does not name
      follows, and is More's however few there are. */
-  const named = only
-    ? arranged.filter(({ action }) => only.includes(action.id)).sort((a, b) => only.indexOf(a.action.id) - only.indexOf(b.action.id))
-    : undefined;
+  const leading = (only ? arranged.filter(({ action }) => only.includes(action.id)) : []).sort(
+    (a, b) => only!.indexOf(a.action.id) - only!.indexOf(b.action.id),
+  );
+  /* Someone offered none of the named verbs has the usual order: their one next step was alone behind More. */
+  const named = leading.length ? leading : undefined;
   const ordered = named
     ? [
         ...(() => {

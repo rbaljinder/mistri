@@ -149,7 +149,9 @@ test('groups, radios, bounded date fields and repeating rows honor their declare
   // Nothing filled in: each problem is said beside its own field, in its own row.
   fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
   await waitFor(() => expect(screen.getByText('Full name is required.')).toBeVisible());
-  expect(screen.getByText('Term is required.')).toBeVisible();
+  // Beside the field, and in the list over the form that leads to it.
+  expect(screen.getByText('Term is required.', { ignore: 'button' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Term is required.' })).toBeVisible();
   const rows = within(trade).getAllByRole('group');
   expect(within(rows[1]).getByText('Stock is required.')).toBeVisible();
   expect(submit).not.toHaveBeenCalled();

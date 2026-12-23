@@ -22,6 +22,7 @@ export const say = defineMessages({
   keepThisTabIts: 'Keep this tab, its filters and sort as a view of your own',
   keepThisTabItsFilters: 'Keep this tab, its filters and sort as a saved view of this list, for everyone who opens it',
   saveView: 'Save view…',
+  filterFirst: 'Filter or sort the list first.',
   renameView: 'Rename view…',
   contains: '{naming} contains "..."',
   filterRecords: 'Filter records',

@@ -15,6 +15,7 @@ import { Button } from '@mistriwork/ui/Button.js';
 import { Icon } from '@mistriwork/ui/Icon.js';
 import { assistantDoorOpen, openAssistantDoor, subscribeAssistantDoor } from './assistantDoor.js';
 import { PaneLayout, type PaneContextTab } from './PaneLayout.js';
+import { Said, columnWord, isBlank, tableOf, valueText } from './workspaceValue.js';
 import { say } from '../copy/lists/components/InboxLayout.js';
 import './InboxLayout.css';
 
@@ -99,8 +100,16 @@ export function InboxLayout({
     if (!recordRef) return;
     openAssistantDoor({ about: { table: recordRef.table, id: recordRef.id }, mode: 'sidebar' });
   }, [recordRef]);
+  const handleDraft = useCallback(() => {
+    if (!recordRef) return;
+    openAssistantDoor({ about: { table: recordRef.table, id: recordRef.id }, text: say('draftText'), mode: 'sidebar' });
+  }, [recordRef]);
 
-  const defaultReplyCol = replyColumn;
+  const table = tableOf(recordRef?.table);
+  /* Without a host's own `onReply` a reply is kept in the thread's first field, so it is offered only where that field
+     may be written, and says where it goes: nothing here sends a message to anyone. */
+  const kept = table?.columns.find((column) => column.name === replyColumn);
+  const defaultReplyCol = kept && kept.writable !== false && kept.changesBy !== 'actions' && !kept.primaryKey ? kept.name : undefined;
   const canReply = Boolean(onReply || (defaultReplyCol && record && recordRef));
 
   const handleSendReply = useCallback(async () => {
@@ -113,16 +122,14 @@ export function InboxLayout({
       if (onReply) {
         await onReply(trimmed);
       } else if (defaultReplyCol && record && recordRef) {
-        const [{ api, findTable, keyOf }, { recordKey }, { queryClient }, { refreshAfterWrites }] = await Promise.all([
+        const [{ api, keyOf }, { recordKey }, { queryClient }, { refreshAfterWrites }] = await Promise.all([
           import('@mistriwork/kit/client/core.js'),
           import('@mistriwork/kit/client/resourceRequests.js'),
           import('@mistriwork/kit/client/components/mount.js'),
           import('../commandRefresh.js'),
         ]);
-        const table = findTable(recordRef.table);
-        const colMeta = table?.columns.find((c) => c.name === defaultReplyCol);
         const key = table ? (keyOf(table, record) as Record<string, unknown> | null) : null;
-        if (!table || !colMeta || colMeta.writable === false || !key) return;
+        if (!table || !key) return;
         const previous = record[defaultReplyCol];
         const prevStr = typeof previous === 'string' ? previous : previous == null ? '' : String(previous);
         const nextValue = prevStr ? `${prevStr}\n\n${trimmed}` : trimmed;
@@ -159,9 +166,9 @@ export function InboxLayout({
     } finally {
       setSendingTo((to) => (to === thread ? null : to));
     }
-  }, [thread, detailTitle, replyDraft, canReply, onReply, defaultReplyCol, record, recordRef, onRecordUpdated, sending]);
+  }, [thread, detailTitle, replyDraft, canReply, onReply, defaultReplyCol, table, record, recordRef, onRecordUpdated, sending]);
 
-  // Keyboard triage shortcuts: R focuses quick-reply; J/K steps to next/previous inbox thread.
+  // R goes to the reply. J and K step through the stream with every other record's list (RecordTrailNav.tsx).
   useEffect(() => {
     if (!selected) return;
     return addHostListener(window, 'keydown', (event: KeyboardEvent) => {
@@ -174,19 +181,6 @@ export function InboxLayout({
         if (box instanceof HTMLElement) {
           event.preventDefault();
           box.focus();
-        }
-      } else if (key === 'j' || key === 'k') {
-        const host = shellQuery('.inbox-host');
-        if (!host) return;
-        const items = Array.from(host.querySelectorAll<HTMLElement>('.inbox-row, [data-inbox-row]'));
-        if (!items.length) return;
-        const activeIdx = items.findIndex((el) => el.getAttribute('aria-current') === 'true' || el.dataset.selected === 'true');
-        const nextIdx = key === 'j' ? Math.min(items.length - 1, activeIdx + 1) : Math.max(0, activeIdx <= 0 ? 0 : activeIdx - 1);
-        const targetRow = items[nextIdx];
-        if (targetRow && nextIdx !== activeIdx) {
-          event.preventDefault();
-          targetRow.click();
-          targetRow.focus();
         }
       }
     });
@@ -202,9 +196,12 @@ export function InboxLayout({
       </Button>
     ) : null;
 
-  const sender = inbox.sender && record?.[inbox.sender] ? String(record[inbox.sender]) : '';
-  const sla = inbox.sla && record?.[inbox.sla] ? String(record[inbox.sla]) : '';
-  const priority = inbox.priority && record?.[inbox.priority] ? String(record[inbox.priority]) : '';
+  /* A reference the row holds only the key of is not a sender's name. */
+  const sender =
+    inbox.sender && record && !table?.columns.find((column) => column.name === inbox.sender)?.references && !isBlank(record[inbox.sender])
+      ? valueText(table, inbox.sender, record[inbox.sender], record)
+      : '';
+  const chips = record ? [inbox.sla, inbox.priority].filter((name): name is string => Boolean(name) && !isBlank(record[name!])) : [];
 
   const mainContent = record ? (
     <div className="inbox-canvas">
@@ -218,10 +215,13 @@ export function InboxLayout({
             {sender && <p className="inbox-sender-name">{sender}</p>}
           </div>
         </div>
-        {(sla || priority) && (
+        {record && chips.length > 0 && (
           <div className="inbox-chips">
-            {sla && <span className="inbox-sla-chip">{sla}</span>}
-            {priority && <span className="inbox-priority-chip">{priority}</span>}
+            {chips.map((name) => (
+              <span key={name} className={name === inbox.sla ? 'inbox-sla-chip' : undefined}>
+                <Said table={table} name={name} value={record[name]} row={record} />
+              </span>
+            ))}
           </div>
         )}
       </header>
@@ -255,15 +255,18 @@ export function InboxLayout({
             </p>
           )}
           <div className="inbox-reply-foot">
+            {!onReply && defaultReplyCol && (
+              <p className="inbox-reply-note">{say('replyKept', { field: columnWord(table, defaultReplyCol) })}</p>
+            )}
             {inbox.askAi && assistantAvailable && recordRef && (
-              <Button size="sm" variant="secondary" className="inbox-ask-ai" onClick={handleAskAi}>
+              <Button size="sm" variant="secondary" className="inbox-ask-ai" onClick={handleDraft}>
                 <Icon name="sparkle" size={13} />
                 <span>{say('draftWithAi')}</span>
               </Button>
             )}
             <Button size="sm" variant="primary" disabled={sending || !replyDraft.trim()} onClick={() => void handleSendReply()}>
               <Icon name="arrow-up" size={13} />
-              <span>{say('sendReply')}</span>
+              <span>{say(onReply ? 'sendReply' : 'addReply')}</span>
             </Button>
           </div>
         </section>

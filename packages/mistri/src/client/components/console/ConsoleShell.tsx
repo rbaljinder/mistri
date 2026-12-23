@@ -9,7 +9,7 @@
  * moves when it refreshes (docs/design.md, motion rule 8) — and says when it
  * was last answered beside one button that asks now.
  */
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Button, Dropdown, Icon, SplitView, useFormat, useNavigate } from '@mistriwork/mistri/ui';
 import { useAddressState } from '@mistriwork/mistri/page';
 import { useMessageLanguage } from '@mistriwork/kit/client/components/useMessageLanguage.js';
@@ -251,7 +251,8 @@ export function ConsoleHead({
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const show = useCallback(() => setOpen(true), []);
-  useEffect(() => {
+  /* In the layout pass: the shortcut answers from the moment the header is on screen, not a tick after it. */
+  useLayoutEffect(() => {
     const chord = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       event.preventDefault();
@@ -480,7 +481,7 @@ const typing = (target: EventTarget | null) =>
 export function useListKeys(list: RefObject<HTMLElement | null>, onEscape?: () => void) {
   const escape = useRef(onEscape);
   escape.current = onEscape;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const keys = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
       if (event.key === 'Escape') {

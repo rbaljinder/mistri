@@ -120,7 +120,7 @@ test('an App list over a table the reader cannot read is not a query to fix', as
   setAppKeepsRoles(true);
   try {
     render(wrap(<TableRoom entry={entry} chrome={false} />));
-    expect(await screen.findByText('Your account does not open this page.')).toBeInTheDocument();
+    expect(await screen.findByText('This page does not exist, or your account does not open it.')).toBeInTheDocument();
     expect(screen.queryByText('Fix the query above to see results.')).not.toBeInTheDocument();
   } finally {
     setAppKeepsRoles(false);
@@ -136,7 +136,7 @@ test('a refusal standing in place of the rows titles its room, in the head and i
   document.addEventListener('mistri:room-title', hear);
   try {
     const { unmount } = render(wrap(<TableRoom entry={entry} chrome={false} onRefused={onRefused} />));
-    await screen.findByText('Your account does not open this page.');
+    await screen.findByText('This page does not exist, or your account does not open it.');
     expect(onRefused).toHaveBeenLastCalledWith('Not available');
     expect(said.at(-1)).toBe('Not available');
     unmount();
@@ -188,7 +188,7 @@ test("a signed-out visitor on a tenant's public address is told the list is for 
   try {
     render(wrap(<TableRoom entry={entry} chrome={false} />));
     expect(await screen.findByText('This page is for signed-in members.')).toBeInTheDocument();
-    expect(screen.queryByText('Your account does not open this page.')).not.toBeInTheDocument();
+    expect(screen.queryByText('This page does not exist, or your account does not open it.')).not.toBeInTheDocument();
   } finally {
     placement.arrived = undefined;
     setPublicVisitor(false);
@@ -202,7 +202,7 @@ test('a signed-out visitor refused a list is offered the sign-in, drawn where th
   try {
     render(wrap(<TableRoom entry={entry} chrome={false} />));
     expect(await screen.findByText(/This page is for signed-in members\./)).toBeInTheDocument();
-    expect(screen.queryByText('Your account does not open this page.')).not.toBeInTheDocument();
+    expect(screen.queryByText('This page does not exist, or your account does not open it.')).not.toBeInTheDocument();
     await act(async () => screen.getByRole('button', { name: 'Sign in' }).click());
     expect(signInHere).toHaveBeenCalledWith('demo');
   } finally {
@@ -311,7 +311,7 @@ test('unknown App URLs render Page not found with data-mistri-state="not-found" 
     const denied = render(
       wrap(<TableRoom entry={{ kind: 'table', table: 'no-such-page', query: 'no-such-page' }} chrome={false} onRefused={onRefused} />),
     );
-    expect(await screen.findByText('Your account does not open this page.')).toBeInTheDocument();
+    expect(await screen.findByText('This page does not exist, or your account does not open it.')).toBeInTheDocument();
     expect(denied.container.querySelector('[data-mistri-state="refused"]')).not.toBeNull();
   } finally {
     installShell({ app: () => null });

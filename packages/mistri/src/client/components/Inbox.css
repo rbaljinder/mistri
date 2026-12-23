@@ -42,11 +42,13 @@
 
 /* The room: the page's one content edge, a list's heading and tabs, then the rows. */
 .inbox-room { padding-bottom: var(--space-8); }
-.inbox-room-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-4); padding: var(--space-4h) var(--room-inset) 0; }
+.inbox-room-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-4); padding: var(--page-top) var(--room-inset) 0; }
 .inbox-room-head [data-slot='button'][data-variant='quiet'] { margin-left: auto; }
-.inbox-room > .empty-note, .inbox-room > .note, .inbox-room > .loading { margin: var(--space-5) var(--room-inset); }
+/* Its rules start and end where its words do, as a list's: across the pane they ran past the page's margins. */
+.inbox-room > .tabs { margin-inline: var(--room-inset); padding-inline: 0; }
+.inbox-room > .note, .inbox-room > .loading { margin: var(--space-5) var(--room-inset); }
 .inbox-list { list-style: none; margin: 0; padding: 0; }
-.inbox-row { display: flex; align-items: flex-start; gap: var(--space-3); padding-inline: var(--room-inset); border-bottom: 1px solid var(--line); }
+.inbox-row { display: flex; align-items: flex-start; gap: var(--space-3); margin-inline: var(--room-inset); border-bottom: 1px solid var(--line); }
 .inbox-open {
   display: flex; flex: 1; gap: var(--space-3h); min-width: 0; padding: var(--space-4) 0; text-align: left;
   border: 0; background: none; color: inherit; font: var(--text-md)/1.45 var(--sans); cursor: pointer;
@@ -57,9 +59,10 @@
 .inbox-mark { flex: none; margin-top: var(--space-3); }
 .inbox-more { padding: var(--space-5) var(--room-inset); }
 /* Whether notices are emailed too: one quiet line under the tabs. */
-.inbox-email { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); padding: var(--space-3h) var(--room-inset); border-bottom: 1px solid var(--line);
+.inbox-email { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-inline: var(--room-inset); padding-block: var(--space-3h); border-bottom: 1px solid var(--line);
   color: var(--ink-muted); font: var(--text-base) var(--sans); }
 .inbox-email label { display: inline-flex; align-items: center; gap: var(--space-2h); cursor: pointer; }
+.inbox-email input { margin: 0; }
 .inbox-email-note { color: var(--status-critical); }
 @media (prefers-reduced-motion: no-preference) {
   .inbox-open .inbox-title { transition: color var(--t-hover) var(--ease-out); }

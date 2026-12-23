@@ -15,6 +15,7 @@ import { listColumn, namedCell } from '@mistriwork/kit/client/components/listCol
 import { Value } from '@mistriwork/kit/client/components/Value.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Sparkline } from '@mistriwork/ui/charts.js';
+import { changeText } from './workspaceValue.js';
 import { classifyWorkstationDelta, parseSparklineSeries } from './WorkstationLayout.js';
 import { say } from '../copy/lists/components/WorkstationLayout.js';
 import './WorkstationWatchlist.css';
@@ -53,16 +54,6 @@ export function WorkstationWatchlist({
   const metricCol = listColumn(table, workstation.metric);
   const showInlineBadge = Boolean(badgeCol && !workstation.metric && !workstation.delta);
 
-  const formatDelta = (raw: unknown): string => {
-    if (raw == null || raw === '') return '';
-    if (typeof raw === 'number' && Number.isFinite(raw)) {
-      const sign = raw > 0 ? '+' : '';
-      const pct = workstation.delta?.toLowerCase().includes('pct') || workstation.delta?.toLowerCase().includes('percent');
-      return `${sign}${raw.toFixed(2)}${pct ? '%' : ''}`;
-    }
-    return String(raw).trim();
-  };
-
   return (
     <ul className="ws-watchlist" aria-label={label ?? say('list')}>
       {rows.map((row, index) => {
@@ -77,7 +68,7 @@ export function WorkstationWatchlist({
         const badgeVal = showInlineBadge && rowSpec.badge ? namedCell(table, rowSpec.badge, row, referenceLabels).value : undefined;
         const metricVal = workstation.metric ? namedCell(table, workstation.metric, row, referenceLabels).value : undefined;
         const deltaVal = workstation.delta ? namedCell(table, workstation.delta, row, referenceLabels).value : undefined;
-        const deltaText = formatDelta(deltaVal);
+        const deltaText = workstation.delta ? changeText(table, workstation.delta, deltaVal, row) : '';
         const deltaTone = classifyWorkstationDelta(deltaVal);
         const sparkData = workstation.sparkline ? parseSparklineSeries(row[workstation.sparkline]) : [];
         const sparkTone = deltaTone === 'positive' ? 'good' : deltaTone === 'negative' ? 'critical' : 'accent';

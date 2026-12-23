@@ -145,13 +145,24 @@
     border: 1px solid color-mix(in srgb, var(--chart-1, var(--accent)) 52%, var(--line));
   }
 
+  /* Its days whole or not at all ("Jan 1 –…" says less than the axis): after a first item of no width, words wider
+     than the bar wrap to a second line, which is clipped. */
   .gantt-bar-label {
+    flex: 1;
     min-width: 0;
+    height: 20px;
+    display: flex;
+    flex-wrap: wrap;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
-    font: 600 var(--text-xs)/1 var(--sans);
+    font: 600 var(--text-xs)/20px var(--sans);
     color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .gantt-bar-label::before {
+    content: '';
+    width: 0;
+    height: 20px;
   }
 
   @media (prefers-reduced-motion: no-preference) {

@@ -74,8 +74,12 @@ test('asked whole, sorted by start; a band per group in the order each first sta
     'Summer webinar',
     'Trade show',
   ]);
-  // A bar carries no name: its row's label says it.
-  expect(container.querySelector('.gantt-bar-title')).toBeNull();
+  // A bar carries its days, not its name: its row's label says that. A milestone has neither.
+  expect([...container.querySelectorAll('.gantt-bar')].map((bar) => bar.textContent?.replace(/\s/g, ' '))).toEqual([
+    'Mar 2 – 31',
+    'Jun 1 – 30',
+    '',
+  ]);
   expect([...container.querySelectorAll('.gantt-year')].map((year) => year.textContent)).toEqual(['2026']);
   expect(container.querySelector('.gantt-today')).not.toBeNull();
   expect([...container.querySelectorAll('.gantt-tick')].map((tick) => tick.textContent)).toEqual(['Apr', 'May', 'Jun', 'Jul']);

@@ -43,6 +43,9 @@ export type Snapshot = PostgresReadSnapshot & {
   readonly lead?: readonly Record<string, unknown>[];
   /** The rows of every statement it was begun with, in the order asked: `lead` is the first. */
   readonly leads?: readonly (readonly Record<string, unknown>[])[];
+  /** For a fence that is the snapshot's whole question: the rows of the one statement asked beside it (`on`'s
+   * `beside`), where the snapshot was begun on an attestation that stands. */
+  readonly beside?: readonly Record<string, unknown>[];
   /** For a fenced snapshot asked ahead: the reader itself, for a reserved store's read (the inbox's), sent at once
    * behind the BEGIN still in flight and answered only once the catalog has stood. `client` waits to send. */
   readonly behind?: PgQuery;
@@ -311,6 +314,9 @@ export async function createPostgresReadSnapshots(deps: {
       /* What this snapshot pins when the catalog attestation already stands and `question` answers the whole snapshot.
          Store-only membership/fence snapshots touch no business relation at all, avoiding full-app LOCK TABLE contention. */
       wholeLock: WholeLock = alone && fence !== undefined ? (fence.kind === 'public' ? 'profile' : 'none') : 'all',
+      /* Asked in the message of a fence that is all the snapshot reads, after it, where the attestation stands
+         (Snapshot.beside); not at all where it is due. */
+      beside?: string,
     ): Promise<T> => {
       /* Once the window has passed, the first snapshot reads the digest again and the reads asked meanwhile wait for
          it, holding no connection, and begin on the attestation it leaves: a page's reads asked at once each read the
@@ -355,13 +361,15 @@ export async function createPostgresReadSnapshots(deps: {
            round trip where they were two or more. Its rows reach the work only once the BEGIN's answer has said
            the snapshot ran under the attestation it was asked on; another snapshot that attested a moved catalog
            since has it asked again as below, where the catalog is attested in full first. */
-        const question = membership !== undefined ? (alone ? membership : undefined) : lead;
+        const besides = alone && membership !== undefined && beside !== undefined;
+        const question = membership !== undefined ? (alone ? (besides ? `${membership}; ${beside}` : membership) : undefined) : lead;
         if (question !== undefined && standing !== undefined) {
           const lockPrefix = wholeLock === 'none' ? undefined : wholeLock === 'profile' ? pinProfile : targetPin;
           const leadStart = lockPrefix === undefined ? 0 : 1;
           const answered = await pool.readSnapshot(
             async (lease): Promise<T | typeof MOVED> => {
-              if (lease.prologue?.length !== leadStart + (membership !== undefined ? 1 : leads!.length)) return denyTenant();
+              if (lease.prologue?.length !== leadStart + (membership !== undefined ? (besides ? 2 : 1) : leads!.length))
+                return denyTenant();
               if (target.attested !== standing) return MOVED;
               const rows = lease.prologue[leadStart]!.rows;
               const result = await work(
@@ -370,7 +378,10 @@ export async function createPostgresReadSnapshots(deps: {
                   describe: lease.describe,
                   execute: lease.execute,
                   ...(membership !== undefined
-                    ? { fenced: Object.freeze({ fence: fence!, rows: Promise.resolve(rows), ahead: true }) }
+                    ? {
+                        fenced: Object.freeze({ fence: fence!, rows: Promise.resolve(rows), ahead: true }),
+                        ...(besides ? { beside: lease.prologue[leadStart + 1]!.rows } : {}),
+                      }
                     : { lead: rows, leads: lease.prologue.slice(leadStart).map((answer) => answer.rows) }),
                 }),
               );
@@ -544,7 +555,7 @@ export async function createPostgresReadSnapshots(deps: {
           if ((failure.code === '42P01' || failure.code === '42501') && String(failure.message).includes(SCHEMA_EPOCH_TABLE)) {
             target.epochStore = false;
             target.attested = target.checked = undefined;
-            return await on(target, work, fence, asked, alone, tenant, wholeLock);
+            return await on(target, work, fence, asked, alone, tenant, wholeLock, beside);
           }
         }
         if (schemaMoved(error)) target.attested = target.checked = undefined;
@@ -592,13 +603,14 @@ export async function createPostgresReadSnapshots(deps: {
       alone = false,
       route?: Route,
       wholeLock?: WholeLock,
+      beside?: string,
     ): Promise<T> => {
       active();
-      if (route === OWNER && ownerTarget) return on(ownerTarget, work, fence, lead, alone, null, wholeLock);
+      if (route === OWNER && ownerTarget) return on(ownerTarget, work, fence, lead, alone, null, wholeLock, beside);
       const tenant = route === OWNER ? null : route;
       return standbys.read(
         (target) => onReplica(target, work, fence, lead, alone, tenant, wholeLock),
-        () => on(primary, work, fence, lead, alone, tenant, wholeLock),
+        () => on(primary, work, fence, lead, alone, tenant, wholeLock, beside),
       );
     };
     /* `fence`: the realm evidence the work revalidates first, so the snapshot may read it as it begins. */
@@ -613,6 +625,8 @@ export async function createPostgresReadSnapshots(deps: {
       /* Where the snapshot reads (`snapshot`'s `route`). Left out, a backstop's adapter refuses before anything is sent. */
       route?: (captured: A) => Route,
       wholeLock?: WholeLock,
+      /* A statement beside a fence that is all the work reads (`on`'s `beside`). Never a replica's to answer. */
+      beside?: string,
     ): Promise<R> => {
       let value: A;
       try {
@@ -635,6 +649,7 @@ export async function createPostgresReadSnapshots(deps: {
             alone,
             route?.(value),
             wholeLock,
+            beside,
           );
           active();
           return result;

@@ -13,7 +13,7 @@ import { interpolateConfigEnv, type TestWorkspace } from './workspace.js';
 import type { PostgresTemplateOptions } from './postgresTemplate.js';
 import { createTestClient, type TestClient } from './client.js';
 import { runTestMaintenance } from './worker.js';
-import { readResult, type TestCommandResult, type TestRow } from './appRequests.js';
+import { readResult, type TestCommandResult } from './appRequests.js';
 import type { AssistantScript } from '../assistant/assistantScripted.js';
 import { isReplay, replayEnvironment, type TestReplay } from './replay.js';
 import type { DecisionScript } from '../decide/providers/scriptedDecisions.js';
@@ -131,6 +131,9 @@ export interface TestServiceActor {
   run(command: string, input: unknown, options?: TestServiceRunOptions): Promise<TestCommandResult>;
 }
 type TestValue = string | number | boolean | null;
+/** A row `seed` inserted, as stored. Its values are typed as `seed` and a command's input take them, so its id goes into
+ *  the next row or a request as it is. */
+type TestSeededRow = Record<string, TestValue>;
 export interface TestSuiteOptions extends HostOptions {
   /** Paths are relative to the test workspace; port is assigned automatically. */
   configuration: Record<string, unknown>;
@@ -504,11 +507,11 @@ function setup(
    * validation or command is asked, as a seed script inserts. What comes back is each row as stored, its id and
    * defaults filled. Arrange with this; assert through `as(role)`, which asks what a person is allowed.
    */
-  function seed(table: string, row: Record<string, TestValue>): Promise<TestRow>;
-  function seed(table: string, rows: readonly Record<string, TestValue>[]): Promise<TestRow[]>;
+  function seed(table: string, row: Record<string, TestValue>): Promise<TestSeededRow>;
+  function seed(table: string, rows: readonly Record<string, TestValue>[]): Promise<TestSeededRow[]>;
   async function seed(table: string, rows: Record<string, TestValue> | readonly Record<string, TestValue>[]) {
     const many = Array.isArray(rows);
-    const inserted = await ask<TestRow[]>(TEST_CONTROL_PATHS.seed, { table, rows: many ? rows : [rows] });
+    const inserted = await ask<TestSeededRow[]>(TEST_CONTROL_PATHS.seed, { table, rows: many ? rows : [rows] });
     return many ? inserted : inserted[0];
   }
   /**

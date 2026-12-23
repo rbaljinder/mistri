@@ -55,6 +55,9 @@ export function sayUnkept(): void {
   if (witness) witness.spoiled = true;
 }
 
+/** `work` run where nothing listens: for a transaction whose owner says itself what each read on it saw. */
+export const unwitnessed = <T>(work: () => T): T => witnesses.exit(work);
+
 /** What was kept was made from all of this: for work that uses it, as if it had made it. */
 export function sayAll({ states, clock }: Testimony): void {
   const witness = witnesses.getStore();

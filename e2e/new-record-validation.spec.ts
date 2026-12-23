@@ -12,7 +12,10 @@ test.use({ servers: ['crm'] });
 test.use({ screenshot: 'off', trace: 'off', video: 'off' });
 
 async function fieldError(form: Locator, control: Locator, label: string) {
-  await expect(form.getByText(`Fill in ${label}.`, { exact: true })).toHaveCount(1);
+  // Once under its field; two or more are also said together at the head (`form-problems`).
+  await expect(
+    form.getByText(`Fill in ${label}.`, { exact: true }).and(form.page().locator(':not([data-slot="form-problems"] *)')),
+  ).toHaveCount(1);
   await expect(control).toHaveAttribute('aria-invalid', 'true');
   await expect(control).toHaveAccessibleDescription(`Fill in ${label}.`);
 }

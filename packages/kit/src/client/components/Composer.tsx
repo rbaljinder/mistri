@@ -867,7 +867,7 @@ function PreviewBody({ s }: { s: ComposerSnapshot }) {
                           void act.renameColumn(meta, name);
                         }}
                       >
-                        ✎
+                        <span className="edit-mark" aria-hidden="true" />
                       </button>
                     </th>
                   );

@@ -67,7 +67,7 @@ function CheckIn(): ReactNode {
                 empty={<EmptyState title="Everyone is in" description="No party booked for this class is still expected." />}
               >
                 {(booking) => (
-                  <Row align="center">
+                  <Row align="center" justify="between">
                     <span>
                       <strong>{booking.guest_name}</strong>
                       {booking.party_size > 1 ? ` · party of ${booking.party_size}` : ''}

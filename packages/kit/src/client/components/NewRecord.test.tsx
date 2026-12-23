@@ -690,8 +690,9 @@ describe('required means required', () => {
     const p = props();
     draw(<NewRecordForm {...p} />);
     await user.click(screen.getByRole('button', { name: 'Add' }));
-    expect(screen.getByText('Fill in Name.')).toBeVisible();
-    expect(screen.getByText('Fill in Company.')).toBeVisible();
+    // Under its own field, beside the list at the head that says both.
+    expect(screen.getByText('Fill in Name.', { selector: '.insert-field *' })).toBeVisible();
+    expect(screen.getByText('Fill in Company.', { selector: '.insert-field *' })).toBeVisible();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(document.querySelectorAll('.insert-field.missing')).toHaveLength(2);
     expect(screen.getByLabelText('Name')).toHaveFocus();
@@ -709,10 +710,10 @@ describe('required means required', () => {
       within(summary)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['Name: Fill in Name.', 'Company: Fill in Company.']);
+    ).toEqual(['Fill in Name.', 'Fill in Company.']);
     // A list to see and step through: the line under each field is the one announcement.
     expect(summary).not.toHaveAttribute('role');
-    await user.click(within(summary).getByRole('button', { name: 'Company' }));
+    await user.click(within(summary).getByRole('button', { name: 'Fill in Company.' }));
     expect(screen.getByLabelText('Company')).toHaveFocus();
     await user.type(screen.getByLabelText('Company'), 'Stonebridge');
     expect(document.querySelector('[data-slot="form-problems"]')).toBeNull();

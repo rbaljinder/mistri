@@ -661,6 +661,13 @@ describe('the screen', () => {
     expect(within(screen.getByRole('button', { name: /^42 Deals\b/ })).queryByText('Right now')).toBeNull();
   });
 
+  test('a change with no earlier figure says so in the line held for it', async () => {
+    breakdowns['deal stage = won and closed_on = previous 30 days sum amount'] = { columns: ['sum'], rows: [{ sum: null }] };
+    draw();
+    const won = await screen.findByRole('button', { name: /^(?:\S+ )?Won\b/ });
+    expect(await within(won).findByText('Nothing earlier to compare')).toBeInTheDocument();
+  });
+
   test('a windowed metric holds its change and its trend from the first paint, and draws the window a day at a time', async () => {
     const query = 'stage = won and closed_on = last 30 days';
     const day = (back: number) => {

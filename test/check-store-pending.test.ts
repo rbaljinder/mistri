@@ -7,6 +7,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { bootstrapApp, mistri } from './support/bootstrapApp.js';
 
@@ -68,4 +70,34 @@ test('a check without --jobs says which declared parts it did not load', (t) => 
   const given = mistri(['check', '--app', '.', '--jobs', 'jobs.mjs'], app, quiet(dir));
   assert.equal(given.code, 0, given.said);
   assert.doesNotMatch(given.stdout, /not loaded/);
+});
+
+test('an App that names no connection has its stores made where it is served from', (t) => {
+  const { dir, app, db } = bootstrapApp(t, { noJobs: true });
+  const file = join(app, 'app.json');
+  const { connection: _named, ...definition } = JSON.parse(readFileSync(file, 'utf8'));
+  /* No commands: they would name the source themselves. The history section is what asks for a store. */
+  delete definition.auth;
+  definition.pages = { item: { base: 'item', sections: [{ kind: 'fields', show: ['title'] }, { kind: 'history' }] } };
+  writeFileSync(file, JSON.stringify(definition));
+  const kept = (path: string) => {
+    const base = new DatabaseSync(path);
+    try {
+      return base.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE '%history%'").get()!.n as number;
+    } finally {
+      base.close();
+    }
+  };
+  const table = 'CREATE TABLE item (id INTEGER PRIMARY KEY, title TEXT, status TEXT, version INTEGER)';
+  new DatabaseSync(db).exec(table);
+  /* Before: "nothing to upgrade", exit 0, and the start that had named this command refused again. */
+  const up = mistri(['migrate', 'stores', 'up', '--app', '.'], app, quiet(dir));
+  assert.equal(up.code, 0, up.said);
+  assert.ok(kept(db) > 0, up.said);
+  /* A database given beside the config file's own is the one asked for. */
+  const copy = join(app, 'copy.db');
+  new DatabaseSync(copy).exec(table);
+  const given = mistri(['migrate', 'stores', 'up', 'copy.db', '--app', '.'], app, quiet(dir));
+  assert.equal(given.code, 0, given.said);
+  assert.ok(kept(copy) > 0, given.said);
 });

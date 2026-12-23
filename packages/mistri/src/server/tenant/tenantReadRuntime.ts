@@ -24,6 +24,7 @@ import {
 import { createTenantMembershipIssuer, type TenantMembershipEvidence, type TenantMembershipRecord } from './tenantMembership.js';
 import { tenantHostIntentOf } from '../http/tenantHosts.js';
 import { composeTenantReadScope } from './tenantReadScope.js';
+import { keepTenantAnswerScope } from './tenantKeptAnswers.js';
 import { captureTenantReadSource, readSharedProfile, type TenantReadSource } from './tenantReadSource.js';
 import type { TenantRowsContext } from '../policy/appTenantPolicy.js';
 import { resolveTenantPolicyRows } from '../policy/tenantPolicyDb.js';
@@ -528,10 +529,11 @@ export function bindTenantReadRuntime<Request>(options: TenantReadRuntimeOptions
                   return adapter;
                 },
               };
+              const grant = readGrant([...acting.roles]);
               const guarded = authorizeResources(
                 resources,
                 withTenantReadAudit(
-                  { ...readGrant([...acting.roles]), rows },
+                  { ...grant, rows },
                   {
                     app: app.id,
                     tenant: principal.tenantId,
@@ -662,6 +664,7 @@ export function bindTenantReadRuntime<Request>(options: TenantReadRuntimeOptions
                   const needsZoneDb = named !== undefined && !fromProfile;
                   const needsLocaleDb = localeColumn(app.ui) !== undefined;
                   if (needsZoneDb || needsLocaleDb) {
+                    if (bounded) source.lookAhead();
                     const [zoneRead, localeRead] = await (needsZoneDb && needsLocaleDb
                       ? together(() => Promise.allSettled([readZone(app.ui, schema, data.query), readLocale(app.ui, schema, data.query)]))
                       : Promise.allSettled([
@@ -689,6 +692,13 @@ export function bindTenantReadRuntime<Request>(options: TenantReadRuntimeOptions
                   ...(locale === undefined ? {} : { locale }),
                 });
                 liveRows.set(context, rows);
+                /* What everything read through this context is made of: whose rows (the composed scope is one object
+                   per scope and tenant, tenantReadScope.ts), which columns (the grant, one per role set) and the zone
+                   and locale they are counted and said in. No person is in it but where the scope names one, so two
+                   members under one scope are answered alike. An audited resource's reads write a row each and are
+                   never kept, so a grant that audits any has none. */
+                if (!grant.audited?.size)
+                  keepTenantAnswerScope(context, { owners: [source, rows, grant], said: [principal.tenantId, zone ?? '', locale ?? ''] });
                 keepTenantDraftReader(context, () => {
                   const every = Object.fromEntries(ownership.schema.tables.map((table) => [table.id, true] as const));
                   const scope = composeTenantReadScope(

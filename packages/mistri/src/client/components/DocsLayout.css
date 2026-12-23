@@ -6,7 +6,7 @@
   }
 
   .docs-host .pane-sidebar .applist-head {
-    padding: var(--space-3) var(--space-3h) var(--space-2h);
+    padding: var(--space-1) var(--space-3h);
     border-bottom: 1px solid var(--line);
     margin: 0;
   }
@@ -46,10 +46,36 @@
     margin-inline: auto;
   }
 
-  .docs-page-title {
-    margin: 0;
+  .docs-page-head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
     padding-bottom: var(--space-4);
     border-bottom: 1px solid var(--line);
+  }
+
+  .docs-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-4);
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--ink);
+  }
+
+  .docs-meta-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-1h);
+  }
+
+  .docs-meta-label {
+    color: var(--ink-muted);
+  }
+
+  .docs-page-title {
+    margin: 0;
     font-size: calc(var(--text-xl) * 1.75);
     font-weight: 700;
     letter-spacing: -0.03em;
@@ -135,7 +161,7 @@
   .docs-tree-row {
     display: flex;
     align-items: center;
-    gap: var(--space-0h);
+    gap: var(--space-1);
     min-width: 0;
   }
 
@@ -264,6 +290,12 @@
     .docs-tree-btn[aria-current="page"],
     .docs-outline-btn:focus-visible {
       outline: 2px solid Highlight;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .docs-host .pane-body {
+      padding: var(--space-5);
     }
   }
 }

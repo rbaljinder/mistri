@@ -27,6 +27,7 @@
  */
 import type { Plugin, PluginOption, UserConfig } from 'vite';
 import { parseAst } from 'rolldown/parseAst';
+import { minifySync } from 'rolldown/utils';
 import { RolldownMagicString, type CodeSplittingGroup } from 'rolldown';
 import react from '@vitejs/plugin-react';
 import { createHash } from 'node:crypto';
@@ -174,9 +175,14 @@ interface Surfaces {
    * imports that whole surface's chunk.
    */
   parts?: Readonly<Record<string, { readonly roots: readonly string[]; readonly with: readonly string[] }>>;
+  /**
+   * Chunks of what one surface alone reaches, by name, each naming its surface. For a surface whose chunk another
+   * page preloads too, for the modules they share: that page would otherwise download the first one's own as well.
+   */
+  alone?: Readonly<Record<string, string>>;
 }
 
-function surfaces({ index = [], surfaces: parts, sharedWithEntry = [], parts: shared = {} }: Surfaces): {
+function surfaces({ index = [], surfaces: parts, sharedWithEntry = [], parts: shared = {}, alone = {} }: Surfaces): {
   plugin: Plugin;
   groups: CodeSplittingGroup[];
 } {
@@ -215,11 +221,17 @@ function surfaces({ index = [], surfaces: parts, sharedWithEntry = [], parts: sh
           if (!home.has(id) && !others.some((surface) => surface.has(id))) home.set(id, name);
       }
       for (const name of names) for (const id of from.get(name)!) if (!home.has(id)) home.set(id, name);
+      for (const [name, surface] of Object.entries(alone)) {
+        if (!from.has(surface)) this.error(`The ${name} chunk is of a surface the build does not have, ${surface}.`);
+        const others = names.filter((one) => one !== surface).map((one) => from.get(one)!);
+        for (const id of from.get(surface)!) if (home.get(id) === surface && !others.some((other) => other.has(id))) home.set(id, name);
+      }
     },
   };
   /* Highest first: a group takes its modules' dependencies with it unless a group before it has them, so the entry's
      are claimed before any surface's, and each split part sits just ahead of the earliest surface in its `with` list
-     (so a part split from `shell` claims its modules before `shell`, without stealing shared modules from `site`). */
+     (so a part split from `shell` claims its modules before `shell`, without stealing shared modules from `site`).
+     What a surface alone reaches comes after it: its dependencies are the surface's. */
   const order: string[] = ['index'];
   const placed = new Set<string>();
   for (const surface of names) {
@@ -229,7 +241,7 @@ function surfaces({ index = [], surfaces: parts, sharedWithEntry = [], parts: sh
         placed.add(partName);
       }
     }
-    order.push(surface);
+    order.push(surface, ...Object.keys(alone).filter((name) => alone[name] === surface));
   }
   for (const partName of Object.keys(shared)) if (!placed.has(partName)) order.push(partName);
   const groups = order.map((name, i) => ({ name, priority: order.length - i, test: (id: string) => home.get(id) === name }));
@@ -261,6 +273,19 @@ const CHART_CORE_GROUP: CodeSplittingGroup = {
 };
 
 /**
+ * The page's startup script, minified as the bundle's modules are. It is inline, so nothing else minifies it, and a page
+ * is never cached: its comments were downloaded again on every visit. The server hashes what the page holds for its
+ * policy (clientHttp.ts), so a script may be rewritten here and nowhere after.
+ */
+function minifyInline(html: string): string {
+  return html.replace(/(<script>)([\s\S]*?)(<\/script>)/g, (_, open: string, code: string, close: string) => {
+    const small = minifySync('startup.js', code, { module: false });
+    if (small.errors.length) throw new Error(`The page's startup script does not parse: ${small.errors[0]!.message}`);
+    return `${open}${small.code.trim()}${close}`;
+  });
+}
+
+/**
  * One page per first-page surface, each naming its chunks for the browser to fetch beside the entry (the engine's
  * server/clientSurface.ts sends the one an address needs). Without it the surface is asked for only once the entry
  * has run — a round trip in front of every first paint. `pages` is each page's file name (clientSurface.ts
@@ -274,7 +299,7 @@ function surfacePages(pages: Readonly<Record<string, readonly string[]>>): Plugi
     generateBundle(_options, bundle) {
       const page = bundle['index.html'];
       if (page?.type !== 'asset') this.error('The build wrote no index.html to name the surfaces in.');
-      const html = String(page.source);
+      const html = minifyInline(String(page.source));
       for (const [name, chunks] of Object.entries(pages)) {
         const tags = chunks
           .flatMap((wanted) => {

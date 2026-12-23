@@ -106,7 +106,7 @@
   overflow: visible;
 }
 .dash-strip .home-card {
-  padding: var(--space-5) var(--space-5h);
+  padding: var(--space-5) var(--space-5);
   border: var(--panel-border-width, 1px) solid var(--line);
   border-radius: var(--radius-lg, var(--radius));
   background: var(--surface);
@@ -283,6 +283,8 @@ a.dash-step-card { text-decoration: none; }
   }
   /* A change names what it is a change from, a step quieter than the change. */
   .dash-delta-period { color: var(--ink-muted); font-family: var(--sans); }
+  /* A sentence, not a figure's unit: it wraps in half a phone's row, where it ran to the card's edge. */
+  .dash-delta-none { color: var(--ink-muted); font-family: var(--sans); }
   /* The period phrase is one unit: a line breaks before "vs", never inside "prior 30 days", and never inside the change
      ("↓ $785.1K" broke under its own arrow in half a phone's row). */
   .dash-delta-period, .dash-delta-whole, .dash-delta-figure { white-space: nowrap; }

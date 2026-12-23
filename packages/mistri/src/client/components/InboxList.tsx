@@ -19,6 +19,7 @@ import { Button } from '@mistriwork/ui/Button.js';
 import { useCrumbSlots } from '@mistriwork/kit/client/components/crumbSlot.js';
 import { DropItem } from '@mistriwork/ui/DropMenu.js';
 import { INBOX_QUERY, unreadWord } from './inboxModel.js';
+import { useRoomTitle } from './useRoomTitle.js';
 import { Empty, Problem } from '@mistriwork/kit/client/components/Notes.js';
 import './Inbox.css';
 import './InboxList.css';
@@ -269,6 +270,7 @@ export function InboxRoom() {
   /* The room names itself in the crumb bar, as a list does (docs/design.md):
      its title and count after the trail, Mark all read at the bar's end. */
   const crumbs = useCrumbSlots();
+  useRoomTitle(say('notifications'));
   const title = (
     <>
       <h1 className="applist-title" id="inbox-room-title">
@@ -341,6 +343,7 @@ export function InboxRoom() {
           <Empty
             text={unreadOnly ? say('nothingUnread') : say('noNotificationsYet')}
             detail={unreadOnly ? undefined : say('whenSomeoneRepliesToYouAssigns')}
+            room
           />
         ) : (
           <ol className="inbox-list">

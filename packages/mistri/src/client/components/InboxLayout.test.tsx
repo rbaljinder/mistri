@@ -41,7 +41,7 @@ const thread = (id: number, onReply: (text: string) => Promise<void>) => (
 const box = () => screen.getByRole('textbox') as HTMLTextAreaElement;
 const send = (text: string) => {
   fireEvent.change(box(), { target: { value: text } });
-  fireEvent.click(screen.getByRole('button', { name: /send reply/i }));
+  fireEvent.click(screen.getByRole('button', { name: /(send|add) reply/i }));
 };
 const later = () => {
   let done!: () => void, fail!: (error: Error) => void;
@@ -93,7 +93,7 @@ test('a reply refused once the room has started over is there when its thread is
   expect(toast).toHaveBeenCalledWith(expect.stringContaining('Offline.'), 'error');
   const again = render(thread(1, async () => {}));
   expect(box().value).toBe('To the first');
-  fireEvent.click(screen.getByRole('button', { name: /send reply/i }));
+  fireEvent.click(screen.getByRole('button', { name: /(send|add) reply/i }));
   await vi.waitFor(() => expect(box().value).toBe(''));
   again.unmount();
   // Sent now: the thread starts blank again.
@@ -123,4 +123,24 @@ test('a reply saved on the record asks for its rows again, and never starts the 
   await act(async () => saved.done());
   expect(updated).not.toHaveBeenCalled();
   expect(paint).not.toHaveBeenCalled();
+});
+
+test('a reply kept on the record is not called sent, says where it is kept, and is offered only where it may be', () => {
+  const kept = (column: string) => (
+    <InboxLayout
+      list={<div />}
+      record={{ id: 1, notes: null }}
+      recordRef={{ table: 'thread', id: 1 }}
+      inbox={{ sender: 'sender' }}
+      replyColumn={column}
+      selected
+    />
+  );
+  const view = render(kept('notes'));
+  expect(screen.queryByRole('button', { name: /send/i })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Add reply' })).toBeTruthy();
+  expect(screen.getByText('Added to Notes. No message is sent.')).toBeTruthy();
+  // The key is no field to write into.
+  view.rerender(kept('id'));
+  expect(screen.queryByRole('textbox')).toBeNull();
 });

@@ -219,7 +219,14 @@ export function CollectionSelection({
               if (focusedKey === undefined) setUncontrolledFocus(item.key);
               onFocusChange?.(item.key);
             }}
-            onClick={(event) => selectItem(item, event.shiftKey, event.metaKey || event.ctrlKey)}
+            /* A press on the row's own box (`data-selects`) adds it or takes it out, as Ctrl does: a finger has no Ctrl. */
+            onClick={(event) =>
+              selectItem(
+                item,
+                event.shiftKey,
+                event.metaKey || event.ctrlKey || (event.target as Element).closest('[data-selects]') !== null,
+              )
+            }
             onKeyDown={(event) => onItemKeyDown(event, item)}
           >
             <div className="collection-selection-cell" role="gridcell">

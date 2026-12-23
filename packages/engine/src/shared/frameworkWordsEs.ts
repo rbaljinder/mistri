@@ -39,6 +39,7 @@ export const FRAMEWORK_WORDS_ES: Readonly<Record<FrameworkWordKey, string>> = Ob
   'mistri.form.reviewLead': 'Revisa cada sección. Cambia lo que no esté bien.',
   'mistri.form.change': 'Cambiar',
   'mistri.form.changeNamed': 'Cambiar {label}',
+  'mistri.form.noAnswers': 'Sin respuestas.',
   'mistri.form.submit': 'Enviar',
   'mistri.form.checkBox': 'Marca esta casilla para continuar.',
   'mistri.form.notAccepted': 'Esta respuesta no se aceptó. Revísala e inténtalo de nuevo.',

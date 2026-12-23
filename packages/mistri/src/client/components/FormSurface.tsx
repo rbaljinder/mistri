@@ -751,23 +751,26 @@ export function FormSurface({
             more gently (kit audience.ts; a public form has no App shell to ask, so its `visitor` says it). */}
         <p>{say(visitor || personFacing() ? 'answersNeedALook' : 'fieldsNeedFixing', { count: wrongIn(list).length })}</p>
         <ul>
-          {wrongIn(list).map(([path, said]) => (
-            <li key={path}>
-              <button
-                type="button"
-                onClick={() => {
-                  const at = shellById(`${id}-field-${path.replace(/[^A-Za-z0-9_-]/g, '-')}`);
-                  (at?.matches('input, select, textarea, button')
-                    ? at
-                    : at?.querySelector<HTMLElement>('input, select, textarea, button')
-                  )?.focus();
-                }}
-              >
-                {byName.get(rootOf(path))?.label ?? rootOf(path)}
-              </button>
-              {`: ${said}`}
-            </li>
-          ))}
+          {wrongIn(list).map(([path, said]) => {
+            const label = byName.get(rootOf(path))?.label ?? rootOf(path);
+            return (
+              <li key={path}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const at = shellById(`${id}-field-${path.replace(/[^A-Za-z0-9_-]/g, '-')}`);
+                    (at?.matches('input, select, textarea, button')
+                      ? at
+                      : at?.querySelector<HTMLElement>('input, select, textarea, button')
+                    )?.focus();
+                  }}
+                >
+                  {/* A message that names its field says it once, as a New form's list does (NewRecord.tsx). */}
+                  {said.includes(label) ? said : `${label}: ${said}`}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </div>
     );
@@ -843,6 +846,7 @@ export function FormSurface({
       <div className="intake-review">
         {(form.steps ?? []).map((step, index) => {
           const open = opened.has(step.id) || troubled(step);
+          const shown = stepFields(step).filter((field) => !hiddenNow.has(field.name) && shownOnReview(field, values[field.name]));
           return (
             <section key={step.id} className="intake-review-section" aria-labelledby={`${id}-review-${index}`}>
               <div className="intake-review-head">
@@ -862,18 +866,18 @@ export function FormSurface({
                 <fieldset className="command-fields" disabled={pending}>
                   {body(step, true)}
                 </fieldset>
+              ) : !shown.length ? (
+                <p>{noAnswers()}</p>
               ) : (
                 <dl className="intake-summary">
-                  {stepFields(step)
-                    .filter((field) => !hiddenNow.has(field.name) && shownOnReview(field, values[field.name]))
-                    .map((field) => (
-                      <div key={field.name}>
-                        <dt>{field.label}</dt>
-                        <dd>
-                          <ReviewValue field={field} value={values[field.name]} {...(from ? { from } : {})} />
-                        </dd>
-                      </div>
-                    ))}
+                  {shown.map((field) => (
+                    <div key={field.name}>
+                      <dt>{field.label}</dt>
+                      <dd>
+                        <ReviewValue field={field} value={values[field.name]} {...(from ? { from } : {})} />
+                      </dd>
+                    </div>
+                  ))}
                 </dl>
               )}
             </section>
@@ -882,6 +886,8 @@ export function FormSurface({
       </div>
     );
   };
+  /* A section with no answers says so: a heading over nothing read as one that failed to load. */
+  const noAnswers = () => appWord('mistri.form.noAnswers', say('noAnswers'));
   /** Whether a step holds nothing yet, so its primary may say "Skip". */
   const stepEmpty = (step: FormStep) => step.id !== REVIEW && stepFields(step).every((field) => !holds(field, values[field.name]));
   /** The review: every answer as this page holds it, step by step, with a way back to each. */
@@ -896,33 +902,38 @@ export function FormSurface({
     }
     return (
       <div className="form-review">
-        {(form.steps ?? []).map((step, index) => (
-          <section key={step.id} aria-labelledby={`${id}-review-${index}`}>
-            <div className="form-review-head">
-              <h3 id={`${id}-review-${index}`}>{step.label}</h3>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setCurrent(index)}
-                ariaLabel={appWord('mistri.form.changeNamed', say('change', { label: step.label }), { label: step.label })}
-              >
-                {appWord('mistri.form.change', say('changeStep'))}
-              </Button>
-            </div>
-            <dl>
-              {stepFields(step)
-                .filter((field) => !hiddenNow.has(field.name) && shownOnReview(field, said[field.name]))
-                .map((field) => (
-                  <div key={field.name}>
-                    <dt>{field.label}</dt>
-                    <dd>
-                      <ReviewValue field={field} value={said[field.name]} {...(from ? { from } : {})} />
-                    </dd>
-                  </div>
-                ))}
-            </dl>
-          </section>
-        ))}
+        {(form.steps ?? []).map((step, index) => {
+          const shown = stepFields(step).filter((field) => !hiddenNow.has(field.name) && shownOnReview(field, said[field.name]));
+          return (
+            <section key={step.id} aria-labelledby={`${id}-review-${index}`}>
+              <div className="form-review-head">
+                <h3 id={`${id}-review-${index}`}>{step.label}</h3>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setCurrent(index)}
+                  ariaLabel={appWord('mistri.form.changeNamed', say('change', { label: step.label }), { label: step.label })}
+                >
+                  {appWord('mistri.form.change', say('changeStep'))}
+                </Button>
+              </div>
+              {!shown.length ? (
+                <p>{noAnswers()}</p>
+              ) : (
+                <dl>
+                  {shown.map((field) => (
+                    <div key={field.name}>
+                      <dt>{field.label}</dt>
+                      <dd>
+                        <ReviewValue field={field} value={said[field.name]} {...(from ? { from } : {})} />
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </section>
+          );
+        })}
       </div>
     );
   };
@@ -982,7 +993,8 @@ export function FormSurface({
     >
       {/* An intake form has no heading of its own: the step's title is the room's h1 (the dialog's, in a dialog), the
           form's label is the trail's last step or the tab's title, and the App is the brand row's. */}
-      {!intake && <p className="eyebrow">{appName}</p>}
+      {/* Whose form it is, for a visitor; a signed-in person reads it under the App's own name. */}
+      {!intake && visitor && <p className="eyebrow">{appName}</p>}
       {!intake && <h1 id={`${id}-title`}>{form.label}</h1>}
       {/* Said once: over a one-page form, and on a stepped form's first step only, under its title — over the bar on
           every step it was the same paragraph read again at each, pushing each question down. */}

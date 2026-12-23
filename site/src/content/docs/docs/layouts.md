@@ -12,7 +12,7 @@ Mistri's classic sidebar shell and table view remain the default for every App. 
 
 ![Northstar Keyboard-First Inbox: dense triage stream with unread indicators, SLA and priority chips, thread inspector, and right properties rail.](../../../assets/guide/inbox-light.webp)
 
-![Compare Matrix: side-by-side pinned records with grouped attributes, best-in-row green badges, Highlight differences toggle, and CSV export.](../../../assets/guide/compare-light.webp)
+![Compare Matrix: pinned records side by side, grouped attributes, the best of a row in a green badge, and the rows that differ tinted.](../../../assets/guide/compare-light.webp)
 
 ## Watch the 60-second Code-to-App walkthrough
 
@@ -189,42 +189,44 @@ Turns a self-referencing table of pages into a collapsible nested page tree (`pa
 | `parent` | Self-referencing foreign-key column (e.g. `'parent_id'`) building arbitrary tree depth |
 | `body` | HTML or Markdown column rendered inside the editorial canvas |
 | `status`, `owner`, `updatedAt` | Metadata bar fields shown directly beneath the document title |
-| `drawer` | Ordered right-drawer tabs from `'outline'`, `'comments'`, and `'assistant'` |
+| `drawer` | Ordered right-drawer tabs from `'outline'`, `'comments'`, and `'assistant'`. `'comments'` keeps a discussion on each page, which needs the `record-comments` store (`mistri migrate stores up --app <dir>` makes it). It is left out of a tenant App |
 
 ### Keyboard-First Inbox (`inbox: { ... }`)
 
-Turns a list of threads, approvals, or tickets into a dense triage stream beside a split thread inspector, right properties rail, `R` reply focus shortcut, and inline **Ask AI** hook.
+Turns a list of threads, approvals, or tickets into a dense triage stream beside a split thread inspector, right properties rail, `R` reply focus shortcut, and **Draft with AI** where an assistant is available.
 
 | Option | Purpose |
 | --- | --- |
 | `row` | `{ primary }` for the thread subject line |
 | `sender`, `preview` | Sender line and single-line body preview snippet |
 | `unread` | Boolean column controlling the unread blue indicator dot |
-| `sla`, `priority` | Right-aligned SLA countdown and priority badges in the stream |
+| `sla`, `priority` | The deadline and the priority under each subject. A color is the column's own `display.tone`; none is guessed |
 | `contextFields` | Editable or read-only metadata columns shown in the collapsible right rail |
-| `askAi` | Enables the inline **Ask AI** trigger in the thread header |
+| `askAi` | Shows **Draft with AI** under the reply box, which asks the App's assistant for a draft. Nothing is drawn where no assistant is available |
+
+A reply is added to the thread's text: the first `detail` column that the reader may write. Mistri sends no message, and the reply box says so. To send one, give the table a [command](/docs/commands/) that does.
 
 ### Side-by-Side Comparison Matrix (`presentation: compare(groups, options)`)
 
-Pins 2 to 8 records (`maxPinned`) as sticky columns against grouped attribute rows (`groups: [{ label, fields }]`). Mark numeric rows with `{ field, best: 'max' | 'min' }` to highlight row winners with crisp green badges, toggle **Highlight differences**, export RFC-4180 CSV, or trigger **Compare with AI**.
+Pins 2 to 8 records (`maxPinned`) as sticky columns against grouped attribute rows (`groups: [{ label, fields }]`). Mark numeric rows with `{ field, best: 'max' | 'min' }` to highlight row winners with crisp green badges, toggle **Highlight differences**, export CSV, or **Compare with AI**.
 
 | Option | Purpose | Default |
 | --- | --- | --- |
 | `primary`, `subtitle` | Column header title and sub-label for each pinned record | inferred |
-| `maxPinned` | Maximum pinned columns (`2`–`8`) | `4` |
-| `highlightDifferences` | Adds a toolbar toggle hiding rows where all pinned records share the same value | `false` |
-| `aiSummary` | Shows a **Compare with AI** trigger summarizing trade-offs across pinned records | `false` |
+| `maxPinned` | Maximum pinned columns (`2`–`8`) | `5` |
+| `highlightDifferences` | Starts with the rows whose records differ tinted; a toggle over the table turns it off and on | `true` |
+| `aiSummary` | Shows **Compare with AI**, which asks the App's assistant about the pinned records by name. Nothing is drawn where no assistant is available | `false` |
 
 ### Live Data Slide Deck (`presentation: deck(titleField, options)`)
 
-Renders resource rows as a 16:9 live-data presentation with a numbered left thumbnail filmstrip, live KPI cards (`metrics`), collapsible presenter speaker notes (`notes`), keyboard stepping, and fullscreen **Present** mode.
+Renders a table's rows as 16:9 slides, read from the database as any list is, with a numbered left thumbnail filmstrip, KPI cards (`metrics`), collapsible presenter speaker notes (`notes`), keyboard stepping, and fullscreen **Present** mode.
 
 | Option | Purpose |
 | --- | --- |
 | `titleField` (1st arg) | Primary slide headline column |
 | `subtitle`, `body` | Eyebrow/subtitle label and main slide body column |
 | `order` | Numeric column ordering slides in the filmstrip (`position`) |
-| `metrics` | Array of numeric columns rendered as live KPI cards on the 16:9 canvas |
+| `metrics` | Numeric columns drawn as figures on the slide, in each column's own `display` format |
 | `notes` | Collapsible presenter notes drawer (hidden automatically in fullscreen Present mode) |
 | `present` | Enables the fullscreen **Present** toggle (`true` by default) |
 
@@ -254,8 +256,11 @@ Every layout executes through Mistri's standard view planner and authorization l
 
 ```sh title="Terminal"
 node examples/suite/seed.mjs
+npx @mistriwork/mistri migrate stores up --config examples/suite/mistri.json --app examples/suite
 npx @mistriwork/mistri --config examples/suite/mistri.json --app examples/suite
 ```
+
+The second command makes the table the Docs comments are kept in.
 
 ## Common mistakes
 

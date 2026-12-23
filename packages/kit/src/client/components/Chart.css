@@ -50,6 +50,13 @@
   flex: none; height: 28px; padding: 0 var(--space-3); border: 1px solid var(--line-control); border-radius: var(--radius);
   background: var(--surface); color: var(--ink); font: var(--text-sm) var(--sans);
 }
+/* The caret every other picker over a page has, where the browser's own was a heavier one. Named by its element, past
+   the looks' `padding` on their pickers. */
+:root .chart-multi-head > select.chart-series-pick {
+  appearance: none; padding-inline-end: var(--space-6);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.5l3 3 3-3' fill='none' stroke='%23a29d96' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 9px center;
+}
 .chart-multi-plot { position: relative; min-width: 0; }
 .chart-series-stroke { stroke-width: 2; }
 .chart-tip-card {

@@ -18,7 +18,7 @@
  * holds each person's account id (as `me` reads it), and a person found
  * there is told at that account's email while a member of the record's
  * tenant (adapters/inbox/inbox.ts). `title` is the notice, with `{column}`
- * and `{reference.column}` filled from the record, and `open` is the record
+ * and `{reference.column}` filled from the record, a date in the App's locale, and `open` is the record
  * it opens when not the record itself.
  *
  * `send` tells it on an integration's channel as well (`send: { channel: 'sms',
@@ -242,6 +242,8 @@ export interface NotifyPath {
   hops: Array<{ table: string; key: string; column: string }>;
   /** It ends at a tenant App's people table, whose column holds an account id, not an email. */
   account?: true;
+  /** In a title: it ends at a date column, said as a date and not as it is stored. */
+  date?: true;
 }
 
 /** One rule compiled, in logical names; the server maps tables to physical ones as it binds. */
@@ -491,7 +493,7 @@ export function appNotifyRules(app: AppDef, schema: DatabaseSchema): { rules: Ma
           said.push(`${at}: the title's {${match[1]}} is ${found.end.table.name}.${found.end.name}, which holds bytes, not words.`);
           continue;
         }
-        title.push(found.path);
+        title.push(columnKind(end.type) === 'date' ? { ...found.path, date: true } : found.path);
         uses.add(`${table.id}.${found.path.column}`);
         for (const hop of found.path.hops) uses.add(`${hop.table}.${hop.column}`);
       }

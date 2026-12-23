@@ -6,6 +6,7 @@ export const say = defineMessages({
   thisSectionHasNoBreakdown: 'This section has no breakdown query.',
   inTheCompareWindow: '{b} in the compare window ({compare})',
   sameAsBefore: 'Same as before',
+  nothingEarlier: 'Nothing earlier to compare',
   ofTarget: '{reached} of {goal} target',
   ofWhole: '{figure} of {whole} ({reached})',
   ofWholeSaid: '{figure} of {whole}, {percent} percent',

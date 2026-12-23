@@ -110,6 +110,9 @@ test('results are values: an applied step, and a refusal with its status and cod
   const page = await manager.open({ table: 'employee', key: { id: 1 } });
   assert.ok(page.ok && page.value.address === '/people/1', JSON.stringify(page.ok ? page.value.address : page));
 
+  const nobody = await manager.open({ table: 'employee', key: { id: 999999 } });
+  assert.ok(!nobody.ok && nobody.status === 404 && nobody.code === 'not_found', 'a record that is not there does not open');
+
   const missing = await manager.act('time_off', 'noSuchAction');
   assert.ok(!missing.ok && missing.code === 'no_action');
 });

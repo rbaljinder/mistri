@@ -261,6 +261,11 @@ export interface AreaChartProps extends CartesianChartBaseProps {
 export interface LineChartProps extends CartesianChartBaseProps {
   curve?: 'smooth' | 'linear';
   showDots?: boolean;
+  /**
+   * Where the value axis runs. `'zero'` (the default) always includes zero, so heights compare. `'fit'` runs it over
+   * the readings alone, for a price or a rate whose movement is the news and would be a flat line above zero.
+   */
+  valueAxis?: 'zero' | 'fit';
 }
 
 interface SeriesPath {
@@ -294,9 +299,10 @@ function CartesianLineOrArea({
   referenceLines,
   onPointClick,
   onRangeSelect,
+  valueAxis = 'zero',
   className,
   ref: externalRef,
-}: AreaChartProps & { mode: 'area' | 'line' }) {
+}: AreaChartProps & Pick<LineChartProps, 'valueAxis'> & { mode: 'area' | 'line' }) {
   const formatValue = useMemo(() => explicitFormatValue ?? ((v: number) => formatChartNumber(v, locale)), [explicitFormatValue, locale]);
   const formatRightValue = useMemo(
     () =>
@@ -309,6 +315,8 @@ function CartesianLineOrArea({
         : formatValue),
     [explicitFormatRightValue, rightUnit, locale, formatValue],
   );
+  /* Only a line may leave zero: an area's fill is an amount, read from the zero line. */
+  const fit = mode === 'line' && valueAxis === 'fit';
   const uid = safeSvgId(useId());
   const { ref, width } = useContainerWidth(560);
   const setHostRef = useCallback(
@@ -357,17 +365,11 @@ function CartesianLineOrArea({
     const target = leftSeries.length > 0 ? leftSeries : visibleSeries;
     const readings = data.map((row) => target.map((s) => readChartValue(row[s.key]).value));
     const figures =
-      mode === 'area' && stacked
-        ? stackExtent(readings)
-        : extentOf(
-            readings.flat().filter((value): value is number => value !== null),
-            0,
-            0,
-          );
+      mode === 'area' && stacked ? stackExtent(readings) : extentOf(readings.flat().filter((value): value is number => value !== null));
     const refVals = (referenceLines ?? []).filter((r) => (r.axis ?? 'y') === 'y' && Number.isFinite(r.value)).map((r) => r.value);
-    const scale = valueScale(figures, { intervals: 4, also: refVals });
+    const scale = valueScale(figures, { intervals: 4, also: refVals, fit });
     return { yTicks: scale.levels, yMin: scale.min, yMax: scale.max, ySpan: scale.span };
-  }, [data, leftSeries, visibleSeries, mode, stacked, referenceLines]);
+  }, [data, leftSeries, visibleSeries, mode, stacked, referenceLines, fit]);
 
   const rightYScale = useMemo(() => {
     if (data.length === 0 || !hasRightAxis) return null;
@@ -378,9 +380,9 @@ function CartesianLineOrArea({
         if (v !== null) vals.push(v);
       }
     }
-    const scale = valueScale(extentOf(vals, 0, 0), { intervals: 4 });
+    const scale = valueScale(extentOf(vals), { intervals: 4, fit });
     return { yTicks: scale.levels, yMin: scale.min, yMax: scale.max, ySpan: scale.span };
-  }, [data, hasRightAxis, rightSeries]);
+  }, [data, hasRightAxis, rightSeries, fit]);
 
   const valueGutter = useMemo(
     () => pageValueGutter(yScale?.yTicks ?? [0, 5, 10], formatValue, width, locale),

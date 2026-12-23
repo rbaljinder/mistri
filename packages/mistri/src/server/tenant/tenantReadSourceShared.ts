@@ -125,6 +125,10 @@ export interface TenantReadSource {
    * request. A read that fails is answered as before: no fence, and the caller denies. Anywhere else, and on
    * SQLite, nothing. Internal: the bounded read routes ask it (tenantHttp.ts). */
   lastWave(): void;
+  /** Asked inside `togetherFenced`'s `work` before a read that comes ahead of a question whose answer may be kept
+   * (tenantKeptAnswers.ts): the look that would be asked for it leaves with the statement that opens the snapshot.
+   * Nothing where nothing is kept, and on SQLite, whose look is no round trip. */
+  lookAhead(): void;
   /** The platform realm's twins: its membership, its revalidation, and reads
    * under the platform scope (across tenants, unnamed tables denied). */
   readPlatformMembership(lookup: PlatformMembershipLookup): Promise<PlatformMembershipRecord | null>;

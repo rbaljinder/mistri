@@ -3,7 +3,7 @@ import { defineMessages } from '../../../messages.js';
 
 export const say = defineMessages({
   fixTheQueryAbove: 'Fix the query above to see results.',
-  notAvailableToYou: 'Your account does not open this {thing}.',
+  notAvailableToYou: 'This {thing} does not exist, or your account does not open it.',
   goHome: 'Go to your home page',
   notAvailable: 'Not available',
   pageNotFound: 'Page not found',

@@ -101,6 +101,8 @@
 }
 /* Scan the introduction and answers as separate groups on a page. */
 :root[data-theme-style] .form-page[data-presentation='page']:not([data-style='intake']) > .form-page-description {
+  /* As wide as the form under it, so its rule and the form's box end together. */
+  max-width: none;
   padding-block-end: var(--space-5);
   border-block-end: 1px solid var(--line);
   margin: 0;
@@ -109,6 +111,9 @@
   row-gap: var(--space-5);
 }
 
+/* A look that rules off a step's head has drawn the line the review's first section would open with. */
+:root[data-look-form-step='ruled'] .intake-review > section:first-of-type { border-block-start: 0; padding-block-start: 0; }
+
 /* Some looks already frame the whole page. Keep the inputs aligned with its title
    and leave the outer frame in charge of the available width. */
 :root:is([data-look-fields='card'], [data-look-fields='panel']) :is(.form-page[data-presentation='page'], .newrecord-page) > form {
@@ -116,6 +121,10 @@
   border: 0;
   box-shadow: none;
   background: transparent;
+}
+/* And the frame's foot is as deep as its head: the room under an open page is not a frame's. */
+:root:is([data-look-fields='card'], [data-look-fields='panel']) .form-page[data-presentation='page']:not(:has(.multi-step-form)) {
+  padding-block-end: var(--space-7);
 }
 
 /* Structural identities for the built-in looks, which dress Apps only
@@ -487,7 +496,9 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
 :root[data-theme-style] .pbd-fill { background: var(--chart-1); border-right: 0; }
 :root[data-theme-style] .pbd-fill.is-toned { background: var(--bar-ink); }
 /* The palette: a search field over grouped results, the current one tinted. */
-:root[data-theme-style] .palette-input { padding: var(--space-4h) var(--space-5); font: var(--text-md) var(--sans); }
+/* One height for the box, its glass and its count: the glass was centered on a taller box and stood 5px under the words. */
+:root[data-theme-style] .palette-input { flex: none; height: 48px; padding: 0 var(--space-5); font: var(--text-md) var(--sans); }
+:root[data-theme-style] .palette-glyph { height: 48px; }
 :root[data-theme-style] .palette-input:focus { border-bottom-color: var(--line); }
 /* Its magnifier's room, said after the padding above so the placeholder starts clear of the mark. */
 :root[data-theme-style] .palette-glyph + .palette-input { padding-inline-start: calc(var(--space-5) + 16px + var(--space-3)); }
@@ -1020,6 +1031,15 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   html:root[data-type-section~='features'] :is(.page-section-head, .page-section-title) {
     font-feature-settings: var(--type-section-features);
   }
+  /* A figure among a record's sections is captioned, not headed: its name is a label, as a dashboard's is. As a
+     section's title it was louder than the number it names. */
+  html:root .page-section.page-metric :is(.page-section-head, .page-section-title) {
+    font: 500 var(--label-size)/1.4 var(--label-face, var(--sans));
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
+    color: var(--ink-muted);
+  }
+  html:root .page-section.page-metric > .page-section-head { margin-block-end: var(--space-2); }
   /* display: a landing's headline; its size is --type-display. */
   :root[data-type-display~='face'] .front h1 {
     font-family: var(--type-display-font);
@@ -1672,6 +1692,11 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   }
   :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > * {
     grid-column: 1 / -1;
+  }
+  /* A figure with nothing to compare keeps no line for it: the empty line's gap set its caption 4px under the next
+     figure's. */
+  :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .dash-delta:empty {
+    display: none;
   }
   :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .home-card-label {
     grid-row: 1;

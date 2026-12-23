@@ -78,7 +78,7 @@ export function ListColumns({
         {say('columns')}
       </PopoverTrigger>
       <PopoverContent
-        className="filter-pop"
+        className="filter-pop columns-pop"
         aria-label={say('columnsOf', { caption })}
         render={(drawn) => <div {...drawn} aria-labelledby={undefined} />}
         side="bottom"

@@ -183,3 +183,21 @@
     border-radius: min(var(--radius), 8px);
   }
 }
+
+/* The storefront shell's gallery (features.css has the rest of that shell), here with the pictures it dresses. */
+@layer components {
+  [data-shell-layout='storefront'] {
+    .gallery-lead { max-width: 100%; border-radius: var(--radius); }
+    .gallery-thumb { width: 96px; aspect-ratio: var(--gallery-aspect, 4 / 3); }
+    .gallery-thumb[aria-current='true'] { border-color: var(--ink); opacity: 1; }
+    /* As wide as a picture of its shape stands in the window: a file smaller than that no longer sets it. */
+    [data-orientation='portrait'] .gallery-stage { width: calc(min(92vh, 830px) * var(--gallery-ratio, 3 / 4)); max-width: 100%; }
+    [data-orientation='portrait'] .gallery-thumb { width: 80px; }
+    @media (min-width: 900px) {
+      [data-orientation='portrait']:has(> .gallery-strip) { display: grid; grid-template-columns: 84px minmax(0, 1fr); grid-template-areas: 'strip stage' 'strip caption'; gap: var(--space-3) var(--space-4); align-items: start; }
+      [data-orientation='portrait'] > .gallery-strip { grid-area: strip; flex-direction: column; padding: 0; overflow-x: visible; }
+      [data-orientation='portrait'] > .gallery-stage { grid-area: stage; }
+      [data-orientation='portrait'] > .gallery-caption { grid-area: caption; font-size: var(--text-xs); }
+    }
+  }
+}

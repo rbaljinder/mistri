@@ -2,6 +2,7 @@
 import { defineMessages } from '@mistriwork/kit/client/messages.js';
 
 export const say = defineMessages({
+  noHistory: 'No history is kept for this record.',
   thisRecordIsNoLonger: 'This record is no longer available.',
   theDeletionResultIsNotYet: 'The deletion result is not yet confirmed. Keep this tab open; do not submit another deletion.',
 });

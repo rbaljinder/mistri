@@ -234,7 +234,8 @@ export function usePageSurface(
           const namePath = labelPath(readBase!) as string | undefined;
           const pk = primaryKey(readBase!) as string[];
           const known = new Set((readBase!.columns ?? []).map((col) => col.name));
-          const extra = (options.extraColumns ?? []).filter((col) => known.has(col));
+          /* A column of the record's own, or a label path from one (`customer_id.name`). */
+          const extra = (options.extraColumns ?? []).filter((col) => known.has(col.split('.')[0]!));
           const cols = [...new Set([...pk, ...(namePath ? [namePath] : []), ...extra])];
           const reply = await api('/api/view/run', {
             ...ownedBy(owner.connection),

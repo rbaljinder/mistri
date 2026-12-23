@@ -53,7 +53,7 @@ const loadCustomRouteDispatch = () =>
     return mod;
   }));
 const SHARE_CARD_PATH = '/api/og';
-import { publicPane, publicPaneStream } from '../publicRender.js';
+import { publicPane, publicPaneStream, undrawnOnFailedRead } from '../publicRender.js';
 import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
 import { firstPaint, firstPaintBlock } from '@mistriwork/engine/server/http/firstPaint.js';
 import { APP_PAINT_ROOMS, placedPublicFormPage } from './firstPaintRooms.js';
@@ -1036,7 +1036,11 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
           ...(ssrAbort ? { signal: ssrAbort.signal } : {}),
         }
       : undefined;
-  const pane = placedFormPage ? undefined : publicPane(ctx.path, head?.page?.room, mount, worn, customPageCtx);
+  /* A page whose read failed is no page to a search engine or a shared cache, and answers 503. A signed-in person's is
+     theirs alone and never kept: it opens undrawn, and their browser draws it and says the failed read in its place. */
+  const personal = ctx.identity.id !== undefined;
+  const drawnFirst = placedFormPage ? undefined : publicPane(ctx.path, head?.page?.room, mount, worn, customPageCtx);
+  const pane = personal && drawnFirst ? undrawnOnFailedRead(drawnFirst) : drawnFirst;
   const {
     page: _page,
     site: _site,
@@ -1087,7 +1091,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
       : undefined;
   const streamPane =
     !placedFormPage && !staticHtml && !dynamicSeo && !cachePlan && customPageCtx
-      ? publicPaneStream(ctx.path, mount, worn, customPageCtx)
+      ? publicPaneStream(ctx.path, mount, worn, customPageCtx, personal)
       : undefined;
   const publicCustomPage = Boolean(
     !staticAsset && ctx.identity.id === undefined && !observerMounted() && !placedFormPage && matchedView?.page?.public === true,

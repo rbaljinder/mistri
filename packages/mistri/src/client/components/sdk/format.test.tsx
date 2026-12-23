@@ -89,14 +89,29 @@ test('no rows and no record are the house empty note, or the one the page gives'
   expect(screen.queryByText('rows')).toBeNull();
 });
 
-test('a read that failed says so with Try again, which asks it again and holds focus when nothing else did', () => {
+test('a read that failed says so with Try again, which asks it again', () => {
   const failed = query<string[]>({ isError: true, error: new Error('The ledger could not be read.') });
   render(<Loaded query={failed}>{() => <p>rows</p>}</Loaded>);
   expect(screen.getByRole('alert').textContent).toContain('The ledger could not be read.');
   const retry = screen.getByRole('button', { name: 'Try again' });
-  expect(document.activeElement).toBe(retry);
   fireEvent.click(retry);
   expect(failed.refetch).toHaveBeenCalled();
+});
+
+test('Try again takes the focus what it replaced may have held, and none as the page opens', () => {
+  const failed = query<string[]>({ isError: true, error: new Error('Offline') });
+  const drawing = (rows: string[]) => <button>{rows[0]}</button>;
+  const { rerender } = render(<Loaded query={failed}>{drawing}</Loaded>);
+  expect(document.activeElement).toBe(document.body);
+  // Asked again and failed again: the button that held focus is this one, drawn anew.
+  rerender(<Loaded query={query<string[]>({})}>{drawing}</Loaded>);
+  rerender(<Loaded query={failed}>{drawing}</Loaded>);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try again' }));
+  // Read, focused, and gone.
+  rerender(<Loaded query={query({ data: ['a'] })}>{drawing}</Loaded>);
+  screen.getByRole('button', { name: 'a' }).focus();
+  rerender(<Loaded query={failed}>{drawing}</Loaded>);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try again' }));
 });
 
 test('what was read stays drawn when a later refresh fails', () => {

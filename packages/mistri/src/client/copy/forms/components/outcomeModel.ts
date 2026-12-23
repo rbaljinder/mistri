@@ -25,5 +25,6 @@ export const say = defineMessages({
   sentNotFound: 'Something your answers name is no longer there. Change it and send again.',
   nextWait: 'Wait a moment and send again.',
   nextDuplicate: 'One like it already exists. Find that one instead of making another.',
+  atOnceDuplicate: 'This is already on record. Nothing was changed.',
   nextDefault: 'Nothing was changed. Review and send again.',
 });

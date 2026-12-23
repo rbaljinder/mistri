@@ -27,10 +27,6 @@ const BARLOW_CONDENSED = `"Barlow Semi Condensed", "Barlow Semi Condensed Fallba
 /** Ledger's figures: IBM Plex Mono, shipped with Ledger's sheet (ledgerLook.css) and fetched only by a page
     wearing it; the metric-matched fallback stands in until it arrives. */
 const PLEX_MONO = `'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, Menlo, monospace`;
-/** A data column's figures in every built-in look (`fonts.figures`, drawn as `--figures`, themeFamilies.css): Plex Mono, with
-    the fallback cut to its measure while it arrives. A theme that names a data face and no figures face draws its figures
-    in that face, so each built-in that names a data face says this one, and its figures stay as they were. */
-const FIGURES = `'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, Menlo, monospace`;
 /** Atelier's and Gallery's editorial titles: Newsreader, shipped as a sheet of its own (newsreaderFace.css) and
     fetched only by a page set in it, with Georgia / Liberation Serif cut to its measure while it arrives so headings
     keep true editorial strokes (including Gallery's 500) across macOS, Windows and Linux. */
@@ -236,7 +232,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       border: { panel: '1px', rule: '1px' },
     },
     type: {
-      font: { ui: BARLOW, data: BARLOW, heading: BARLOW_CONDENSED, figures: FIGURES },
+      font: { ui: BARLOW, data: BARLOW, heading: BARLOW_CONDENSED },
       base: '14px',
       roles: {
         // A page still names itself in the workshop's voice, the condensed bold, in sentence case.

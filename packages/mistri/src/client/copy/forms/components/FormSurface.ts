@@ -17,6 +17,7 @@ export const say = defineMessages({
   submit: 'Submit',
   change: 'Change {label}',
   changeStep: 'Change',
+  noAnswers: 'Nothing filled in.',
   checkThisBoxTo: 'Check this box to continue.',
   thisAnswerWasNot: 'This answer was not accepted. Check it and try again.',
   couldNotReach: 'The form could not be sent. Check your connection and try again.',

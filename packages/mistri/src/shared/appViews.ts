@@ -66,6 +66,7 @@ import { LIST_VIEW_RENAMED as LIST_VIEW_RENAMES, renamedMessages } from './renam
 import { OVERVIEW } from './appOverview.js';
 import { parseIcon } from '@mistriwork/engine/shared/appIcons.js';
 import { unknownKey } from '@mistriwork/engine/shared/suggest.js';
+import { readEach } from '@mistriwork/engine/shared/refusal.js';
 import { conditionsOnly } from './appDashShapes.js';
 import { AppProblems, gather } from './appProblems.js';
 import { parseOpenRoles } from './appViewRoles.js';
@@ -1035,7 +1036,7 @@ function parseTabs(raw: unknown, at: string): AppListTab[] {
 }
 
 function parseEachTab(raw: unknown[], at: string): AppListTab[] {
-  return raw.map((entry, i) => {
+  return readEach(raw, (entry, i) => {
     const here = `${at}, tab ${i + 1}`;
     if (!isRecord(entry)) throw new Error(`${here} is not an object.`);
     /* A tab's own order is its `sort`, kept as a sort clause after its conditions —

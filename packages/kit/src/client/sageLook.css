@@ -121,7 +121,7 @@
   }
   /* On a page of its own the panel stands off the pane's top and foot, as a panel stands off everything: flush with
      the top its corner read as cut by the window. A drawer's body is the drawer's, edge to edge. */
-  :root[data-look-fields='panel'] .newrecord-page-host > .form-page {
+  :root[data-look-fields='panel'] :is(.newrecord-page-host > .form-page, .form-page[data-presentation='page']) {
     margin-block: var(--space-5) var(--space-7);
   }
   /* The larger identity cue belongs to a record's name, not every table row. */

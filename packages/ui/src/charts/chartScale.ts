@@ -32,12 +32,22 @@ export interface ValueScale extends NiceScale {
  * are read from the zero line, and a line cut off above it overstates every change. Figures that are all zero, or
  * all absent, are ruled 0 to 1 (niceScale's own rule for a flat range), not at an invented 0 to 10, which read as
  * ten of something nobody counted. `also` are levels kept in view beside the figures (a target).
+ *
+ * `fit` is the one way off zero, for a line whose news is its movement and not its size (a share price from $168 to
+ * $184 is a flat line on an axis from $0). Nothing measured from the zero line may ask for it. Figures that do not
+ * move have no range to fit, and keep zero.
  */
 export function valueScale(
   figures: { min: number; max: number },
-  { intervals = 2, steps, also = [] }: { intervals?: number; steps?: readonly number[]; also?: ReadonlyArray<number> } = {},
+  {
+    intervals = 2,
+    steps,
+    also = [],
+    fit = false,
+  }: { intervals?: number; steps?: readonly number[]; also?: ReadonlyArray<number>; fit?: boolean } = {},
 ): ValueScale {
-  const { min: low, max: high } = extentOf(also.filter(Number.isFinite), Math.min(figures.min, 0), Math.max(figures.max, 0));
+  const range = fit && figures.max > figures.min ? figures : { min: Math.min(figures.min, 0), max: Math.max(figures.max, 0) };
+  const { min: low, max: high } = extentOf(also.filter(Number.isFinite), range.min, range.max);
   const scale = niceScale(Number.isFinite(low) ? low : 0, Number.isFinite(high) ? high : 0, intervals, steps);
   const span = scale.max - scale.min || 1;
   return { ...scale, span, share: (value) => (value - scale.min) / span };

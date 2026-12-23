@@ -369,3 +369,26 @@ describe('Stacked chart inspection', () => {
     }
   });
 });
+
+describe('a price on an axis from zero', () => {
+  const prices = [168, 171, 170, 175, 179, 181, 184.4].map((value, i) => ({ step: String(i + 1), value }));
+  const series = [{ key: 'value', label: 'Price' }];
+  /** How much of the drawing's height the stroke crosses. */
+  const rise = (container: HTMLElement) => {
+    const ys = [
+      ...container
+        .querySelector('path.nx-chart-stroke')!
+        .getAttribute('d')!
+        .matchAll(/-?[\d.]+[ ,](-?[\d.]+)/g),
+    ].map((m) => Number(m[1]));
+    return Math.max(...ys) - Math.min(...ys);
+  };
+
+  it('is a flat line, and fills the plot once the axis is fitted to it', () => {
+    const flat = rise(render(<LineChart data={prices} xKey="step" series={series} height={156} />).container);
+    cleanup();
+    const fitted = rise(render(<LineChart data={prices} xKey="step" series={series} height={156} valueAxis="fit" />).container);
+    expect(flat).toBeLessThan(20);
+    expect(fitted).toBeGreaterThan(80);
+  });
+});

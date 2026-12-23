@@ -163,7 +163,8 @@ const start = async (): Promise<void> => {
       }
       /* check and migrate print the context in their own output (and --json); another command says it on stderr,
          where it never mixes with what the command prints, when the profile gave it something. */
-      if (!takes.says && fromProfile(projectContext())) for (const line of contextLines(projectContext())) console.error(line);
+      if (!takes.says && fromProfile(projectContext()))
+        for (const line of contextLines(projectContext(), {}, takes.entries)) console.error(line);
     }
     return runSubcommand(command, argv, 'mistri');
   }

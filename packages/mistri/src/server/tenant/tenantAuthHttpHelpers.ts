@@ -331,6 +331,7 @@ export function createWhoamiAnswer(deps: WhoamiBuilderDeps) {
         accountId: proof.identity.id,
         appId: loaded.app.id,
         who: proof.identity.who,
+        ...(proof.identity.name ? { name: proof.identity.name } : {}),
         header: null,
         accountProfile: true,
         ...cachedRoleLabels,

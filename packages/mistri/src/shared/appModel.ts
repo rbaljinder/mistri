@@ -1054,13 +1054,16 @@ export interface AppDef {
   branding?: import('./tenantBranding.js').BrandingDeclaration;
 }
 
+type Drawered = { drawer?: readonly string[] };
+
 /** True when the App enables record comments (`comments: true`) or any view drawer includes `'comments'`. */
 export function appUsesRecordComments(app: Pick<AppDef, 'comments' | 'views'>): boolean {
   if (app.comments === true) return true;
   for (const view of Object.values(app.views ?? {})) {
-    if (view && typeof view === 'object' && 'drawer' in view && Array.isArray(view.drawer) && view.drawer.includes('comments')) {
-      return true;
-    }
+    /* As the author writes it (`docs: { drawer }` on the view) and as it is read (`presentation.docs`). It was looked
+       for on the view itself, where nothing puts it, so no drawer ever turned comments on. */
+    const { docs, presentation } = (view ?? {}) as { docs?: Drawered; presentation?: { docs?: Drawered } };
+    if ((docs ?? presentation?.docs)?.drawer?.includes('comments')) return true;
   }
   return false;
 }

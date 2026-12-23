@@ -1,4 +1,4 @@
-import { assistant, breakdown, compare, dashboard, defineApp, fields, listView, metric, page, rows } from '@mistriwork/mistri/app';
+import { assistant, breakdown, compare, dashboard, defineApp, fields, history, listView, metric, page, rows } from '@mistriwork/mistri/app';
 
 export default defineApp({
   id: 'meridian-desk',
@@ -106,6 +106,7 @@ export default defineApp({
         presentation: 'table',
         columns: 1,
       }),
+      history(),
     ]),
   },
   assistant: assistant({

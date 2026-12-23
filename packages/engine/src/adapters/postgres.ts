@@ -777,6 +777,10 @@ export class PostgresAdapter implements Adapter {
   get saysItsReads(): boolean {
     return this.connections.saysItsReads;
   }
+  /** The unbroken run of sessions this adapter's snapshots are read on (postgresPool.ts). */
+  get sessionsRun(): object | undefined {
+    return this.connections.sessionsRun;
+  }
 
   readPoolSaturated(): boolean {
     return this.connections.readPoolSaturated();

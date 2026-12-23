@@ -27,6 +27,7 @@ import { activeApp } from '../appState.js';
 import { actionOf } from './sdk/commands.js';
 import { commandResource, commandRevision } from './sdk/proposalCommands.js';
 import { openProposal, proposalKey } from './ProposalPanel.js';
+import { useRoomTitle } from './useRoomTitle.js';
 import { proposalStateWord } from '../proposalWords.js';
 import { relativeTime } from '../relativeTime.js';
 import { say } from '../copy/review/components/ReviewRoom.js';
@@ -128,6 +129,7 @@ export function ReviewRoom() {
   const groups = new Map<string, CommandProposal[]>();
   for (const proposal of proposals) groups.set(proposal.command, [...(groups.get(proposal.command) ?? []), proposal]);
 
+  useRoomTitle(say('title'));
   const title = (
     <>
       <h1 className="applist-title" id="review-room-title">

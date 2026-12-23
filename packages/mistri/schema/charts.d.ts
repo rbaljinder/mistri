@@ -116,6 +116,11 @@ export interface AreaChartProps extends CartesianChartBaseProps {
 export interface LineChartProps extends CartesianChartBaseProps {
     curve?: 'smooth' | 'linear';
     showDots?: boolean;
+    /**
+     * Where the value axis runs. `'zero'` (the default) always includes zero, so heights compare. `'fit'` runs it over
+     * the readings alone, for a price or a rate whose movement is the news and would be a flat line above zero.
+     */
+    valueAxis?: 'zero' | 'fit';
 }
 /** Responsive SVG area chart supporting stacked series, smooth splines, interactive tooltips, and accessible table output. */
 export declare function AreaChart(props: AreaChartProps): import("react").JSX.Element;

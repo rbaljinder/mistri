@@ -145,7 +145,7 @@ export function QueueList({
           <div className="queue-fact" key={name}>
             <dt>{caption(name)}</dt>
             <dd>
-              <Value tableId={table.id} col={column} value={value} compact />
+              <Value tableId={table.id} col={column} value={value} compact among={rows.map((one) => one[name])} />
             </dd>
           </div>
         ))}
@@ -159,7 +159,9 @@ export function QueueList({
   const said = (column: ReturnType<typeof presentationColumn>, row: Record<string, unknown>) => {
     if (!column) return null;
     const { column: drawn, value } = cell(column.name, row);
-    return value != null && value !== '' ? <Value tableId={table.id} col={drawn} value={value} compact /> : null;
+    return value != null && value !== '' ? (
+      <Value tableId={table.id} col={drawn} value={value} compact among={rows.map((one) => one[column.name])} />
+    ) : null;
   };
   const content = (row: Record<string, unknown>, title: string, extra?: ReactNode) => {
     const badgeValue = said(badge, row);
@@ -263,13 +265,21 @@ export function QueueList({
         </ul>
       </div>
     );
-  const renderItem = (item: CollectionSelectionItem) => {
+  const renderItem = (item: CollectionSelectionItem, { selected }: { selected: boolean }) => {
     const record = byId.get(item.key);
     const row = record?.row ?? ordering.rows[Number(item.key.slice('unkeyed:'.length))] ?? {};
     const title = record?.label ?? titleOf(row);
     const attempt = record && updateAttempts.get({ connection, table: table.id, key: record.key });
     return (
       <div className={`queue-row${changedClass(row)}`} {...ordering.item(item.key)}>
+        {/* The sign that a row can be picked, where picking does something: the bulk actions appear once one is, and
+            nothing said so. The row is what a screen reader and the keyboard select (`aria-selected`), so the box is
+            drawn for the eye and the pointer alone. */}
+        {offered && !item.disabled && (
+          <span className="queue-check" data-selects="" aria-hidden="true">
+            <input type="checkbox" tabIndex={-1} checked={selected} readOnly />
+          </span>
+        )}
         {content(
           row,
           title,

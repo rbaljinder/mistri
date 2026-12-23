@@ -15,6 +15,7 @@ import { listColumn, namedCell } from '@mistriwork/kit/client/components/listCol
 import { Value } from '@mistriwork/kit/client/components/Value.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Icon } from '@mistriwork/ui/Icon.js';
+import { Said } from './workspaceValue.js';
 import { say } from '../copy/lists/components/InboxStream.js';
 import './InboxLayout.css';
 
@@ -78,7 +79,7 @@ export function InboxStream({ table, rows, rowSpec, inbox, referenceLabels, labe
                     {slaVal != null && slaVal !== '' && (
                       <span className="inbox-sla-chip">
                         <Icon name="clock" size={11} />
-                        <span>{String(slaVal)}</span>
+                        <Said table={table} name={inbox.sla!} value={slaVal} row={row} />
                       </span>
                     )}
                     {priorityCol && priorityVal != null && priorityVal !== '' && (

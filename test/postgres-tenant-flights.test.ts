@@ -102,6 +102,15 @@ function byFlight(statements: Statement[], width = Number(process.env.TABLEWALK_
 
 /** Ignition served in this process through `relay`, one dealer admin in north-motors, sessions in PostgreSQL. */
 async function deploy(t: TestContext, relay: LatencyProxy) {
+  /* What a request costs that is worked out. A finished answer asked again is one look instead, and one that finds
+     another file's commit costs a flight more (tenantKeptAnswers.ts): tenant-kept-answers.test.ts counts those, with
+     the server to itself. */
+  const keeping = process.env.MISTRI_PG_KEPT_READS;
+  process.env.MISTRI_PG_KEPT_READS = 'off';
+  t.after(() => {
+    if (keeping === undefined) delete process.env.MISTRI_PG_KEPT_READS;
+    else process.env.MISTRI_PG_KEPT_READS = keeping;
+  });
   setServerTiming(true);
   t.after(() => setServerTiming(false));
   const lending = await openIgnitionLending(t, 'postgres', { events: true });

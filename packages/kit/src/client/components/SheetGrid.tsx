@@ -37,13 +37,14 @@ import {
   type GridRowRecord,
   type GridSelectionRange,
 } from '../../shared/gridBulkEdit.js';
-import { api, columnLabel, keyOf, state, toast } from '../core.js';
+import { api, columnDisplay, columnLabel, keyOf, state, toast } from '../core.js';
 import { ownedBy } from '../requestIdentity.js';
 import { recordKey as wireKey } from '../resourceRequests.js';
 import { updateAttempts } from '../updateAttempts.js';
 import { formatNumber } from '../locale.js';
 import { liveKeyText, useRecordPresenceViewers, type LivePresenceViewer } from '../liveState.js';
-import { addHostListener, removeHostListener, shellRoot } from '../shellHost.js';
+import { addHostListener, removeHostListener } from '../shellHost.js';
+import { formatColumnValue, groupLabel, ruleSays, type DisplayRule } from './valueModel.js';
 import { say } from '../copy/lists/components/SheetGrid.js';
 import './SheetGrid.css';
 
@@ -106,67 +107,27 @@ function cellKey(rowIndex: number, colIndex: number): string {
   return `${rowIndex}:${colIndex}`;
 }
 
-function activeLocale(): string | undefined {
-  const rootLang = shellRoot()?.getAttribute('lang');
-  if (rootLang) return rootLang;
-  if (typeof navigator !== 'undefined' && navigator.language) return navigator.language;
-  return undefined;
+/** A cell's stored value as text: what is copied out of the sheet and what an edit starts from. */
+function storedText(value: unknown): string {
+  return value === null || value === undefined ? '' : String(value);
 }
 
-function formatCellValue(value: unknown, colName?: string, meta?: ColumnMeta, row?: Record<string, unknown>): string {
+const ruleOf = (tableId: string, column: string) => columnDisplay(tableId, column) as DisplayRule | null;
+
+/** A figure long enough to be cut in a cell is said short, as $48.2B; the whole of it is what is copied and edited. */
+function cellText(meta: ColumnMeta | undefined, rule: DisplayRule | null, value: unknown, row: GridRowRecord['values']): string {
   if (value === null || value === undefined) return '';
-  if (typeof value === 'boolean') return value ? 'true' : 'false';
-  if (typeof value === 'number' && Number.isFinite(value) && colName) {
-    const display = (meta as { display?: { format?: string; currency?: string | { column?: string }; whole?: boolean } } | undefined)
-      ?.display;
-    const locale = activeLocale();
-    if (display?.format === 'percent') {
-      return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(
-        value > 1 || value < -1 ? value / 100 : value,
-      );
-    }
-    const explicitCurrency =
-      typeof display?.currency === 'string'
-        ? display.currency
-        : display?.currency?.column && row && typeof row[display.currency.column] === 'string'
-          ? String(row[display.currency.column])
-          : undefined;
-    const isMoney =
-      display?.format === 'money' ||
-      (!display?.format && /price|cap|arr|mrr|budget|actual|forecast|amount|revenue|cost|salary|balance/i.test(colName));
-    if (isMoney) {
-      const currency = explicitCurrency && /^[A-Z]{3}$/i.test(explicitCurrency) ? explicitCurrency.toUpperCase() : 'USD';
-      if (Math.abs(value) >= 1_000_000) {
-        return new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 }).format(value);
-      }
-      return new Intl.NumberFormat(locale, {
-        style: 'currency',
-        currency,
-        minimumFractionDigits: display?.whole || Math.abs(value) >= 1000 ? 0 : 2,
-        maximumFractionDigits: display?.whole ? 0 : 2,
-      }).format(value);
-    }
-  }
-  return String(value);
+  const short = rule?.format === 'money' && Math.abs(Number(value)) >= 1_000_000 ? { ...rule, compact: true as const } : rule;
+  return formatColumnValue(meta, short, value, row);
 }
 
-function sheetStatusTone(colName: string, value: unknown): 'good' | 'warn' | 'bad' | 'neutral' | null {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  if (!/rating|conviction|status|priority|stage/i.test(colName)) return null;
-  const s = value.trim().toLowerCase();
-  if (/outperform|high|approved|published|active|won|paid|done|open/.test(s)) return 'good';
-  if (/underperform|urgent|critical|blocked|failed|rejected|overdue/.test(s)) return 'bad';
-  if (/review|medium|waiting|pending|in_review|draft|proposal|hold/.test(s)) return 'warn';
-  return 'neutral';
-}
-
-function columnHeaderIcon(col: GridColumnSpec, isFrozen: boolean): ComponentProps<typeof Icon>['name'] {
+function columnHeaderIcon(col: GridColumnSpec, rule: DisplayRule | null, isFrozen: boolean): ComponentProps<typeof Icon>['name'] {
   if (isFrozen) return 'push-pin';
   if (col.type === 'date' || /date|_at$/i.test(col.name)) return 'calendar';
   if (col.type === 'number' || col.type === 'integer') {
-    return /price|cap|arr|mrr|budget|actual|forecast|amount|revenue|cost|salary|balance/i.test(col.name) ? 'currency-dollar' : 'hash';
+    return rule?.format === 'money' ? 'currency-dollar' : 'hash';
   }
-  if (/rating|conviction|status|priority|stage/i.test(col.name)) return 'tag';
+  if (rule?.tone) return 'tag';
   if (/owner|assignee|author|user|lead|rep/i.test(col.name)) return 'user';
   if (/sector|account|company|org|department/i.test(col.name)) return 'buildings';
   if (/note|body|summary|description|thesis/i.test(col.name)) return 'file-text';
@@ -190,6 +151,7 @@ interface SheetRowProps {
   readonly recordKeyText: string;
   readonly columns: readonly GridColumnSpec[];
   readonly visibleColIndices: readonly number[];
+  readonly metas: ReadonlyMap<string, ColumnMeta>;
   readonly colWidths: readonly number[];
   readonly frozenCount: number;
   readonly frozenOffsets: readonly number[];
@@ -259,6 +221,7 @@ function sameRowProps(prev: SheetRowProps, next: SheetRowProps): boolean {
     prev.topOffset === next.topOffset &&
     prev.pendingRow === next.pendingRow &&
     prev.rowErrors === next.rowErrors &&
+    prev.metas === next.metas &&
     prev.colWidths === next.colWidths &&
     prev.frozenCount === next.frozenCount &&
     prev.frozenOffsets === next.frozenOffsets &&
@@ -279,6 +242,7 @@ const SheetRow = memo(function SheetRow({
   tableId,
   recordKeyText,
   columns,
+  metas,
   visibleColIndices,
   colWidths,
   frozenCount,
@@ -434,16 +398,17 @@ const SheetRow = memo(function SheetRow({
             ) : (
               <>
                 {(() => {
-                  const pillTone = sheetStatusTone(col.name, value);
-                  if (pillTone) {
+                  const rule = ruleOf(tableId, col.name);
+                  const { tone } = typeof value === 'string' && value.trim() ? ruleSays(rule, value) : {};
+                  if (tone) {
                     return (
-                      <span className="sheet-grid-pill" data-tone={pillTone}>
+                      <span className="sheet-grid-pill" data-tone={tone}>
                         <span className="sheet-grid-pill-dot" aria-hidden="true" />
-                        <span>{String(value).replace(/_/g, ' ')}</span>
+                        <span>{groupLabel(rule, value)}</span>
                       </span>
                     );
                   }
-                  return <span className="sheet-grid-cell-text">{formatCellValue(value, col.name)}</span>;
+                  return <span className="sheet-grid-cell-text">{cellText(metas.get(col.name), rule, value, row.values)}</span>;
                 })()}
                 {fieldLock && <span className="sheet-grid-lock-pill">{say('editingBy', { initials: fieldLock.initials })}</span>}
               </>
@@ -482,10 +447,11 @@ export function SheetGrid({
   const pkCols = useMemo(() => primaryKey(table), [table]);
   const keyCol = pkCols[0] ?? 'id';
 
-  const colSpecs = useMemo<readonly GridColumnSpec[]>(() => {
-    const byName = new Map(table.columns.map((c) => [c.name, c]));
-    return columns.map((name) => mapColumnSpec(name, byName.get(name), editableColumns.has(name)));
-  }, [table.columns, columns, editableColumns]);
+  const metas = useMemo(() => new Map(table.columns.map((column) => [column.name, column])), [table.columns]);
+  const colSpecs = useMemo<readonly GridColumnSpec[]>(
+    () => columns.map((name) => mapColumnSpec(name, metas.get(name), editableColumns.has(name))),
+    [metas, columns, editableColumns],
+  );
 
   const [colWidthOverrides, setColWidthOverrides] = useState<Readonly<Record<string, number>>>(() => ({}));
   const colWidths = useMemo(
@@ -681,7 +647,7 @@ export function SheetGrid({
       const row = effectiveRows[rowIdx];
       if (!col || !row || !col.writable) return;
       setEditing({ id: recordIds[rowIdx]!, col: colIdx });
-      setEditDraft(initialValue !== undefined ? initialValue : formatCellValue(row.values[col.name]));
+      setEditDraft(initialValue !== undefined ? initialValue : storedText(row.values[col.name]));
     },
     [colSpecs, recordIds, effectiveRows],
   );
@@ -758,7 +724,7 @@ export function SheetGrid({
       for (let r = normRange.top; r <= normRange.bottom; r++) {
         const line: string[] = [];
         for (let c = normRange.left; c <= normRange.right; c++) {
-          line.push(formatCellValue(effectiveRows[r]!.values[colSpecs[c]!.name]));
+          line.push(storedText(effectiveRows[r]!.values[colSpecs[c]!.name]));
         }
         srcValues.push(line);
       }
@@ -1169,7 +1135,7 @@ export function SheetGrid({
                   <span className="sheet-grid-th-letter" aria-hidden="true">
                     {colLetter(colIndex)}
                   </span>
-                  <Icon name={columnHeaderIcon(col, isFrozen)} size={13} />
+                  <Icon name={columnHeaderIcon(col, ruleOf(table.id, col.name), isFrozen)} size={13} />
                   <span>{label}</span>
                   {colSortDir && <span aria-hidden="true">{colSortDir === 'asc' ? '↑' : '↓'}</span>}
                 </>
@@ -1277,6 +1243,7 @@ export function SheetGrid({
                   tableId={table.id}
                   recordKeyText={recordId}
                   columns={colSpecs}
+                  metas={metas}
                   visibleColIndices={visibleColIndices}
                   colWidths={colWidths}
                   frozenCount={frozenCount}
@@ -1324,9 +1291,7 @@ export function SheetGrid({
                       ...(isFrozen ? { left: `${frozenOffsets[colIndex] ?? ROW_GUTTER_WIDTH}px` } : {}),
                     }}
                   >
-                    <span className="sheet-grid-cell-text">
-                      {totalVal !== undefined && totalVal !== null ? formatCellValue(totalVal, col.name) : ''}
-                    </span>
+                    <span className="sheet-grid-cell-text">{cellText(metas.get(col.name), ruleOf(table.id, col.name), totalVal, {})}</span>
                   </div>
                 );
               })}

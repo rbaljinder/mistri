@@ -89,7 +89,8 @@ test('genuine same-file read/write pair returns captured immutable namespace wit
      (1.0): a visitor's, placed by a tenant's public address and fenced on it; `bindIntakeReads` (rc.45) reads an
      intake submission's lookup as that visitor.
      `readSandboxClocks`/`readSandboxes` (G47): which tenants are sandboxes, for the
-     timer sweep's dev clock and discovery's mark. */
+     timer sweep's dev clock and discovery's mark.
+     `lookAhead`: whether the database moved, asked early so a kept answer waits for it less. It reads no row. */
   assert.deepEqual(Object.keys(read).sort(), [
     'assertCurrent',
     'assertPlatformCurrent',
@@ -104,6 +105,7 @@ test('genuine same-file read/write pair returns captured immutable namespace wit
     'bindSupportReads',
     'close',
     'lastWave',
+    'lookAhead',
     'ownership',
     'readActiveTenants',
     'readBranding',

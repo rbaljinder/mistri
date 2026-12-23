@@ -9,6 +9,8 @@ test.use({ servers: ['crm'] });
 test('a change made in the sheet is saved to its own record after the page is turned', async ({ page }) => {
   const DUE = 3;
   const moved = '2001-01-02';
+  // Typed as it is kept; read as every list says the column.
+  const said = 'Jan 2, 2001';
   await page.goto(`${CRM}/task`);
   await page.getByRole('button', { name: 'Sheet', exact: true }).click();
   const cells = page.locator('.sheet-grid-row').first().locator('[role=gridcell]');
@@ -16,11 +18,11 @@ test('a change made in the sheet is saved to its own record after the page is tu
   await cells.nth(DUE).dblclick();
   await cells.nth(DUE).locator('input').fill(moved);
   await cells.nth(DUE).locator('input').press('Enter');
-  await expect(cells.nth(DUE)).toHaveText(moved);
+  await expect(cells.nth(DUE)).toHaveText(said);
 
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(cells.nth(DUE)).not.toHaveText(mine[DUE]);
-  await expect(cells.nth(DUE)).not.toHaveText(moved);
+  await expect(cells.nth(DUE)).not.toHaveText(said);
 
   await page.getByRole('button', { name: 'Save 1 row' }).click();
   await expect.poll(() => scalar(CRM_DB, 'SELECT count(*) FROM task WHERE due_on = ?', moved)).toBe(1);
@@ -29,7 +31,7 @@ test('a change made in the sheet is saved to its own record after the page is tu
 
   // The sheet is still there, and the record where its new date puts it: before every other.
   await page.getByRole('button', { name: 'Previous page' }).click();
-  await expect(cells.nth(DUE)).toHaveText(moved);
+  await expect(cells.nth(DUE)).toHaveText(said);
   await expect(cells.nth(0)).toHaveText(mine[0]);
 });
 
@@ -39,8 +41,15 @@ test('a cut clears nothing until the clipboard has it', async ({ page, context }
   await page.goto(`${CRM}/task`);
   await page.getByRole('button', { name: 'Sheet', exact: true }).click();
   // A task's due date, which may not be empty: that the cut went on to clear it shows as the refusal on the cell.
-  const cell = page.locator('.sheet-grid-row').first().locator('[role=gridcell]').nth(3);
+  const cells = page.locator('.sheet-grid-row').first().locator('[role=gridcell]');
+  const cell = cells.nth(3);
   const said = await cell.innerText();
+  // Read as the lists say it, copied as it is kept: a date in words would not go back into a sheet.
+  await cell.dblclick();
+  const kept = await cell.locator('input').inputValue();
+  expect(kept).toMatch(/^\d{4}-\d{2}-\d{2}/);
+  await cell.locator('input').press('Escape');
+  await expect(cell).toHaveText(said);
   await page.evaluate(() => {
     const { clipboard } = navigator;
     const write = clipboard.writeText.bind(clipboard);
@@ -55,5 +64,5 @@ test('a cut clears nothing until the clipboard has it', async ({ page, context }
 
   await page.keyboard.press('ControlOrMeta+x');
   await expect(cell).toHaveAttribute('aria-invalid', 'true');
-  expect((await page.evaluate(() => navigator.clipboard.readText())).trim()).toBe(said);
+  expect((await page.evaluate(() => navigator.clipboard.readText())).trim()).toBe(kept);
 });

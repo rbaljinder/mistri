@@ -334,6 +334,8 @@ export function publicPaneStream(
   mount: { base: string; json: string },
   worn: string | undefined,
   customPage: PublicPageContext | undefined,
+  /** A signed-in person's page: a failed read leaves it for their browser to draw (undrawnOnFailedRead). */
+  personal = false,
 ):
   | ((
       answers: Readonly<Record<string, { body: unknown }>> | undefined,
@@ -352,7 +354,22 @@ export function publicPaneStream(
       if (!mod?.renderPublicStream) return false;
       return await mod.renderPublicStream(input, writer, options);
     } catch (error) {
-      return PageReadUnavailable.fallback(error, false);
+      /* The renderer drains its reads before it opens the pane, so nothing of the page has been sent. */
+      return personal ? false : PageReadUnavailable.fallback(error, false);
+    }
+  };
+}
+
+/** A drawing that answers nothing where a read it needs failed, so the page is sent without it. */
+export function undrawnOnFailedRead<Answers, Pane>(
+  drawing: (answers: Answers) => Promise<Pane>,
+): (answers: Answers) => Promise<Pane | undefined> {
+  return async (answers) => {
+    try {
+      return await drawing(answers);
+    } catch (error) {
+      if (PageReadUnavailable.is(error)) return undefined;
+      throw error;
     }
   };
 }

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { parseAppConfig, resolveResources } from '../packages/mistri/src/shared/app.js';
 import { tenantPersonColumnProblem } from '../packages/mistri/src/shared/appMe.js';
 import { appKeepsInbox, appNotifyRules, notifyAdvisories } from '../packages/mistri/src/shared/appNotify.js';
+import { noticeDates } from '../packages/mistri/src/server/app/noticeWords.js';
 import type { DatabaseSchema } from '../packages/engine/src/shared/schema.js';
 
 /**
@@ -303,4 +304,26 @@ test("a title's {words.x} is said only by mail or on a channel, and only for a w
     },
   };
   assert.match(said([], flowing), /\[notify-words\] the title's \{words\.code\} is a write's word, and a flow's notice has no write/);
+});
+
+test('a date in a title is said as a date, not as it is stored', async () => {
+  const ui = (locale?: string, timezone?: string) =>
+    ({ ui: { ...(locale ? { locale } : {}), ...(timezone ? { timezone } : {}) } }) as never;
+  const british = noticeDates(ui('en-GB', 'Europe/London'));
+  assert.equal(await british('2026-07-26', undefined), '26 Jul 2026');
+  assert.equal(await noticeDates(ui())('2026-12-26', undefined), 'Dec 26, 2026', 'an App that names no locale');
+  /* A moment is said on the App's clock, a day on none, and a time stored without a zone as it reads. */
+  assert.equal(await british('2026-07-26T23:30:00Z', undefined), '27 Jul 2026, 00:30');
+  assert.equal(await british(new Date('2026-07-26T23:30:00Z'), undefined), '27 Jul 2026, 00:30');
+  assert.equal(await british('2026-07-26 23:30:00', undefined), '26 Jul 2026, 23:30');
+  /* A tenant's own locale and clock come first. */
+  const tenant = noticeDates(ui('en-GB', 'Europe/London'), {
+    tenantLocale: async (id) => (id === 'berlin' ? 'de' : undefined),
+    tenantZone: async (id) => (id === 'berlin' ? 'Europe/Berlin' : undefined),
+  });
+  assert.equal(await tenant('2026-07-26', 'berlin'), '26.07.2026');
+  assert.equal(await tenant('2026-07-26T21:30:00Z', 'berlin'), '26.07.2026, 23:30');
+  assert.equal(await tenant('2026-07-26', 'elsewhere'), '26 Jul 2026');
+  /* What is no date is left as it is stored. */
+  for (const other of ['09:30', '', null, 20261226, 'next week']) assert.equal(await british(other, undefined), undefined);
 });

@@ -4,10 +4,22 @@ import { isDeepStrictEqual } from 'node:util';
 import { isProxy } from 'node:util/types';
 import { captureTenantData } from '@mistriwork/engine/server/evidence.js';
 
+/**
+ * The connection an App that names none is served from: the only one there is, or the database the command line was
+ * given beside a config file's own (`mistri ./copy.db --app .`), which is the one that was asked for.
+ */
+export function unnamedConnection(registry: Registry): string | undefined {
+  const listed = registry.list();
+  if (listed.length === 1) return listed[0]!.id;
+  const given = listed.filter((connection) => connection.source === 'argument');
+  return given.length === 1 ? given[0]!.id : undefined;
+}
+
 /** Public App identity is not a registry connection identifier. */
 export function appEntrypoint(host: AppHost, registry: Registry): string | undefined {
   const reference = host.app.app.connection;
-  const matches = registry.list().filter((connection) => !reference || connection.id === reference || connection.name === reference);
+  if (!reference) return unnamedConnection(registry);
+  const matches = registry.list().filter((connection) => connection.id === reference || connection.name === reference);
   return matches.length === 1 ? matches[0].id : undefined;
 }
 

@@ -71,8 +71,15 @@ export class KeptReads implements ReadOwner {
   private shaped = false;
   private unseen?: readonly string[];
 
-  /** `db` is a handle nothing writes through. */
-  constructor(private readonly db: DatabaseSync) {
+  /**
+   * `db` is a handle nothing writes through. `speaker` is who a witness is told these reads are of, where the
+   * handle is not to be looked at by whoever asks next: a tenant's source reads in turn, each read in a
+   * transaction of its own, and a look between two of its statements would say that transaction's version.
+   */
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly speaker?: ReadOwner,
+  ) {
     this.look = db.prepare(CHANGE_LOOK);
     this.shape = db.prepare('SELECT schema_version FROM main.pragma_schema_version');
   }
@@ -89,7 +96,7 @@ export class KeptReads implements ReadOwner {
     if (found?.rows) {
       this.kept.delete(key);
       this.kept.set(key, found);
-      sayRead(this, this.state);
+      sayRead(this.speaker ?? this, this.state);
       return found.rows;
     }
     const rows = await read();
@@ -99,7 +106,7 @@ export class KeptReads implements ReadOwner {
       return rows;
     }
     if (isWitnessed()) {
-      if (this.isLasting(text)) sayRead(this, this.state);
+      if (this.isLasting(text)) sayRead(this.speaker ?? this, this.state);
       else sayUnkept();
     }
     /* Asked of a statement only once its rows would be kept: a read just after a commit pays for one look and no more. */

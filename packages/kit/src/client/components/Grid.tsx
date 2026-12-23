@@ -68,7 +68,7 @@ import { createRowHosts, RowDecoration, rowKeyString, useRowHostScope, useRowTra
 import type { TrailList } from '../recordTrail.js';
 import { useGridKeyboard } from './useGridKeyboard.js';
 import { useChangedRows } from '../liveState.js';
-import { clearTextMeasures, fontLoaded, textMeasure } from './textMeasure.js';
+import { clearTextMeasures, fontLoaded, textMeasure, valueElement } from './textMeasure.js';
 import { presentationColumns } from './columnPresentation.js';
 import { usePins } from './usePins.js';
 import { useStickyHead } from './useStickyHead.js';
@@ -84,6 +84,7 @@ import {
   holdFold,
   type FoldHeld,
   GRID_TRAIL_WIDTH,
+  stackWidth,
 } from './gridSizing.js';
 import {
   applyColumnOrder,
@@ -416,25 +417,8 @@ export function Grid({
       const heads = [...(element.querySelector('thead tr')?.children ?? [])].map((th) => th.getAttribute('data-col'));
       const cells = first ? [...first.querySelectorAll(':scope > td')] : [];
       if (cells.length) {
-        /* The font of what draws the value, which is not always the cell's: a look sets a telephone number or a code in
-           its data face on a span inside the cell, and measured in the cell's sans a column came out too narrow for
-           the monospace drawn in it, so Mono broke every number over two lines. The longest text in the cell is the
-           value (an avatar's initials beside a name are not). */
-        const drawing = (cell: Element): Element => {
-          const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-          let longest: Element = cell;
-          let length = 0;
-          for (let node = texts.nextNode(); node; node = texts.nextNode()) {
-            const said = node.textContent?.trim().length ?? 0;
-            if (said > length && node.parentElement) {
-              length = said;
-              longest = node.parentElement;
-            }
-          }
-          return longest;
-        };
         const fonts = cells.map((cell) => {
-          const font = getComputedStyle(drawing(cell));
+          const font = getComputedStyle(valueElement(cell));
           return `${font.fontStyle} ${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
         });
         sizedInFallback = sizedInFallback || !fonts.every(fontLoaded);
@@ -651,6 +635,13 @@ export function Grid({
                   const dress = row[name] == null ? undefined : dressFor(display, row[name]);
                   return Math.max(most, dress ? besideWords(dress) : 0);
                 }, 0) || undefined,
+          stack:
+            labelColumn || display?.component || display?.format !== 'avatars'
+              ? undefined
+              : rows.slice(0, GRID_SIZE_SAMPLE).reduce((most, row) => {
+                  const dress = dressFor(display, row[name]);
+                  return dress?.kind === 'avatars' ? Math.max(most, stackWidth(dress.names.length + (dress.more ? 1 : 0))) : most;
+                }, 0),
           /* A date no rule dresses is drawn as the cell formats it, and sized by that. */
           drawnDate: plan.kind === 'date' && !labelColumn && !display?.component,
           status:

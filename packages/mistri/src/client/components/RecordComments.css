@@ -1,0 +1,64 @@
+/* The comments kept on a record (RecordComments.tsx). */
+@layer app {
+  .record-comments,
+  .record-comments-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .record-comments-form > button {
+    align-self: flex-end;
+  }
+
+  .record-comments-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .record-comment {
+    padding-block: var(--space-3);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .record-comment:first-child {
+    padding-top: 0;
+  }
+
+  .record-comment-by {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-2);
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--ink-muted);
+  }
+
+  .record-comment-by > strong {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .record-comment-text {
+    margin: var(--space-1) 0;
+    font-size: var(--text-sm);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--ink);
+  }
+
+  .record-comment[data-resolved] .record-comment-text {
+    color: var(--ink-muted);
+  }
+
+  .record-comment-actions {
+    display: flex;
+    gap: var(--space-1);
+    margin-inline-start: calc(var(--space-2) * -1);
+  }
+}

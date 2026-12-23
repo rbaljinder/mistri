@@ -424,6 +424,8 @@ export class PgConnectionManager {
   /* One object, so every caller of read() holds the same handle, as when the handle was the pool itself. */
   private readonly reads: PgQuery;
   private readonly keptReads?: PostgresKeptReads;
+  /** Another object once a session has failed or none is left (`sessionsRun`). */
+  private run: object = {};
   /** This database's replicas, each a manager of its own whose writers are never opened. */
   private readonly replicas?: ReplicaSet<PgConnectionManager>;
   private readonly network?: NetworkPolicy;
@@ -622,6 +624,15 @@ export class PgConnectionManager {
   /** Whether a read through any handle here is told to a witness (readWitness.ts): kept, or said not to be. */
   get saysItsReads(): boolean {
     return this.keptReads !== undefined;
+  }
+
+  /**
+   * The unbroken run of sessions reads are on now, for an owner of snapshots that keeps by them itself: another
+   * object once a snapshot's numbers could have been given again, and none where they say nothing of what was
+   * committed (postgresKeptReads.ts says when that is).
+   */
+  get sessionsRun(): object | undefined {
+    return this.keptReads && this.run;
   }
 
   /** Native snapshot owners opt into callback drain after cancellation. A
@@ -832,11 +843,15 @@ export class PgConnectionManager {
       },
     });
     // pg removes failed idle clients itself; an unhandled pool error would crash Node.
-    pool.on('error', () => this.keptReads?.forget());
+    const lost = () => {
+      this.run = {};
+      this.keptReads?.forget();
+    };
+    pool.on('error', lost);
     // With no session left nothing would hear the server fail.
     if (role === 'read' && this.keptReads)
       pool.on('remove', () => {
-        if (!pool.totalCount) this.keptReads?.forget();
+        if (!pool.totalCount) lost();
       });
     this.opened[role] = pool;
     // The first schema read awaits this shared initialization before the
