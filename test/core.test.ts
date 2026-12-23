@@ -516,6 +516,23 @@ describe('the query language', () => {
     assert.deepEqual(buildWhere({ groups: [[{ column: 'n', op: 'startsWith', value: '#1' }]] }, ANSI_STYLE).params, ['##1%']);
   });
 
+  test('a pattern that ends in an escape is sent, and shown, with the character it stands for', () => {
+    /* PostgreSQL refuses a pattern with nothing after its last escape, and only once a row fits all before it. */
+    for (const style of [ANSI_STYLE, POSTGRES_STYLE])
+      for (const [written, sent] of [
+        ['50#', '50##'],
+        ['50##', '50##'],
+        ['50###', '50####'],
+        ['#', '##'],
+        ['50#%', '50#%'],
+        ['#50%', '#50%'],
+        ['', ''],
+      ])
+        assert.deepEqual(buildWhere({ groups: [[{ column: 'n', op: 'like', value: written }]] }, style).params, [sent], written);
+    const { query } = parse('customer name like "50#"');
+    assert.match(explain(query!), /name LIKE '50##' ESCAPE '#'/);
+  });
+
   test('the preview shows the statement that will actually run', () => {
     const { query } = parse('customer name contains 50%');
     assert.match(explain(query!), /name LIKE '%50#%%' ESCAPE '#'/);

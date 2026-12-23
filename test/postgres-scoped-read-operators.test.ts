@@ -43,7 +43,7 @@ async function client(): Promise<Control> {
   return created;
 }
 
-const where = (column: string, op: '=' | 'in' | 'contains' | '!=', value: string | string[]): Filter => ({
+const where = (column: string, op: '=' | 'in' | 'contains' | 'like' | '!=', value: string | string[]): Filter => ({
   groups: [[{ column, op, value }]],
 });
 const ids = (rows: readonly Record<string, unknown>[]) => rows.map((row) => Number(row.id)).sort((a, b) => a - b);
@@ -158,6 +158,39 @@ describe("an App's scoped reads on PostgreSQL, against an operator on the search
     await reading(['like'], async (adapter) => {
       const reads = await adapter.scopeReads(tenantA);
       assert.deepEqual(ids((await reads.query({ limit: 50, offset: 0, table: DOC, filter: where('title', 'contains', 'ALP') })).rows), [1]);
+    });
+  });
+
+  /* PostgreSQL evaluates a pattern on a row the policy has yet to turn away, and an escape with nothing after it is an
+     error only once a value has matched all that comes before it: gamma, tenant b's, was spelt out a letter at a time. */
+  test('a pattern that ends in an escape says nothing of a row the policy keeps out', async () => {
+    await reading([], async (adapter) => {
+      await control.query(`INSERT INTO ${DOC} VALUES (4, 'a', 'beta#'), (5, 'b', 'gamma#')`);
+      try {
+        const reads = await adapter.scopeReads(tenantA);
+        for (const theirs of ['g#', 'gam#', 'gamma#', '%#', '_#', 'gamma###', 'nothing like it#', '#'])
+          for (const column of ['title', 'tenant']) {
+            const filter = where(column, 'like', theirs);
+            const mine = column === 'title' && theirs === '%#' ? [4] : [];
+            assert.deepEqual(ids((await reads.query({ limit: 50, offset: 0, table: DOC, filter })).rows), mine, `${column} ${theirs}`);
+            assert.equal(await reads.count(DOC, filter), mine.length, `count of ${column} ${theirs}`);
+          }
+        // Read as the character it is, once or escaped by hand, and an escape before a wildcard is still one.
+        for (const [pattern, found] of [
+          ['beta#', [4]],
+          ['beta##', [4]],
+          ['beta%', [2, 4]],
+          ['beta#%', []],
+          ['BETA#', [4]],
+        ] as const)
+          assert.deepEqual(
+            ids((await reads.query({ limit: 50, offset: 0, table: DOC, filter: where('title', 'like', pattern) })).rows),
+            found,
+            pattern,
+          );
+      } finally {
+        await control.query(`DELETE FROM ${DOC} WHERE id IN (4, 5)`);
+      }
     });
   });
 
