@@ -1,0 +1,285 @@
+/// What a compiled page draws into: HTML, byte for byte as `react-dom/server` writes it, so React takes
+/// the page over in the browser without redrawing it. Every rule here has its twin in React's
+/// `pushAttribute`, `pushTextInstance` and image preloads; `test/parity.mjs` holds them together.
+namespace bs.page
+
+pub struct Out {
+    html: std.bytes.Bytes
+    /// Whether text was the last thing drawn: React parts two texts with an empty comment.
+    text: bool = false
+    /// How many `<picture>`s are open; an image in one is never preloaded.
+    quiet: u64 = 0
+    images: Vec<Image> = []
+    /// Whether a `style` is open: it is only there when one of its properties is.
+    styled: bool = false
+}
+
+priv struct Image { key: str, link: str, high: bool }
+
+pub fn Out.new() -> Out { Out { html: std.bytes.Bytes.with_capacity(4096) } }
+
+@inline
+pub fn Out.put(mut o: Out, html: str, text: bool) {
+    o.html.push_str(html)
+    o.text = text
+}
+
+@inline
+pub fn Out.gap(mut o: Out) {
+    if o.text { o.html.push_str("<!-- -->") }
+}
+
+pub fn Out.say(mut o: Out, s: str) {
+    if s.is_empty() { return }
+    o.gap()
+    escape_into(mut o.html, s)
+    o.text = true
+}
+
+pub fn Out.say_int(mut o: Out, n: i64) {
+    o.gap()
+    o.html.push_i64(n)
+    o.text = true
+}
+
+pub fn Out.say_num(mut o: Out, n: f64) {
+    o.gap()
+    o.html.push_str(num(n))
+    o.text = true
+}
+
+/// A piece inside a text or an attribute already open.
+@inline
+pub fn Out.raw(mut o: Out, s: str) { escape_into(mut o.html, s) }
+@inline
+pub fn Out.raw_int(mut o: Out, n: i64) { o.html.push_i64(n) }
+pub fn Out.raw_num(mut o: Out, n: f64) { o.html.push_str(num(n)) }
+
+/// `href`, `src`, `action`: an empty `src` or `href` is left out except on a link, and a `javascript:`
+/// address is replaced as React replaces it.
+pub fn Out.url(mut o: Out, open: str, s: str, keep_empty: bool) {
+    if s.is_empty() && !keep_empty { return }
+    url_attr(mut o.html, open, s)
+}
+
+priv fn url_attr(mut out: std.bytes.Bytes, open: str, s: str) {
+    out.push_str(open)
+    if is_script_url(s) {
+        out.push_str("javascript:throw new Error(&#x27;React has blocked a javascript: URL as a security precaution.&#x27;)")
+    } else {
+        escape_into(mut out, s)
+    }
+    out.push_byte('"')
+}
+
+/// One property of a `style`, its name and colon in `name`; an empty one is left out.
+pub fn Out.css(mut o: Out, name: str, value: str) {
+    if value.is_empty() { return }
+    o.html.push_str(if o.styled { ";" } else { " style=\"" })
+    o.styled = true
+    o.html.push_str(name)
+    escape_into(mut o.html, trimmed(value))
+}
+
+pub fn Out.css_end(mut o: Out) {
+    if o.styled { o.html.push_byte('"') }
+    o.styled = false
+}
+
+/// What JavaScript's `trim` leaves.
+priv fn trimmed(s: str) -> str {
+    let (from, to) = (0u64, s.len())
+    while from < to {
+        let n = space_at(s, from, to)
+        if n == 0 { break }
+        from += n
+    }
+    while to > from {
+        let n: u64 = if space_at(s, to - 1, to) == 1 { 1 } else if to - from >= 2 && space_at(s, to - 2, to) == 2 { 2 } else if to - from >= 3 && space_at(s, to - 3, to) == 3 { 3 } else { 0 }
+        if n == 0 { break }
+        to -= n
+    }
+    s[from..to].clone()
+}
+
+/// How many bytes the space at `i` takes, or none when it is not one.
+priv fn space_at(s: str, i: u64, to: u64) -> u64 {
+    let c = s.byte(i)
+    if c == ' ' || (c >= 9 && c <= 13) { return 1 }
+    if c == 0xC2 && i + 1 < to && s.byte(i + 1) == 0xA0 { return 2 }
+    if i + 2 >= to || (c != 0xE1 && c != 0xE2 && c != 0xE3 && c != 0xEF) { return 0 }
+    let (b, a) = (s.byte(i + 1), s.byte(i + 2))
+    let is = (c == 0xE1 && b == 0x9A && a == 0x80)
+        || (c == 0xE2 && b == 0x80 && ((a >= 0x80 && a <= 0x8A) || a == 0xA8 || a == 0xA9 || a == 0xAF))
+        || (c == 0xE2 && b == 0x81 && a == 0x9F) || (c == 0xE3 && b == 0x80 && a == 0x80) || (c == 0xEF && b == 0xBB && a == 0xBF)
+    if is { 3 } else { 0 }
+}
+
+/// `size`, `cols`, `rows`, `span`: only a count of one or more is an attribute.
+pub fn Out.count(mut o: Out, open: str, n: f64) {
+    if n >= 1.0 {
+        o.html.push_str(open)
+        o.html.push_str(num(n))
+        o.html.push_byte('"')
+    }
+}
+
+priv fn escape_into(mut out: std.bytes.Bytes, s: str) {
+    let from: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c > '>' || (c != '"' && c != '&' && c != '\'' && c != '<' && c != '>') { continue }
+        if i > from { out.push_str(s[from..i]) }
+        out.push_str(if c == '"' { "&quot;" } else if c == '&' { "&amp;" } else if c == '\'' { "&#x27;" } else if c == '<' { "&lt;" } else { "&gt;" })
+        from = i + 1
+    }
+    if from == 0 { out.push_str(s) } else if from < s.len() { out.push_str(s[from..s.len()]) }
+}
+
+/// React's test: `javascript:` in any case, after control characters and spaces, with tabs and line
+/// breaks anywhere between its letters.
+pub fn is_script_url(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() && s.byte(i) <= ' ' { i += 1 }
+    let want = "javascript:"
+    let k: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        i += 1
+        if k > 0 && (c == '\r' || c == '\n' || c == '\t') { continue }
+        let low: u8 = if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+        if low != want.byte(k) { return false }
+        k += 1
+        if k == want.len() { return true }
+    }
+    false
+}
+
+/// A number as JavaScript writes it: the shortest digits that read back as it, laid out as `String(n)`.
+pub fn num(n: f64) -> str {
+    if n.abs() < 9007199254740992.0 && n.to_i64().to_f64() == n { return "${n.to_i64()}" }
+    let short = ""
+    short.push_f64_shortest(n)
+    let digits = std.bytes.Bytes.new()
+    let out = std.bytes.Bytes.new()
+    let point: i64 = 0
+    let seen = false
+    let i: u64 = 0
+    while i < short.len() {
+        let c = short.byte(i)
+        if c == '-' {
+            out.push_byte('-')
+        } else if c == '.' {
+            seen = true
+        } else if c == 'e' {
+            point += std.num.parse_i64(if short.byte(i + 1) == '+' { short[i + 2..short.len()] } else { short[i + 1..short.len()] }) ?? 0
+            break
+        } else if c < '0' || c > '9' {
+            return if short.contains("a") || short.contains("A") { "NaN" } else if n < 0.0 { "-Infinity" } else { "Infinity" }
+        } else {
+            if c != '0' || digits.len() > 0 {
+                digits.push_byte(c)
+                if !seen { point += 1 }
+            } else if seen {
+                point -= 1
+            }
+        }
+        i += 1
+    }
+    let d = digits.to_str() ?? "0"
+    let k = d.len()
+    while k > 1 && d.byte(k - 1) == '0' { k -= 1 }
+    if point > 21 || point <= -6 {
+        out.push_byte(d.byte(0))
+        if k > 1 {
+            out.push_byte('.')
+            out.push_str(d[1..k])
+        }
+        out.push_str(if point > 0 { "e+" } else { "e" })
+        out.push_i64(point - 1)
+    } else if point <= 0 {
+        out.push_str("0.")
+        for _ in 0..(-point).to_u64() { out.push_byte('0') }
+        out.push_str(d[0..k])
+    } else {
+        let p = point.to_u64()
+        for j in 0..std.num.max(k, p) {
+            if j == p { out.push_byte('.') }
+            out.push_byte(if j < k { d.byte(j) } else { '0' })
+        }
+    }
+    out.to_str() ?? "0"
+}
+
+/// `n.toFixed(digits)`.
+pub fn fixed(n: f64, digits: u64) -> str {
+    if n.is_nan() || n.abs() >= 1e21 { return num(n) }
+    std.text.fmt_f64_fixed(if n == 0.0 { 0.0 } else { n }, digits)
+}
+
+/// `1234567` as `1,234,567`.
+pub fn group(n: i64) -> str {
+    let s = "$n"
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        if i > 0 && (s.len() - i) % 3 == 0 && s.byte(i - 1) != '-' { out.push_byte(',') }
+        out.push_byte(s.byte(i))
+    }
+    out.to_str() ?? s
+}
+
+// ── Image preloads ──────────────────────────────────────────────────────────
+
+priv fn is_data(s: str) -> bool {
+    s.len() > 4 && s.byte(4) == ':' && (s.byte(0) | 32) == 'd' && (s.byte(1) | 32) == 'a' && (s.byte(2) | 32) == 't' && (s.byte(3) | 32) == 'a'
+}
+
+priv fn attr(mut out: std.bytes.Bytes, name: str, value: Option<str>) {
+    if value is .Some(v) {
+        out.push_str(name)
+        escape_into(mut out, v)
+        out.push_byte('"')
+    }
+}
+
+/// React asks for every image that is not lazy ahead of the page, the first ten and the ones marked
+/// `high` before the rest, each once.
+pub fn Out.image(mut o: Out, loading: Option<str>, src: Option<str>, set: Option<str>, sizes: Option<str>, priority: Option<str>, origin: Option<str>, policy: Option<str>) {
+    let from = src.clone() ?? ""
+    let many = set.clone() ?? ""
+    let urgent = priority.clone() ?? ""
+    if o.quiet > 0 || (loading.clone() ?? "") == "lazy" || urgent == "low" || (from.is_empty() && many.is_empty()) || is_data(from) || is_data(many) { return }
+    let key = if many.is_empty() { from.clone() } else { "$many\n${sizes.clone() ?? ""}" }
+    let high: u64 = 0
+    for x in o.images { if x.high { high += 1 } }
+    let first = urgent == "high" || high < 10
+    for i in 0..o.images.len() {
+        if o.images[i].key == key {
+            if first && !o.images[i].high {
+                let link = o.images[i].link.clone()
+                let _ = try o.images.remove(i)
+                o.images.push(Image { key, link, high: true })
+            }
+            return
+        }
+    }
+    let b = std.bytes.Bytes.new()
+    b.push_str("<link rel=\"preload\" as=\"image\"")
+    if many.is_empty() { url_attr(mut b, " href=\"", from) } else { attr(mut b, " imageSrcSet=\"", .Some(many.clone())) }
+    attr(mut b, " imageSizes=\"", sizes)
+    if origin is .Some(c) { attr(mut b, " crossorigin=\"", .Some(if c == "use-credentials" { c.clone() } else { "" })) }
+    attr(mut b, " fetchPriority=\"", priority)
+    attr(mut b, " referrerPolicy=\"", policy)
+    b.push_str("/>")
+    o.images.push(Image { key, link: b.to_str() ?? "", high: first })
+}
+
+/// The page: the images it asks for, then what it drew.
+pub fn Out.finish(move o: Out) -> std.bytes.Bytes {
+    if o.images.is_empty() { return o.html }
+    let all = std.bytes.Bytes.with_capacity(o.html.len() + 128 * o.images.len())
+    for x in o.images { if x.high { all.push_str(x.link) } }
+    for x in o.images { if !x.high { all.push_str(x.link) } }
+    all.push_bytes(o.html.view_of())
+    all
+}

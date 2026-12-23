@@ -1,0 +1,17 @@
+/// A Blood program that draws a BloodScript component: no host, no JSON, a function call.
+namespace brochure
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let car = listing.Vehicle {
+            id: 1, title: "Leaf", year: 2021, priceCents: 990000, currency: "EUR", mileage: 21000,
+            rating: .None, note: .None, features: ["Electric"], photos: [],
+        }
+        let page = listing.ListingProps { vehicle: car, saved: false }.html()
+        try {
+            std.sys.Stdio.write_out("<!doctype html><title>Stock</title>")?
+            std.sys.Stdio.write_out(page.view_of())?
+            0
+        } catch { std.sys.IoError { .. } => 1 }
+    }
+}

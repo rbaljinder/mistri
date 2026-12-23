@@ -1,0 +1,60 @@
+// mistri's public room as a document: what a crawler, a link preview and a reader without scripts are sent for a
+// signed-out visitor's list or record. The twin of packages/mistri/src/client/ssr/PublicRoom.tsx, byte for byte.
+
+type Source from "pictures.Source" { kind: text  set: text }
+type Fact from "pictures.Fact" { label: text  text: text }
+
+// Width, height and colour come together or not at all.
+type Image { src: text  alt: text  width: int?  height: int?  color: text? }
+type Item { href: text  title: text  value: text?  badge: text?  facts: [Fact]  description: text?  image: Image? }
+type Link { href: text  label: text }
+
+use sources(src: text) -> [Source] from "pictures.sources"
+use fallback(src: text) -> text? from "pictures.fallback"
+use sizes_of(src: text, sizes: text) -> text? from "pictures.sizes_of"
+use in_line(facts: [Fact]) -> text from "pictures.in_line"
+
+fn card() -> text = "(max-width: 600px) 100vw, 300px"
+fn lead() -> text = "(min-width: 1100px) 60vw, 100vw"
+
+component Picture(image: Image, sizes: text) {
+  picture {
+    each one in sources(image.src) by one.kind { source type=one.kind srcSet=one.set sizes=sizes }
+    img src=image.src srcSet=fallback(image.src) sizes=sizes_of(image.src, sizes) width=image.width height=image.height
+      style.background-color=image.color alt=image.alt decoding="async" loading="lazy"
+  }
+}
+
+component Line(said: text?) { if said { if said != "" { p { = said } } } }
+
+component List(title: text, items: [Item]) {
+  article class="public-document" {
+    h1 { = title }
+    ul aria-label=title {
+      each item in items by item.href {
+        li {
+          a href=item.href {
+            if item.image { Picture image=item.image sizes=card() }
+            h2 { = item.title }
+          }
+          Line said=item.value
+          Line said=item.badge
+          if len(item.facts) > 0 { p { = in_line(item.facts) } }
+          Line said=item.description
+        }
+      }
+    }
+  }
+}
+
+component Record(title: text, facts: [Fact], description: text?, images: [Image], up: Link?, wayUp: text) {
+  article class="public-document" {
+    if up { nav aria-label=wayUp { a href=up.href { = up.label } } }
+    h1 { = title }
+    each image, i in images by image.src { Picture image=image sizes=i == 0 ? lead() : "25vw" }
+    Line said=description
+    if len(facts) > 0 {
+      dl { each fact in facts by fact.label { div { dt { = fact.label } dd { = fact.text } } } }
+    }
+  }
+}

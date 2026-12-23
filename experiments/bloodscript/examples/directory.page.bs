@@ -1,0 +1,21 @@
+// A long list, for `bench.mjs`: what a storefront's first page is mostly made of.
+type Item { id: int  title: text  price: int  city: text?  sold: bool  tags: [text] }
+
+component Card(item: Item) {
+  li class="card {item.sold ? "is-sold" : ""}" id="item-{item.id}" {
+    a class="card-link" href="/vehicles/{item.id}" {
+      h3 { = item.title }
+      p class="price" { "$" = group(item.price) }
+      if item.city { p class="city" { = item.city } }
+    }
+    if len(item.tags) > 0 { ul class="tags" { each tag in item.tags { li { = tag } } } }
+  }
+}
+
+component Directory(title: text, items: [Item]) {
+  main class="directory" {
+    h1 { = title }
+    p { "{len(items)} for sale" }
+    ul class="cards" { each item in items by item.id { Card item=item } }
+  }
+}

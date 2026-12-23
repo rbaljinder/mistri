@@ -1,0 +1,23 @@
+#!/usr/bin/env bs
+// A small language made and used in one script: `list` and `item` are functions whose last argument is a block.
+struct Outline { text: str = "", depth: u64 = 0 }
+
+fn item(mut o: Outline, name: str) {
+    for _ in 0..o.depth { o.text.push("  ") }
+    o.text.push("- $name\n")
+}
+fn list(mut o: Outline, name: str, body: (mut Outline) -> ()) {
+    item(mut o, name)
+    o.depth += 1
+    body(mut o)
+    o.depth -= 1
+}
+
+let o = Outline {}
+list(mut o, "Release") { mut o =>
+    list(mut o, "Check") { mut o =>
+        for name in ["types", "tests"] { item(mut o, name) }
+    }
+    item(mut o, "Tag ${sh"git describe --always".text() ?? "nothing yet"}")
+}
+say(o.text.trim())

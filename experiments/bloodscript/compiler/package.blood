@@ -1,0 +1,8 @@
+/// The BloodScript compiler: the language kit (`lang.blood`) and the page language built on it.
+Package {
+    name: "bloodscript"
+    src: "."
+    entry: "bs.main"
+    deps: [Dep { name: "bloodscript-page" }]
+    caps: [.Fs, .Env, .Stdio, .Process, .Clock, .Net, .Tty, .Random]
+}

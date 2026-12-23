@@ -1,0 +1,5 @@
+Package {
+    name: "brochure"
+    entry: "brochure.main"
+    deps: [Dep { name: "listing" }]
+}

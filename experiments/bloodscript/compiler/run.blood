@@ -1,0 +1,135 @@
+/// `bs script.bs …`: builds a script the first time it is seen and hands over to the program after that.
+namespace bs.script
+
+/// Counted into every key: a change in how a script is written out builds each one again.
+const EDITION: str = "1"
+
+priv fn io(path: str) -> bs.Problem { bs.Problem { at: 0, say: "cannot read or write $path" } }
+
+priv fn text_of(path: str) -> str needs { std.sys.Fs } fails { bs.Problem } {
+    try { std.sys.Fs.read_text(path)? } catch { _ => fail io(path) }
+}
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { bs.Problem } {
+    try { std.sys.write_text(path, text)? } catch { _ => fail io(path) }
+}
+
+/// The folder a path is in, with its slash.
+priv fn folder(path: str) -> str {
+    let to: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { to = i + 1 } }
+    path[0..to].clone()
+}
+
+/// Per person, never a shared `/tmp`: what is in here is run.
+priv fn cache() -> str needs { std.sys.Env } fails { bs.Problem } {
+    let set = std.sys.Env.var("XDG_CACHE_HOME") ?? ""
+    if set.starts_with("/") { return "$set/bloodscript" }
+    let home = std.sys.Env.var("HOME") ?? ""
+    if !home.starts_with("/") { fail bs.Problem { at: 0, say: "set HOME or XDG_CACHE_HOME: a built script is kept under one of them" } }
+    "$home/.cache/bloodscript"
+}
+
+/// The prelude and the page runtime, beside this program's own source.
+priv fn home() -> str needs { std.sys.Env, std.sys.Process } {
+    if std.sys.Env.var("BLOODSCRIPT_HOME") is .Some(set) { return set }
+    "${folder(std.sys.Process.self_path() ?? "")}.."
+}
+
+priv fn blood() -> str needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("BLOOD") is .Some(set) { return set }
+    let own = "${std.sys.Env.var("HOME") ?? ""}/.blood/bin/blood"
+    if std.sys.Fs.exists(own) ?? false { own } else { "blood" }
+}
+
+/// One of the files a script is built from.
+priv struct Part { name: str, text: str }
+
+priv fn gather_parts(x: Script, file: str, home: str) -> Vec<Part> needs { std.sys.Fs } fails { bs.Problem } {
+    let parts: Vec<Part> = [
+        Part { name: "decls.blood", text: x.decls.clone() },
+        Part { name: "body.blood", text: x.body.clone() },
+        Part { name: "prelude.blood", text: text_of("$home/prelude/script.blood")? },
+    ]
+    let paged = false
+    for one in x.imports {
+        let path = if one.path.starts_with("/") { one.path.clone() } else { "${folder(file)}${one.path}" }
+        let src = try { std.sys.Fs.read_text(path)? } catch { _ => fail bs.Problem { at: one.at, say: "cannot read ${one.path}" } }
+        let name = bs.stem(path)
+        if path.ends_with(".page.bs") {
+            let page = try { bs.page_lang.Page.read(src)? } catch { bs.Problem { at, say } => fail bs.Problem { at: one.at, say: bs.Problem { at, say }.show(path, src).trim().clone() } }
+            parts.push(Part { name: "$name.page.blood", text: page.blood_library(name, path) })
+            paged = true
+        } else if path.ends_with(".blood") {
+            parts.push(Part { name: "$name.lib.blood", text: src })
+        } else {
+            fail bs.Problem { at: one.at, say: "a script imports `.blood` and `.page.bs` files" }
+        }
+    }
+    if paged { parts.push(Part { name: "bs_page.blood", text: text_of("$home/runtime/page.blood")? }) }
+    parts
+}
+
+priv fn key_of(parts: Vec<Part>) -> str {
+    let h = std.hash.Blake3.new()
+    h.update(EDITION)
+    for p in parts {
+        // Lengths first, so no two lists of files read the same.
+        h.update("${p.name.len()} ${p.text.len()} ${p.name}")
+        h.update(p.text)
+    }
+    let out = std.bytes.Bytes.new()
+    let sum = h.finish()
+    for i in 0..16 {
+        out.push_byte(std.enc.hex_digit_lower((sum[i] / 16).to_u64()))
+        out.push_byte(std.enc.hex_digit_lower((sum[i] % 16).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+/// The program a script is, built now if it never was.
+pub fn built(file: str, src: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { bs.Problem, Refused } {
+    let x = Script.read(src)?
+    let parts = gather_parts(x, file, home())?
+    let base = cache()?
+    let key = key_of(parts)
+    let program = "$base/$key"
+    if std.sys.Fs.exists(program) ?? false { return program }
+
+    // Built aside and moved into place whole, so two first runs at once both find a finished program.
+    let work = "$base/work-$key-${std.sys.Process.pid()}"
+    try { std.sys.Fs.make_dir_all(work)? } catch { _ => fail io(work) }
+    for p in parts { put("$work/${p.name}", p.text)? }
+    put("$work/package.blood", "Package {\n    name: \"script\"\n    src: \".\"\n    entry: \"script.main\"\n}\n")?
+    let cmd = std.sys.command(blood())
+    // `--dev` is ready in about half the time and asks for no Clang; a script waits on its first run.
+    for a in ["build", "script.main", "--dev", "-o", "program"] { std.sys.arg(mut cmd, a) }
+    cmd.cwd = work.clone()
+    let done = try { std.sys.Process.run_status(cmd)? } catch { _ => fail bs.Problem { at: 0, say: "Blood is not installed: see the README, or set BLOOD to its path" } }
+    let good = done.status is .Code { code: 0 }
+    if good { try { std.sys.Fs.rename("$work/program", program)? } catch { _ => fail io(program) } }
+    let _ = (try std.sys.Fs.remove_tree(work)).ok()
+    if !good { fail Refused { say: x.said("${done.stdout}\n${done.stderr}", file) } }
+    program
+}
+
+/// Blood would not have the script, in Blood's words.
+pub struct Refused { say: str }
+
+/// Runs it: its streams are ours and so is how it ends.
+pub fn run(program: str, args: Vec<str>) -> u8 needs { std.sys.Process } fails { bs.Problem } {
+    let argv: Vec<std.bytes.Bytes> = []
+    let first = std.bytes.Bytes.new()
+    first.push_str(program)
+    argv.push(first)
+    for a in args {
+        let b = std.bytes.Bytes.new()
+        b.push_str(a)
+        argv.push(b)
+    }
+    let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    match try { std.sys.run_raw_inherit(std.sys.RawCommand.new(move argv), how)? } catch { _ => fail io(program) } {
+        .Code { code } => code,
+        .Signal { number } => 128 + number,
+        .Unknown => 1,
+    }
+}

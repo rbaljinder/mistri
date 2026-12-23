@@ -1,0 +1,42 @@
+namespace bs
+
+priv const FORM: str = "language form\nstart top\n// A form.\ntop form = name:name body:{part}\n\n// One thing asked.\npart field = name:name \":\" of:type [required when:expr]\npart = value:expr\n"
+
+priv fn said(lang: str, src: str) -> str {
+    try { Language.read(lang)?.parse(src)?.json(Language.read(lang)?) } catch { Problem { at, say } => "$at: $say" }
+}
+
+test "a language of three words parses its source into a tree" {
+    let got = said(FORM, "form lead {\n  \"Hi {who.name}\"\n  field email: text? required true\n}")
+    assert got == "[{\"word\":\"form\",\"at\":0,\"name\":\"lead\",\"body\":[{\"word\":\"=\",\"at\":14,\"value\":{\"is\":\"text\",\"parts\":[{\"is\":\"value\",\"value\":\"Hi \"},{\"is\":\"field\",\"name\":\"name\",\"of\":{\"is\":\"name\",\"name\":\"who\"}}]}},{\"word\":\"field\",\"at\":32,\"name\":\"email\",\"of\":{\"maybe\":\"text\"},\"when\":{\"is\":\"value\",\"value\":true}}]}]\n"
+}
+
+test "a mistake is placed, and a near word is offered" {
+    assert said(FORM, "form a { feild b: text }") == "9: `feild` is not a word here; did you mean field? (field, a text)"
+    assert said(FORM, "form a { field b text }") == "17: expected `:` here, and there is `text`"
+    assert said(FORM, "form a {") == "7: this { has no closing }"
+    assert said(FORM, "form a { \"open }") == "9: this text has no closing quote on its line"
+    assert said(FORM, "form a { \"{b c}\" }") == "13: expected the hole to close here, and there is `c`"
+}
+
+test "a language's own mistakes are placed too" {
+    assert said("language a\nstart top\ntop x = y:nmae\n", "") == "31: a slot holds a name, an expr, a type, params, attrs or a {group}; did you mean name?"
+    assert said("language a\nstart top\ntop x = b:{nod}\ntop y = c:{node}\nnode z =\n", "") == "31: no word is in the group `nod`; did you mean node?"
+}
+
+test "deep nesting is refused, not crashed on" {
+    let src = "form a { = "
+    for _ in 0..5000 { src.push("(") }
+    assert said(FORM, src).contains("nests more than")
+}
+
+test "operators group as JavaScript groups them" {
+    let got = said(FORM, "form a { = 1 + 2 * 3 == 7 && !b }")
+    assert got.contains("\"op\":\"&&\",\"a\":{\"is\":\"op\",\"op\":\"==\",\"a\":{\"is\":\"op\",\"op\":\"+\",\"a\":{\"is\":\"value\",\"value\":1},\"b\":{\"is\":\"op\",\"op\":\"*\"")
+}
+
+test "a language writes the types of its tree" {
+    let ts = try { Language.read(FORM)?.types() } catch { Problem { .. } => "refused" }
+    assert ts.contains("/** One thing asked. */\nexport interface PartField {\n  word: \"field\";")
+    assert ts.contains("  when?: Expr;") && ts.contains("export type Part = PartField | PartText;")
+}
