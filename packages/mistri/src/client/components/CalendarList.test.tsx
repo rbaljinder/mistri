@@ -796,3 +796,20 @@ test('a record moved in the time grid does not take the focus later, when the wi
   await screen.findByRole('button', { name: /Standup/ });
   expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
 });
+
+test('a move that is refused takes the focus back to the day with its record', async () => {
+  let answer!: (value: unknown) => void;
+  mocks.apply.mockImplementation(async () => new Promise((done) => (answer = done)));
+  draw();
+  const user = userEvent.setup();
+  (await screen.findByRole('button', { name: /Quarterly review/ })).focus();
+  await user.keyboard('{Alt>}{ArrowRight}{/Alt}');
+  await vi.waitFor(() => expect(mocks.apply).toHaveBeenCalled());
+  const moved = screen.getByRole('button', { name: /Quarterly review/ });
+  expect(moved.closest('td')).toHaveAttribute('data-date', `${month()}-19`);
+  expect(moved).toHaveFocus();
+  await act(async () => answer({ outcomes: [{ kind: 'rejected', message: 'Not on a weekend.' }] }));
+  const back = screen.getByRole('button', { name: /Quarterly review/ });
+  expect(back.closest('td')).toHaveAttribute('data-date', `${month()}-18`);
+  expect(back).toHaveFocus();
+});

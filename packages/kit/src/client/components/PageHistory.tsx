@@ -210,11 +210,21 @@ export function RecordHistory({ section, base, recordKey, api, preview, frame, l
   if (history.isPending) return loading;
   if (history.isError) return frame(null, (history.error as Error).message);
   if (!entries.length) return frame(<Empty text={say('noChangesRecordedYet')} detail={say('eachChangeToThisRecord')} />);
+  /* Named by its moment, and by its turn from the oldest among writes of one moment: a write made since comes in on top,
+     and an entry keyed by its place would be drawn anew there, its opened difference folded and the focus in it lost. */
+  const turns = new Map<string, number>();
+  const keys = Array<string>(entries.length);
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const { at } = entries[i];
+    const turn = (turns.get(at) ?? 0) + 1;
+    turns.set(at, turn);
+    keys[i] = `${at}-${turn}`;
+  }
   return frame(
     <>
       <ol className="history">
         {entries.map((entry, i) => (
-          <HistoryItem key={`${entry.at}-${i}`} entry={entry} base={base} names={names} onRestore={onRestore} />
+          <HistoryItem key={keys[i]} entry={entry} base={base} names={names} onRestore={onRestore} />
         ))}
       </ol>
       {history.hasNextPage && (

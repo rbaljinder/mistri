@@ -1,8 +1,9 @@
 /** Arranging fields: add, remove, reorder from the keyboard, and send one to another group. */
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { FieldArranger } from './FieldArranger.js';
+import { carriedField, FieldArranger } from './FieldArranger.js';
 
 afterEach(cleanup);
 
@@ -62,4 +63,33 @@ test('an empty group says so, and a full one has nothing left to add', () => {
   cleanup();
   render(<FieldArranger all={['id']} chosen={['id']} noun="page" onChange={() => {}} />);
   expect(screen.getByText('Every field is on the page')).toBeInTheDocument();
+});
+
+test('a choice of group stays on the field it was asked for when the fields above it change', async () => {
+  const user = userEvent.setup();
+  const others = [
+    { title: 'Contact', receive: vi.fn() },
+    { title: 'Billing', receive: vi.fn() },
+  ];
+  const draw = (chosen: string[]) => <FieldArranger all={['id', 'name', 'email']} chosen={chosen} onChange={() => {}} others={others} />;
+  const { rerender } = render(draw(['id', 'name', 'email']));
+  await user.click(screen.getByRole('button', { name: 'Move name to another group' }));
+  rerender(draw(['name', 'email']));
+  await user.click(screen.getByRole('button', { name: 'Billing' }));
+  expect(others[1].receive).toHaveBeenCalledWith('name');
+});
+
+test('a field carried off to another group leaves nothing being dragged here', () => {
+  /* Its row is gone before the browser says the drag is over, so that is never heard. */
+  const Group = () => {
+    const [chosen, setChosen] = useState(['id', 'name', 'email']);
+    return <FieldArranger all={['id', 'name', 'email']} chosen={chosen} onChange={setChosen} />;
+  };
+  render(<Group />);
+  const row = (name: string) => screen.getAllByRole('listitem').find((item) => item.getAttribute('aria-label')?.startsWith(name))!;
+  fireEvent.dragStart(row('id'), { dataTransfer: { setData: () => {} } });
+  act(() => carriedField()!.take());
+  // Another group's field passes over: not this list's to move.
+  fireEvent.dragOver(row('email'));
+  expect(screen.getAllByRole('listitem').map((item) => item.getAttribute('aria-label')!.split(' ')[0])).toEqual(['name', 'email']);
 });

@@ -205,3 +205,12 @@ test('a search that got no answer says why, not that nothing matched', async () 
   expect(await screen.findByText('The assistant is not available right now.')).toBeInTheDocument();
   expect(screen.queryByText('No conversations match')).toBeNull();
 });
+
+test('a search that got no answer is said under the titles that matched, which are not all there is', async () => {
+  fetcher.mockImplementation(async () => json({ error: 'The search is not answering.' }, 503));
+  const user = userEvent.setup();
+  draw();
+  await user.type(screen.getByRole('searchbox', { name: 'Filter conversations' }), 'pipe');
+  expect(await screen.findByText('The search is not answering.')).toHaveAttribute('role', 'status');
+  expect(document.querySelectorAll('.assistant-conv')).toHaveLength(1);
+});

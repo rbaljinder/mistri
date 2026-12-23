@@ -236,3 +236,17 @@ test('a list that could not be read is said, and can be asked for again', async 
   expect(await screen.findByText('Read by the page')).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+test('a pick past the first rows of a long narrowed list is kept as it was prefilled, and cleared once its parent changes', async () => {
+  const long = (from: number) => ({ rows: Array.from({ length: 200 }, (_, i) => ({ id: from + i, name: `Service ${from + i}` })) });
+  run.mockImplementation((async (_source: unknown, asked: { q: string }) =>
+    long(asked.q.includes('location = 1 ') ? 1000 : 2000)) as never);
+  const { onChange, redraw } = drawNarrowed(service(false, []), { location: 1 }, 5000);
+  expect(await screen.findByText('Choose service')).toBeInTheDocument();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(onChange).not.toHaveBeenCalled();
+  redraw({ location: 2 }, 5000);
+  await waitFor(() => expect(onChange).toHaveBeenCalledWith(''));
+  run.mockReset();
+  run.mockImplementation(async () => ({ rows: [{ id: 'own', name: 'Read by the page' }] }));
+});

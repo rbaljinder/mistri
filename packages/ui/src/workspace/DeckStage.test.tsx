@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DeckStage, type DeckStageProps } from '../workspace.js';
 
 afterEach(() => {
@@ -149,5 +149,21 @@ describe('DeckStage controlled headless deck authoring', () => {
     thumb('Roadmap').focus();
     rerender(deck('s3'));
     expect(document.activeElement).toBe(thumb('Roadmap'));
+  });
+
+  it('leaves Space to a button of the bar while presenting, and takes it on the one that started it', () => {
+    const slides = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const onSelect = vi.fn();
+    render(
+      <DeckStage slides={slides} getId={(s) => s.id} getTitle={(s) => s.id} activeId="b" onSelect={onSelect} renderSlide={(s) => s.id} />,
+    );
+    const present = screen.getByRole('button', { name: 'Present' });
+    fireEvent.click(present);
+    fireEvent.keyDown(present, { key: ' ' });
+    expect(onSelect).toHaveBeenLastCalledWith('c');
+    onSelect.mockClear();
+    // Not prevented: the browser presses the button.
+    expect(fireEvent.keyDown(screen.getByRole('button', { name: /Previous/ }), { key: ' ' })).toBe(true);
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });

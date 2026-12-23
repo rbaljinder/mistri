@@ -51,7 +51,8 @@ export function FieldArranger({
 }: FieldArrangerProps) {
   const list = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<number | null>(null);
-  const [sending, setSending] = useState<number | null>(null);
+  /* The field whose choice of group is open, by name: its place moves when the fields above it do. */
+  const [sending, setSending] = useState<string | null>(null);
   const [focusAt, setFocusAt] = useState(-1);
   useEffect(() => {
     if (focusAt < 0) return;
@@ -80,7 +81,7 @@ export function FieldArranger({
       return;
     }
     /* More than one candidate, so it is a choice — made in the row rather than in a dialog, which would cover the thing being arranged. */
-    setSending(i);
+    setSending(name);
   };
   const rest = all.filter((n) => !chosen.includes(n));
   return (
@@ -109,7 +110,15 @@ export function FieldArranger({
               onDragStart={(e) => {
                 setDragging(i);
                 /* Also offered to every other group's row: reordering inside this list and carrying to another group are the same grip. */
-                carried = { name, owner, take: () => onChange(chosen.filter((n) => n !== name)) };
+                carried = {
+                  name,
+                  owner,
+                  take: () => {
+                    /* Its row goes with it, and a row that is gone hears no dragend. */
+                    setDragging(null);
+                    onChange(chosen.filter((n) => n !== name));
+                  },
+                };
                 e.dataTransfer.effectAllowed = 'move';
                 /* Firefox will not start a drag without something on the transfer; the payload is never read. */
                 e.dataTransfer.setData('text/plain', name);
@@ -167,7 +176,7 @@ export function FieldArranger({
               >
                 ×
               </button>
-              {sending === i ? (
+              {sending === name ? (
                 <div className="pb-send-menu">
                   {others.map((other, k) => (
                     <button key={other.title} type="button" className="ghost" autoFocus={k === 0} onClick={() => handOver(name, i, other)}>

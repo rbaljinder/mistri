@@ -115,7 +115,10 @@ let showSql = false;
 let showText = false;
 let textEdit = null;
 let running = false;
+/** Counts what the preview is asked for: a run, a text applied, an edit. An answer to an earlier count is not drawn. */
 let runToken = 0;
+/** Counts the times the overlay opened and closed: what one opening waited for is nothing to the next. */
+let opening = 0;
 
 /* ---------- the store the drawing reads ----------
 
@@ -385,6 +388,8 @@ let previewTimer = null;
 
 function schedulePreview() {
   clearTimeout(previewTimer);
+  // Whatever is still on its way answers the view as it was before this edit.
+  runToken += 1;
   previewTimer = setTimeout(() => void runPreview(), 220);
 }
 
@@ -392,6 +397,7 @@ async function runPreview() {
   if (!draft || (!draft.columns.length && !aggregates().length)) {
     preview = null;
     previewError = null;
+    running = false;
     paintPreview();
     return;
   }
@@ -457,6 +463,10 @@ function closeComposer() {
   root.remove();
   root = null;
   openFor = null;
+  opening += 1;
+  clearTimeout(previewTimer);
+  runToken += 1;
+  running = false;
   draft = null;
   preview = null;
   previewError = null;
@@ -467,6 +477,9 @@ async function openComposer(baseId, viewId) {
   const base = findTable(baseId) ? baseId : likeliestBase();
   if (!base) return;
 
+  const mine = ++opening;
+  clearTimeout(previewTimer);
+  runToken += 1;
   openFor = `${base}|${viewId}`;
   showSql = false;
   draft = blankView(base);
@@ -485,8 +498,10 @@ async function openComposer(baseId, viewId) {
      when the connection does, and the request is one small GET. */
   try {
     const data = await api('/api/views');
+    if (mine !== opening) return;
     fromConfig = data.views ?? [];
   } catch {
+    if (mine !== opening) return;
     // A server that cannot list config views is not a reason to refuse to
     // compose one. The saved list still works.
     fromConfig = [];
@@ -497,6 +512,7 @@ async function openComposer(baseId, viewId) {
        grammar lives there — the same call the text panel makes. */
     try {
       const data = await api('/api/view/run', { text: decodeURIComponent(viewId.slice(1)) });
+      if (mine !== opening) return;
       if (data.errors?.length) {
         previewError = data.errors;
       } else if ('view' in data) {
@@ -504,6 +520,7 @@ async function openComposer(baseId, viewId) {
         preview = data;
       }
     } catch (err) {
+      if (mine !== opening) return;
       previewError = [{ message: err.message }];
     }
     redraw();
@@ -762,10 +779,14 @@ function completionsFor(text, caret) {
 async function applyText(value) {
   const text = String(value ?? '').trim();
   if (!text) return;
+  clearTimeout(previewTimer);
+  const token = ++runToken;
   running = true;
   paintPreview();
   try {
     const data = await api('/api/view/run', { text, limit: draft.limit });
+    // Edited, closed or applied again meanwhile: the newer of the two stands.
+    if (token !== runToken) return;
     if (data.errors?.length || !('view' in data)) {
       previewError = data.errors;
       running = false;
@@ -782,6 +803,7 @@ async function applyText(value) {
     claim();
     redraw();
   } catch (err) {
+    if (token !== runToken) return;
     previewError = [{ message: err.message }];
     running = false;
     paintPreview();
@@ -800,6 +822,7 @@ async function applyText(value) {
  */
 async function renameColumn(meta, fallbackName) {
   const current = meta?.name ?? fallbackName;
+  const of = draft;
   const chosen = await promptFor({
     title: say('renameColumn'),
     label: say('shownAs'),
@@ -809,7 +832,7 @@ async function renameColumn(meta, fallbackName) {
       : (meta?.path ?? fallbackName),
     confirmLabel: say('common.rename'),
   });
-  if (chosen === null) return;
+  if (chosen === null || draft !== of) return;
   const alias = chosen.trim();
 
   if (meta?.aggregate) {
@@ -861,7 +884,7 @@ async function removeSaved(view) {
   });
   if (!ok) return;
   if (!writeSaved(savedViews().filter((v) => v.id !== view.id))) return;
-  if (draft.id === view.id) {
+  if (draft?.id === view.id) {
     /* The draft stays on screen — losing your work because you tidied the
        list would be a rude surprise — but it is no longer *that* view, and
        the link has to stop claiming it is or reloading would 404 it. */
@@ -897,6 +920,7 @@ async function saveAs() {
     toast(say('pickAtLeastOneField'), 'error');
     return;
   }
+  const of = draft;
   const name = await promptFor({
     title: say('saveThisView'),
     label: say('common.name'),
@@ -904,7 +928,8 @@ async function saveAs() {
     hint: `${draft.base} · ${say('countFields', { count: draft.columns.length })} · ${say('countRelatedTables', { count: opened.size })}`,
     placeholder: say('eGAustralianWork'),
   });
-  if (!name) return;
+  // Left while the name was asked for (Back): what is drawn now is not what was to be saved.
+  if (!name || draft !== of) return;
 
   draft.name = name;
   draft.source = undefined;

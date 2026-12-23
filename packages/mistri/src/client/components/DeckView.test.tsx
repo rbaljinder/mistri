@@ -111,3 +111,32 @@ test('editing a slide here and opening its record are two buttons with two names
   edit();
   expect(title()).toHaveValue('One');
 });
+
+test('Space on a button of the presenting bar presses the button; on the one that started it, it shows the next slide', async () => {
+  render(deck(three));
+  const present = screen.getByRole('button', { name: 'Present' });
+  present.focus();
+  fireEvent.click(present);
+  fireEvent.keyDown(present, { key: ' ' });
+  expect(shown()).toBe('Two');
+  const back = screen.getByRole('button', { name: 'Previous slide' });
+  back.focus();
+  // Not taken by the deck: the browser presses the button.
+  expect(fireEvent.keyDown(back, { key: ' ' })).toBe(true);
+  expect(shown()).toBe('Two');
+});
+
+test('a move whose second half is refused puts the first back, so no two slides share a place', async () => {
+  api.mockImplementation(async (_path: string, body: { key: { id: number } }) => {
+    if (body.key.id === 2) throw new Error('Changed by someone else.');
+    return {};
+  });
+  render(deck(three));
+  fireEvent.click(screen.getByRole('button', { name: 'Move slide down' }));
+  await waitFor(() => expect(api).toHaveBeenCalledTimes(3));
+  expect(api.mock.calls.map(([, body]) => [body.key.id, body.values.position, body.expected.position])).toEqual([
+    [1, 2, 1],
+    [2, 1, 2],
+    [1, 1, 2],
+  ]);
+});

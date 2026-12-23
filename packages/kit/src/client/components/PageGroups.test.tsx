@@ -379,6 +379,19 @@ test('a refused move goes back with the server’s sentence; a group the row can
   expect(rowsIn('Estimate #7')).toContain('lender 7-0');
 });
 
+test('a row moved by the keyboard and refused is taken back with the focus on it', async () => {
+  let refuse!: () => void;
+  const { moves } = moving({ regroup: () => new Promise((resolve) => (refuse = () => resolve('Estimate #7 is closed.'))) });
+  draw({ grid: tableGrid, moves });
+  await waitFor(() => expect(rowsIn('Estimate #7')).toHaveLength(3));
+  screen.getByText('lender 4-2').closest('tr')!.focus();
+  await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}');
+  await waitFor(() => expect(rowsIn('Estimate #7')).toContain('lender 4-2'));
+  refuse();
+  await waitFor(() => expect(rowsIn('Estimate #4')).toContain('lender 4-2'));
+  expect(screen.getByText('lender 4-2').closest('tr')).toHaveFocus();
+});
+
 test('moves made while one is saving wait their turn, and the rows are read again once', async () => {
   const answers: Array<() => void> = [];
   const { moves, calls, done } = moving({

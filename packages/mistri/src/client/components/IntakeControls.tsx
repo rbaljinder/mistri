@@ -9,7 +9,7 @@
  * typed text or a number, a month as `YYYY-MM`, a masked text as the characters its places hold, choices as a list of
  * option values. A sensitive value lives in the form's state alone: nothing here keeps, logs or prefills it.
  */
-import { useEffect, useState, type AriaAttributes, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type AriaAttributes, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Dropdown, readsAsName } from '@mistriwork/kit/client/components/Dropdown.js';
 import { Button } from '@mistriwork/ui/Button.js';
@@ -74,7 +74,12 @@ function useSourced(
   source: ChoiceSource | undefined,
   answers: Readonly<Record<string, unknown>> | undefined,
   fill?: ChoiceFill,
-): { offered: readonly Choice[] | undefined; failed?: { again: () => void; asking: boolean } } {
+): {
+  offered: readonly Choice[] | undefined;
+  /** What narrowed a list the page read, and whether it was cut at the most it offers: a pick may be past its end. */
+  narrowed?: { by: string; cut: boolean };
+  failed?: { again: () => void; asking: boolean };
+} {
   const from = (field.type === 'choice' || field.type === 'choices') && field.source ? field.source : undefined;
   const match = from?.match;
   const bound = match ? boundChoiceMatch(match, answers ?? {}) : undefined;
@@ -126,25 +131,32 @@ function useSourced(
   if (served && match) return { offered: served.filter((option) => choiceRowHolds(bound!, option.row)) };
   if (!served && read.isError && !read.data)
     return { offered: undefined, failed: { again: () => void read.refetch(), asking: read.isFetching } };
-  return { offered: served ?? read.data };
+  return {
+    offered: served ?? read.data,
+    ...(!served && narrowedBy && read.data ? { narrowed: { by: narrowedBy, cut: read.data.length >= SOURCED_MOST } } : {}),
+  };
 }
 
 /* A pick the narrowed list no longer offers — its parent answer changed — is cleared, so the form never sends a pairing
    it did not offer (the server refuses one all the same). Only a narrowed choice: a plain one keeps a prefilled key
-   past its first rows. */
-function useStalePickCleared(props: IntakeControlProps, offered: readonly Choice[] | undefined): void {
+   past its first rows. So does a narrowed one cut at its most, for as long as the answers it is narrowed by stand as
+   they did when the pick was made: past its end is not known to be off it. */
+function useStalePickCleared(props: IntakeControlProps, offered: readonly Choice[] | undefined, list?: { by: string; cut: boolean }): void {
   const { field, value, onChange } = props;
+  const made = useRef<{ value: unknown; under?: string }>({ value: undefined });
+  if (made.current.value !== value) made.current = { value };
   const narrowed = (field.type === 'choice' || field.type === 'choices') && field.source?.match !== undefined;
   const keys = offered?.map((option) => String(option.value)).join('\u0000');
   useEffect(() => {
     if (!narrowed || !offered) return;
+    if (list && (made.current.under ??= list.by) === list.by && list.cut) return;
     const held = new Set(offered.map((option) => String(option.value)));
     if (Array.isArray(value)) {
       const kept = value.filter((pick) => held.has(String(pick)));
       if (kept.length !== value.length) onChange(kept);
     } else if (value !== undefined && value !== '' && !held.has(String(value))) onChange('');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- judged again when what is offered or picked changes
-  }, [narrowed, keys, value]);
+  }, [narrowed, keys, value, list?.by]);
 }
 
 /** Whether the field is one this module draws (the rest are CommandFields' own). */
@@ -230,8 +242,8 @@ function cardFit(options: readonly Choice[]): 'short' | 'brief' | undefined {
 
 /* A choice from a table: its rows read (the one control here that reads anything), then drawn as written choices. */
 function SourcedControl(props: IntakeControlProps) {
-  const { offered: sourced, failed } = useSourced(props.field, props.source, props.answers, props.fill);
-  useStalePickCleared(props, sourced);
+  const { offered: sourced, narrowed, failed } = useSourced(props.field, props.source, props.answers, props.fill);
+  useStalePickCleared(props, sourced, narrowed);
   useChoiceFill({ value: props.value, offered: sourced, fill: props.fill });
   const { field, id, value, disabled, onChange } = props;
   if (field.type !== 'choice' && field.type !== 'choices') return null;

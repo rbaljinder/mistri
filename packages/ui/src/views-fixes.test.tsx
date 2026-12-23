@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountSettingsView } from './views/AccountSettingsView.js';
 import { AiAssistantPanel } from './views/AiAssistantView.js';
+import { AiReasoning } from './views/AiReasoning.js';
 import { AppShell, Sidebar } from './views/AppShell.js';
 import { SignInCard } from './views/AuthSurfaces.js';
 import { CalendarView, type CalendarEvent } from './views/CalendarView.js';
@@ -11,6 +12,7 @@ import { CsvImportWizard } from './views/CsvImportWizard.js';
 import { DataTable } from './views/DataTable.js';
 import { GanttView } from './views/GanttView.js';
 import { KanbanBoard } from './views/KanbanBoard.js';
+import { FileLightbox } from './views/MediaLightbox.js';
 import { ReviewQueueView } from './views/ReviewQueueView.js';
 import { labelEvery } from './views/axisLabels.js';
 import { coerceCsvNumber, headerSimilarity, parseCsvText } from './views/csvRules.js';
@@ -916,4 +918,48 @@ describe('sentence case and the outer frame', () => {
     const bareQueue = render(<ReviewQueueView items={[item]} framed={false} />).container.querySelector('.nx-review-queue-shell')!;
     expect(bareQueue.getAttribute('data-framed')).toBe('false');
   });
+});
+
+describe('a second stream, and a file that cannot be read', () => {
+  it('a trace the reader opened by hand while one answer streamed still folds after the next', () => {
+    const { container, rerender } = render(<AiReasoning text="First" streaming />);
+    const trigger = container.querySelector<HTMLElement>('.nx-ai-reasoning-trigger')!;
+    fireEvent.click(trigger);
+    rerender(<AiReasoning text="First" />);
+    // Opened by hand: left as the reader set it.
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    rerender(<AiReasoning text="Second" streaming />);
+    rerender(<AiReasoning text="Second" />);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('says a text file that could not be read, instead of nothing', async () => {
+    class Refusing {
+      onload?: () => void;
+      onerror?: () => void;
+      readAsText() {
+        queueMicrotask(() => this.onerror?.());
+      }
+    }
+    vi.stubGlobal('FileReader', Refusing);
+    const { container } = render(<CsvImportWizard schemaFields={[{ key: 'name', label: 'Name' }]} />);
+    const file = new File(['name\nAna'], 'people.csv', { type: 'text/csv' });
+    await act(async () => {
+      fireEvent.change(container.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [file] } });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    vi.unstubAllGlobals();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('people.csv');
+  });
+});
+
+it('a trackpad pinch, which arrives as a wheel with Ctrl held, zooms the open file and not the page', () => {
+  const items = [{ id: '1', name: 'roof.jpg', size: 4, mimeType: 'image/jpeg', previewUrl: '/roof.jpg' }];
+  render(<FileLightbox open onOpenChange={() => {}} items={items} />);
+  const picture = document.querySelector<HTMLImageElement>('img[src="/roof.jpg"]')!;
+  const pinch = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+  Object.defineProperty(pinch, 'ctrlKey', { value: true });
+  act(() => void picture.dispatchEvent(pinch));
+  expect(pinch.defaultPrevented).toBe(true);
+  expect(document.body.innerHTML).toContain('scale(1.25)');
 });

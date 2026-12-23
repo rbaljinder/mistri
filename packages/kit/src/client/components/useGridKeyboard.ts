@@ -16,7 +16,8 @@
  * element by every repaint.
  */
 import { useEffect, useRef, type RefObject } from 'react';
-import { viewportBox } from '../core.js';
+import { toast, viewportBox } from '../core.js';
+import { say } from '../copy/lists/components/Grid.js';
 import { shellById, shellQuery } from '../shellHost.js';
 
 /** Rows moved by PageUp/PageDown when the viewport cannot be measured. */
@@ -249,6 +250,6 @@ async function copyCell(cell: HTMLElement | null): Promise<void> {
     cell.classList.add('cell-copied');
     setTimeout(() => cell.classList.remove('cell-copied'), 400);
   } catch {
-    /* Clipboard access can be refused; the value is on screen. */
+    toast(say('common.theBrowserRefusedClipboard'), 'error');
   }
 }

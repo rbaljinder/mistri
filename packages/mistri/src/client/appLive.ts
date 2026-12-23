@@ -36,9 +36,17 @@ let source: EventSource | undefined;
 let openFor: string | null | undefined;
 let reloading: Promise<void> | undefined;
 let again = false;
+/** The stream went away since the page last heard `hello`: saves may have been missed. */
+let dropped = false;
+let reopening: ReturnType<typeof setTimeout> | undefined;
+/** How long until a refused stream is opened again: longer each time it is refused in a row. */
+const SOONEST = 1000;
+const LONGEST = 30_000;
+let wait = SOONEST;
 let stopIdentity: (() => void) | undefined;
 
 function closeSource(): void {
+  clearTimeout(reopening);
   source?.close();
   source = undefined;
   openFor = undefined;
@@ -54,6 +62,7 @@ export function followAppSaves(follow: Follow): void {
   }
   const connection = follow.connection();
   if (source && openFor === connection) return;
+  if (openFor !== undefined && openFor !== connection) dropped = false;
   closeSource();
   openFor = connection;
   let url: string;
@@ -72,17 +81,26 @@ export function followAppSaves(follow: Follow): void {
     stopIdentity?.();
     stopIdentity = undefined;
   });
-  let dropped = false;
   stream.addEventListener('reload', () => void settle());
   /* A stream that comes back after dropping may have missed saves (the
      server restarted, the laptop slept): one ask covers them all, and an
      unchanged App answers 304. */
   stream.addEventListener('hello', () => {
+    wait = SOONEST;
     if (dropped) void settle();
     dropped = false;
   });
   stream.addEventListener('error', () => {
     dropped = true;
+    /* The browser opens a dropped stream again itself, and never one answered with an error: a proxy's 502 while the
+       server restarts was the last this page heard of the App. */
+    if (stream !== source || stream.readyState !== EventSource.CLOSED) return;
+    clearTimeout(reopening);
+    reopening = setTimeout(() => {
+      closeSource();
+      if (following) followAppSaves(following);
+    }, wait);
+    wait = Math.min(wait * 2, LONGEST);
   });
 }
 

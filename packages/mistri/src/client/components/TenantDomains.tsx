@@ -39,6 +39,7 @@ type Reply = Record<string, unknown> & { error?: string };
 
 function Copyable({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
+  const [refused, setRefused] = useState(false);
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), 1500);
@@ -51,17 +52,19 @@ function Copyable({ value, label }: { value: string; label: string }) {
         size="sm"
         ariaLabel={label}
         onClick={() => {
-          // Refused, the button keeps its word; the value is beside it to select.
+          setRefused(false);
           Promise.resolve()
             .then(() => navigator.clipboard.writeText(value))
             .then(
               () => setCopied(true),
-              () => {},
+              () => setRefused(true),
             );
         }}
       >
         {copied ? say('copied') : say('copy')}
       </Button>
+      {/* The value is beside it to select. */}
+      {refused && <span role="alert">{say('common.theBrowserRefusedClipboard')}</span>}
     </span>
   );
 }

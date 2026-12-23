@@ -169,6 +169,8 @@ export function DeckStage<T>({
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
   const [printing, setPrinting] = useState(false);
+  /* The button that started the show. */
+  const startedAt = useRef<Element | null>(null);
 
   useEffect(() => {
     const onBefore = () => setPrinting(true);
@@ -229,6 +231,10 @@ export function DeckStage<T>({
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      /* Space presses the button the keyboard is on; on the one that started the show it shows the next slide, since
+         that is where a click on it leaves the focus. */
+      const button = event.key === ' ' && target instanceof Element ? target.closest('button, summary, [role="button"]') : null;
+      if (button && button !== startedAt.current) return;
       if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
         event.preventDefault();
         const next = ids[Math.min(ids.length - 1, activeIndex + 1)];
@@ -443,7 +449,8 @@ export function DeckStage<T>({
                 <button
                   type="button"
                   aria-pressed={presenterMode}
-                  onClick={() => {
+                  onClick={(event) => {
+                    startedAt.current = event.currentTarget;
                     const next = !presenterMode;
                     setPresenterMode(next);
                     if (next && presenting) setPresenting(false);
@@ -455,7 +462,8 @@ export function DeckStage<T>({
                   type="button"
                   className="mw-primary"
                   aria-pressed={presenting}
-                  onClick={() => {
+                  onClick={(event) => {
+                    startedAt.current = event.currentTarget;
                     const next = !presenting;
                     setPresenting(next);
                     if (next && presenterMode) setPresenterMode(false);

@@ -130,6 +130,15 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 - **Sign-in from a form's status or claim page says when it could not be opened**, and a claim whose answer was lost can be asked again.
 - **Searching conversations says when the search failed**, where it said that none match. A number pressed in an answer lights that answer's source, not every answer's, and a list of sources folded by hand stays folded.
 - **An assistant's reasoning no longer pulls a reader who scrolled up back down** as it is written, a docs tree does not fold a branch the search holds open, and pinned columns keep their place when the columns change.
+- **The view composer keeps to the view on screen.** Closed, or opened on another table, while the server was still answering, it could open again, change the address or draw the first view's rows in the second. A field ticked while a typed query was being read is no longer lost.
+- **A form's choice from a long table keeps the row it started from.** Narrowed by another answer and past the first 200 rows, it was cleared as the form opened.
+- **A step whose needed file is still uploading says so**, where it said the file was missing.
+- **A move that is refused takes the focus back with it**, on a calendar and in a grouped list.
+- **A deck's Space presses the button it is on while presenting**, where it always showed the next slide, and a slide move refused half way is put back, where two slides were left on one place.
+- **Arranging a form's fields by drag or menu keeps to the field picked** when the fields above it change, and a field carried to another group no longer leaves its old group dimmed.
+- **A copy the browser refuses is said** for a grid's cell, a rich text's Markdown and a domain's records. A failed search for words in conversations is said when titles matched, and a CSV that cannot be read says so.
+- **A record's opened difference stays open** when a newer change arrives above it, and an answer's reasoning folds by itself again after one opened by hand.
+- **`mistri dev` follows saves again after its server was away behind a proxy.** The page's stream, once refused, was never opened again.
 
 ## 1.27.1 — 2026-12-23
 

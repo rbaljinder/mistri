@@ -192,12 +192,17 @@ export function useGroupMoves({
         ? say('movedToPlace', { title, index: place, count: others.length + 1, group })
         : say('movedToGroup', { title, group }),
     );
+    /* Taken back, the row is a new element again where it came from: the focus goes back with it if it is still on it. */
+    const undo = () => {
+      if (itemOf(id)?.contains(document.activeElement)) refocus.current = id;
+      optimistic.undo(token);
+    };
     optimistic.enqueue(async () => {
       try {
         if (from !== to) {
           const refused = await moves.regroup(named.key, title, groups[from], groups[to]);
           if (refused !== null) {
-            optimistic.undo(token);
+            undo();
             const sentence = say('wentBack', { title, group: label(groups[from]), reason: refused || say('notMoved') });
             // '' is a refusal its command's own pipeline has said already; once is enough on screen.
             if (refused) toast(sentence, 'error');
@@ -215,7 +220,7 @@ export function useGroupMoves({
         }
         optimistic.saved(token);
       } catch (error) {
-        optimistic.undo(token);
+        undo();
         throw error;
       }
     });

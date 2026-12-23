@@ -97,6 +97,8 @@ export function AiReasoning({
       if (controlledOpen === undefined) setInternalOpen(false);
       onOpenChange?.(false);
     }
+    // What the reader chose, they chose of this trace: the next one to stream folds by itself again.
+    if (!streaming) userToggledRef.current = false;
     wasStreamingRef.current = streaming;
   }, [autoCollapse, streaming, controlledOpen, onOpenChange]);
 

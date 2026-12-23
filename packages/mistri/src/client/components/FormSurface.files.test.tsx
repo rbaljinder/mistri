@@ -162,3 +162,23 @@ test('a file still being sent when the next step opens is on the form, and the n
   await waitFor(() => expect(submit).toHaveBeenCalled());
   expect(input()).toEqual({ photos: [ID(1)], note: 'Upstairs' });
 });
+
+test('a step whose needed file is still on its way says that, not that the file is missing', async () => {
+  await draw({
+    input: [{ name: 'photos', label: 'Photos', type: 'files', max: 5, required: true } as unknown as AppCommandField, note],
+    steps: [
+      { id: 'what', label: 'What', fields: ['photos'] },
+      { id: 'more', label: 'More', fields: ['note'] },
+    ],
+  });
+  fireEvent.click(screen.getByRole('button', { name: /Next|Continue/ }));
+  expect(await screen.findByText(/Photos is required/)).toBeInTheDocument();
+  await pick((await pickers(1))[0]!, 1);
+  fireEvent.click(screen.getByRole('button', { name: /Next|Continue/ }));
+  expect(await screen.findByText(/still being sent/)).toBeInTheDocument();
+  expect(screen.queryByText(/Photos is required/)).toBeNull();
+  await held(1);
+  await waitFor(() => expect(screen.queryByText(/still being sent/)).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: /Next|Continue/ }));
+  expect(await screen.findByLabelText(/Note/)).toBeInTheDocument();
+});
