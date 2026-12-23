@@ -113,6 +113,10 @@ export function schemaEpochStatement(): string {
  WHERE t.evtname = '${TRIGGER}' AND t.evtevent = 'ddl_command_end' AND t.evtenabled = 'A'`;
 }
 
+/** Whether the store is there and on, as any role may ask: one row, never an error. For the advice a check and a start give. */
+export const SCHEMA_EPOCH_PRESENCE = `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_event_trigger t
+ WHERE t.evtname = '${TRIGGER}' AND t.evtenabled = 'A') AS present`;
+
 /** The epoch an epoch statement answered, or undefined when the store is not whole. */
 export function schemaEpochOf(result: { rows: readonly Record<string, unknown>[] } | undefined): string | undefined {
   const value = result?.rows.length === 1 ? result.rows[0].epoch : undefined;

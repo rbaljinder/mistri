@@ -54,6 +54,7 @@ import { publicLinkCallProblems } from '../links/publicLink.js';
 import { fixCommandLabels, fixRepeatedQueries, fixRestated } from './checkFix.js';
 import { commandRestatedWarnings } from '../commands/commandRestated.js';
 import { indexStep, problem, queryStep, shown, type Step } from './checkSteps.js';
+import { SCHEMA_EPOCH_FIX, schemaEpochAdvice } from '../stores/schemaEpochAdvice.js';
 import { previewFieldsUsed, previewKeysUsed } from '../../shared/preview.js';
 import { whereTemplateWarnings } from '../app/appMachineChecks.js';
 import { appPreviewImports, jobLeaseIntegrationWarnings, postgresSearchSchemaWarnings } from './checkExtras.js';
@@ -91,6 +92,7 @@ import {
   ONE_CLICK,
   PREVIEW_FEATURE,
   READ_AUDIT,
+  SCHEMA_EPOCH,
   VERDICT,
   backstopStep,
   briefLines,
@@ -771,6 +773,9 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
           'info',
         )
       : undefined;
+    /* A cost the database can be spared, never a fault of the App's: information. A scratch copy is not the database. */
+    const epochAdvice = loaded && !copy ? await schemaEpochAdvice(registry, loaded, opts.commands !== undefined) : undefined;
+    const epochFinding = epochAdvice ? problem('validation', SCHEMA_EPOCH, epochAdvice, { fix: SCHEMA_EPOCH_FIX }, 'info') : undefined;
     /* The resources whose every read is written to the read audit: information, since it costs each of their reads a statement. */
     const audited = loaded
       ? Object.entries(loaded.app.resources ?? {}).flatMap(([name, resource]) => (resource.audit?.reads !== undefined ? [name] : []))
@@ -917,6 +922,7 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
               ...(auditRetentionWarning ? [auditRetentionWarning] : []),
               ...(policyAdminWarning ? [policyAdminWarning] : []),
               ...(oneClickFinding ? [oneClickFinding] : []),
+              ...(epochFinding ? [epochFinding] : []),
             ],
           }
         : checked.code === 0
@@ -937,6 +943,7 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
                 ...(auditRetentionWarning ? [auditRetentionWarning] : []),
                 ...(policyAdminWarning ? [policyAdminWarning] : []),
                 ...(oneClickFinding ? [oneClickFinding] : []),
+                ...(epochFinding ? [epochFinding] : []),
               ],
             }
           : rangeProblems.length && rangeProblems.length === failure.length
@@ -1288,6 +1295,8 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
     if (auditing) write(`  read audit: ${auditing.message}`);
     const clicked = steps.flatMap((step) => step.problems ?? []).find((found) => found.code === ONE_CLICK);
     if (clicked) write(`  one click: ${clicked.message}`);
+    const epochless = steps.flatMap((step) => step.problems ?? []).find((found) => found.code === SCHEMA_EPOCH);
+    if (epochless) write(`  schema epoch: ${epochless.message} ${epochless.fix}.`);
     /* What the App declares that this run did not load (a jobs module, a policy beside it): said, so a pass is never
        read as a pass of the parts nobody loaded. */
     const notLoaded = loaded ? notLoadedFinding(loaded, opts, appDir) : undefined;

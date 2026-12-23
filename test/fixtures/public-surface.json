@@ -7714,6 +7714,7 @@
         "route-file",
         "route-reads",
         "row-policy-command-files",
+        "schema-epoch-missing",
         "schema-trigger",
         "schema-types",
         "schema-types-stale",

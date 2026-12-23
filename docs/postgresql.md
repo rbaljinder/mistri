@@ -389,7 +389,11 @@ owner-bound journal, the event batch commit in one transaction or not at all.
   (`adapters/epochCache.ts`); a different epoch is a miss, never an answer. A
   message that fails — a pinned table gone, a privilege revoked — rolls back
   and begins again the long way. Without the store, the digest below is read
-  instead. Outside the contract, as for the digest: a superuser who sets
+  instead, in the same message; from its second time on a connection its plan
+  is kept (`keepStanding`, `adapters/postgresPrepared.ts`: SQL's own `PREPARE`, since
+  a message of several statements can name none; not behind a transaction-mode
+  pooler nor with `MISTRI_PG_PREPARED=off`), which saves 2 to 3 ms a command. `mistri check`
+  and a start say when a database lacks the store (`schema-epoch-missing`). Outside the contract, as for the digest: a superuser who sets
   `event_triggers = off` in a session and changes the schema there.
 - **Outcomes.** A failure after `COMMIT` was sent, or a rollback that was not
   acknowledged, is `unknown`; the client is discarded and the next request

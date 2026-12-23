@@ -88,7 +88,7 @@ import {
 } from './postgresReadCatalog.js';
 import * as batchWrites from './postgresBatchWrites.js';
 import { buildPgRows, isRuntimeRelation, qualified, redact, withBytes, toJsonSafe } from './postgresValues.js';
-import { supportsArrayRowMode } from './postgresPrepared.js';
+import { keepStanding, supportsArrayRowMode } from './postgresPrepared.js';
 import { beginWriteCapture, capturesWrites, committedWriteCapture, finishWriteCapture } from './writeCapture.js';
 import {
   lendStoreHost,
@@ -146,6 +146,8 @@ export type { PostgresReadSnapshot } from './postgresReadSnapshot.js';
 export type { PostgresTransactionVerifier } from './postgresTransactionOpening.js';
 
 const SCOPED_CATALOG_DIGEST = postgresCatalogDigestStatement(SYSTEM_SCHEMAS);
+// Without the epoch store every scoped write reads it as it begins (openWithDigest), so its plan is kept.
+keepStanding(SCOPED_CATALOG_DIGEST, 'pg_catalog digest');
 
 const pgQuotedColumns = new WeakMap<TableMeta, string>();
 function quotedPgColumns(table: TableMeta): string {

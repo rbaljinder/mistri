@@ -275,7 +275,11 @@ test(
       const warm = await statementsOf(() => write({ name: 'warm' }));
       // The digest, in the message that begins the transaction, and no other catalog read: no relation probe, no column read, no scope facts.
       assert.equal(warm.catalog.length, 1, `one catalog statement, the digest:\n${warm.statements.join('\n')}`);
-      assert.match(warm.catalog[0], /^BEGIN;(?: SET LOCAL [^;]+;)* LOCK TABLE .* AS fingerprint/s);
+      assert.match(
+        warm.catalog[0],
+        /^BEGIN;(?: SET LOCAL [^;]+;)* LOCK TABLE [^;]+; EXECUTE "[\w-]+" \/\* pg_catalog digest \*\/$/,
+        'by its name, on a warm connection',
+      );
       await assert.rejects(write({ extra: 'x' }), refusedWith(/no column called "extra"/));
       await control.query('ALTER TABLE item ADD COLUMN extra text');
       await write({ extra: 'x' });
