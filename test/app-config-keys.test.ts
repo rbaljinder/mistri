@@ -33,6 +33,7 @@ const KEYS: Record<string, string> = {
   track: 'What every command keeps unless one says otherwise',
   live: 'Whether open pages follow other people changes, App-wide',
   comments: 'Whether record comments are mounted and provisioned for the whole App',
+  savedViews: 'Whether readers keep views at all decides whether the App needs a store for them, which no one list can say',
   branding: 'What each tenant may change about how the App looks; a tenant App only',
   views: 'Everything a visitor can open, keyed by address',
   pages: 'Record pages, and free-form pages, keyed by id',

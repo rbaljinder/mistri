@@ -12,7 +12,6 @@ import type { Adapter } from '@mistriwork/engine/adapters/adapter.js';
 import { hasReplicas, primaryReads } from '@mistriwork/engine/adapters/replicas.js';
 import { denyTenant, TenantRequestFault, tenantIdentifier, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { HttpError } from '@mistriwork/engine/server/http/reply.js';
-import { filtersPath, filtersSection, layoutsFor, writeLayout } from '@mistriwork/engine/server/layouts.js';
 import { resolveLocale } from '@mistriwork/engine/shared/appLocale.js';
 import { PAGE_LOAD_PATH } from '@mistriwork/engine/shared/pageRoutes.js';
 import { findTable } from '@mistriwork/engine/shared/schema.js';
@@ -55,6 +54,7 @@ import type { TenantMembershipEvidence } from './tenantMembership.js';
 import { tenantSuggestedPage } from './tenantMetadata.js';
 import { tenantPagePlan, tenantReferences } from './tenantPageOperations.js';
 import type { TenantPreferences } from './tenantPreferences.js';
+import { savedViewsOwner, type TenantSavedViews } from './tenantSavedViews.js';
 import type { tenantProjection } from './tenantProjection.js';
 import { readAdapter, together, type ReadContext } from './tenantReadAdapter.js';
 import { tenantElevatedReaderOf } from './tenantReadRuntime.js';
@@ -83,6 +83,7 @@ interface MetadataRouteParams {
   loaders: ReturnType<typeof capturedLoaders> | undefined;
   components: TenantHttpOptions['components'];
   picks: TenantPreferences | undefined;
+  savedViews: TenantSavedViews | undefined;
   tenantBranding: TenantBrandingService | undefined;
   tenantDomains: TenantDomainsService | undefined;
   domainsRoute: ReturnType<typeof tenantDomainsRoute> | undefined;
@@ -137,6 +138,7 @@ export async function answerTenantMetadataRoute({
   loaders,
   components,
   picks,
+  savedViews,
   tenantBranding,
   tenantDomains,
   domainsRoute,
@@ -426,43 +428,15 @@ export async function answerTenantMetadataRoute({
     return done === true ? reply({ ok: true }) : done;
   }
   if (path === '/api/filters' || path === '/api/filters/save') {
-    if (platform || onSupport) {
-      if (path === '/api/filters') return reply({ store: 'none', filters: {} });
-      return denyTenant();
-    }
-    const principal = context.principal as { accountId?: unknown; tenantId?: unknown } | undefined;
-    const accountId = typeof principal?.accountId === 'string' ? principal.accountId : undefined;
-    const activeTenant = typeof principal?.tenantId === 'string' ? principal.tenantId : undefined;
-    if (!activeTenant) {
-      if (path === '/api/filters') return reply({ store: 'none', filters: {} });
-      return denyTenant();
-    }
-    const section = filtersSection(app.id, { signIn: true, account: accountId, tenant: activeTenant });
-    if (path === '/api/filters') {
-      return reply({
-        store: section ? 'account' : 'none',
-        filters: section ? await layoutsFor(section, filtersPath()) : {},
-      });
-    }
-    if (!section) return denyTenant();
-    const list = typeof input.list === 'string' ? input.list.trim() : '';
-    if (!list) return { status: 400, body: { error: 'Saved filters belong to a list.' } };
-    const filters = input.filters;
-    if (filters !== null && !Array.isArray(filters)) {
-      return { status: 400, body: { error: 'Filters must be a list, or null to remove them.' } };
-    }
-    if (Array.isArray(filters)) {
-      for (const f of filters) {
-        const shaped =
-          f &&
-          typeof f === 'object' &&
-          typeof (f as { name?: unknown }).name === 'string' &&
-          typeof (f as { query?: unknown }).query === 'string';
-        if (!shaped) return { status: 400, body: { error: 'Each saved filter must be { name, query }, both strings.' } };
-      }
-    }
-    await writeLayout(section, list, (filters as unknown as Parameters<typeof writeLayout>[2]) ?? null, filtersPath());
-    return reply({ ok: true });
+    /* A member's own views, on their tenant's own lease (tenantSavedViews.ts): the platform realm keeps none, and a
+       support operator neither reads a member's searches nor saves among them. */
+    const owner = platform || onSupport ? undefined : savedViewsOwner(app, context.principal);
+    const lists = projected(context, schema, resolveLocale({ app: app.ui.locale }), undefined).app?.views;
+    if (path === '/api/filters') return reply(owner && savedViews ? await savedViews.read(owner, lists) : { store: 'none', filters: {} });
+    if (!owner) return denyTenant();
+    return savedViews
+      ? await savedViews.save(owner, lists, schema, input)
+      : { status: 409, body: { error: 'This App keeps no saved views.', code: 'saved_views_unavailable' } };
   }
   if (path === '/api/tokens' || path === '/api/tokens/issue' || path === '/api/tokens/revoke') {
     /* A member's own API tokens, on their tenant's lease: the

@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { ARCHIVED_VIEWS, restorePostgresViews, restoreSqliteViews } from '../../adapters/savedViews/tenantSavedViewRows.js';
 import { ARCHIVED_RECEIPTS, restorePostgresReceipts, restoreSqliteReceipts } from '../../adapters/receipts/archivedInsertReceipts.js';
 import { verifyTenantArchive, type TenantArchive } from './tenantArchive.js';
 
@@ -40,6 +41,9 @@ interface TenantArchiveImportResult {
   readonly tables: readonly TenantImportTableAttestation[];
   /** Receipts of new records sent offline, restored with the rows; absent where the archive had none to keep. */
   readonly insertReceipts?: number;
+  /** Lists of members' saved views restored, and those left out because the target database keeps none. */
+  readonly savedViews?: number;
+  readonly savedViewsLeftOut?: number;
   readonly error?: string;
 }
 
@@ -109,9 +113,9 @@ const archivedRows = (archive: TenantArchive, table: string): Record<string, unk
     .filter((line) => line.trim().length > 0)
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 
-/* The App's own tables: the receipts go to the store that keeps them, not to a table of this name. */
+/* The App's own tables: receipts and saved views go to the stores that keep them, not to a table of this name. */
 const businessTables = (archive: TenantArchive): string[] =>
-  archive.manifest.tables.map((t) => t.name).filter((name) => name !== ARCHIVED_RECEIPTS);
+  archive.manifest.tables.map((t) => t.name).filter((name) => name !== ARCHIVED_RECEIPTS && name !== ARCHIVED_VIEWS);
 
 const SAFE_IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
@@ -185,6 +189,7 @@ export function importTenantArchiveToSqlite(options: {
     }
     const receiptRows = archivedRows(archive, ARCHIVED_RECEIPTS);
     const receipts = restoreSqliteReceipts(db, receiptRows, archive.manifest.app, archive.manifest.tenant);
+    const views = restoreSqliteViews(db, archivedRows(archive, ARCHIVED_VIEWS), archive.manifest.app, archive.manifest.tenant);
 
     let totalImportedRows = 0;
     db.exec('BEGIN IMMEDIATE');
@@ -206,6 +211,7 @@ export function importTenantArchiveToSqlite(options: {
         }
       }
       receipts.write();
+      views.write();
       db.exec('COMMIT');
     } catch (error) {
       try {
@@ -251,6 +257,8 @@ export function importTenantArchiveToSqlite(options: {
       attestationSha256: rootAttestHash.digest('hex'),
       tables: Object.freeze(attestations),
       ...(receipts.count ? { insertReceipts: receipts.count } : {}),
+      ...(views.count ? { savedViews: views.count } : {}),
+      ...(views.leftOut ? { savedViewsLeftOut: views.leftOut } : {}),
     });
   } catch (error) {
     return Object.freeze({
@@ -357,6 +365,12 @@ export async function importTenantArchiveToPostgres(options: {
       }
       const receiptRows = archivedRows(archive, ARCHIVED_RECEIPTS);
       const receipts = await restorePostgresReceipts(client, receiptRows, archive.manifest.app, archive.manifest.tenant);
+      const views = await restorePostgresViews(
+        client,
+        archivedRows(archive, ARCHIVED_VIEWS),
+        archive.manifest.app,
+        archive.manifest.tenant,
+      );
 
       let totalImportedRows = 0;
       await client.query('BEGIN');
@@ -378,6 +392,7 @@ export async function importTenantArchiveToPostgres(options: {
           }
         }
         await receipts.write();
+        await views.write();
         await client.query('COMMIT');
       } catch (error) {
         await client.query('ROLLBACK').catch(() => {});
@@ -419,6 +434,8 @@ export async function importTenantArchiveToPostgres(options: {
         attestationSha256: rootAttestHash.digest('hex'),
         tables: Object.freeze(attestations),
         ...(receipts.count ? { insertReceipts: receipts.count } : {}),
+        ...(views.count ? { savedViews: views.count } : {}),
+        ...(views.leftOut ? { savedViewsLeftOut: views.leftOut } : {}),
       });
     });
   } catch (error) {

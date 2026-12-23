@@ -13,6 +13,7 @@ import type { TenantEnrollment } from './tenantEnrollment.js';
 import type { TenantIntegrations } from './tenantIntegrations.js';
 import type { TenantLook } from './tenantLook.js';
 import type { TenantPreferences } from './tenantPreferences.js';
+import type { TenantSavedViews } from './tenantSavedViews.js';
 import type { TenantReadsService } from './tenantReadsRoute.js';
 import type { TenantTeamService } from './tenantTeamRoute.js';
 import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
@@ -78,6 +79,8 @@ export interface TenantHttpOptions {
   /** Where a member's App-wide picks are kept (tenantPreferences.ts), when the App declares `choose`: the preferences
       store beside the tenant source, or undefined where it holds none (the picks then stay in the browser). */
   readonly preferences?: TenantPreferences;
+  /** Where members keep a list's saved views (tenantSavedViews.ts): the App's database, or nowhere where it holds no store. */
+  readonly savedViews?: TenantSavedViews;
   /** Optional tenant quota policy (default-off when absent; automatically supplied from `policy.quotas` when configured). */
   readonly quotas?: TenantQuotaPolicy;
   /** Optional distributed `CacheStore` for cross-pod per-tenant RPM enforcement. */
@@ -117,6 +120,7 @@ export const TENANT_HTTP_OPTION_KEYS = [
   'authoring',
   'renderLinks',
   'preferences',
+  'savedViews',
   'quotas',
   'quotaCache',
   'quotaMeter',

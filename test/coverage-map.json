@@ -445,6 +445,14 @@
       "browser": true
     },
     {
+      "id": "saved-views",
+      "surface": ["dsl: app: savedViews"],
+      "tests": [
+        { "file": "test/tenant-saved-views.test.ts", "title": "turns saved views off" },
+        { "file": "test/saved-views-http.test.ts" }
+      ]
+    },
+    {
       "id": "multi-step-forms",
       "surface": ["dsl: app: views.*[kind=form].steps"],
       "tests": [

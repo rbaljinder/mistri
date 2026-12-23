@@ -164,6 +164,7 @@ export const ROOT_KEYS = [
   'track',
   'live',
   'comments',
+  'savedViews',
   'flags',
   'audiences',
   'experiments',
@@ -504,6 +505,9 @@ function parseRoot(raw: unknown, where: string, problems: string[], composed?: A
   if (a.comments !== undefined && typeof a.comments !== 'boolean') {
     throw new Error(`${where}: comments is true (record comments at /api/record-comments) or false (the default).`);
   }
+  if (a.savedViews !== undefined && typeof a.savedViews !== 'boolean') {
+    throw new Error(`${where}: savedViews is true (readers save views of a list; the default) or false (no list keeps any).`);
+  }
   const retention = Object.hasOwn(a, 'retention') ? parseAppRetention(a.retention, `${where}: retention`) : undefined;
   /* A path the App's loader compiles (apps.ts); here only its shape, so a typo is named before a compiler is asked. */
   if (a.uiKit !== undefined && (typeof a.uiKit !== 'string' || !/^\.{1,2}\/.+\.(tsx?|jsx?)$/.test(a.uiKit)))
@@ -539,6 +543,7 @@ function parseRoot(raw: unknown, where: string, problems: string[], composed?: A
     ...(a.track === undefined ? {} : { track: a.track as NonNullable<AppDef['track']> }),
     ...(live !== undefined ? { live } : {}),
     ...(a.comments === true ? { comments: true } : {}),
+    ...(a.savedViews === false ? { savedViews: false as const } : {}),
     ...(typeof a.uiKit === 'string' ? { uiKit: a.uiKit } : {}),
     ...(a.branding === undefined
       ? {}

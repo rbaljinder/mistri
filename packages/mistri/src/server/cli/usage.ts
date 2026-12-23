@@ -959,7 +959,8 @@ Verifiable tenant data portability archives — GDPR/SOC2 export, offline verifi
   Platform-owned and global tables are never exported. The receipts of new records sent
   offline go with the archive, so a record sent again after a restore is saved once;
   tenant import refuses a target with no insert-receipts store to keep them in (mistri
-  migrate stores up). verify-archive validates an
+  migrate stores up). The views its members saved go too, where the target keeps
+  a saved-views store. verify-archive validates an
   exported archive JSON file offline against every table digest, byte length, row
   count, root hash, and optional HMAC signature (supporting dual-secret rotation via
   --previous-sign-key-env). Use --against to verify both archives and compare

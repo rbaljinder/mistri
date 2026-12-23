@@ -293,6 +293,7 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
       'pages',
       'resources',
       'retention',
+      'savedViews',
       /* `shortName` (1.0.0-rc.12): what a phone's bar and an installed icon say where the name does not fit. */
       'shortName',
       'sources',
@@ -887,7 +888,8 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // 1.22.3: compare-at strikethrough figure on cards (`cards.was`: 1 entry, 0 new names): 2187/683.
     // Unreleased: explicit opt-in for record comments (`comments`: 1 entry, 1 new name): 2188/684.
     // Unreleased: a theme's `recipes.cards`, a picture card framed or open (1 entry, 1 new name): 2189/685.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2189, names: 685 });
+    // Unreleased: `savedViews`, on the App and on one list (2 entries, 1 new name): 2191/686.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2191, names: 686 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {

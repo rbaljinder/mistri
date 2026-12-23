@@ -1224,6 +1224,12 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | --- | --- | --- | --- |
 | `views.*[kind=list].rowActions` | boolean | Stable | A ⋯ menu at the end of each row with the record's own actions, as its page offers them. A grid only. Used in `examples/apps/lintel/views.ts`. |
 
+## `views.*[kind=list].savedViews`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=list].savedViews` | boolean | Stable | Whether readers may save views of this list (its search, filters, sort and tab, under a name). false offers no Save and keeps none, for a list whose searches should not be stored. Default `true`. |
+
 ## `views.*[kind=list].segment`
 
 | Key | Type | Status | What it does |

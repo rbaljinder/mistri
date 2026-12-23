@@ -53,6 +53,8 @@ export interface Identity {
   emailVerified?: true;
   /** Open sign-up, email not yet proven: the address names nobody (auth.ts Identity). */
   emailUnproven?: true;
+  /** And this App sends mail, so the person can be told to follow the link, and sent another. */
+  emailAsked?: true;
 }
 
 /** Who a revalidated reply is for (reply.ts sendRevalidated): the verified

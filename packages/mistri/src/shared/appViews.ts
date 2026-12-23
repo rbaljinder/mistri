@@ -169,6 +169,7 @@ export const LIST_VIEW_KEYS = [
   'roles',
   'count',
   'tabCounts',
+  'savedViews',
 ] as const;
 /* A sort as the query bar writes one: columns or label paths, each with an optional direction. */
 const SORT_TEXT = /^\s*[A-Za-z_][\w.]*(\s+(asc|desc))?(\s*,\s*[A-Za-z_][\w.]*(\s+(asc|desc))?)*\s*$/i;
@@ -998,6 +999,7 @@ function parseListView(v: Record<string, unknown>, at: string, data: ParsedData)
     ...(v.heading === false ? { heading: false as const } : {}),
     ...(countFlag(v.count, at) === undefined ? {} : { count: countFlag(v.count, at) }),
     ...(tabCountsFlag(v.tabCounts, at) === undefined ? {} : { tabCounts: tabCountsFlag(v.tabCounts, at) }),
+    ...(savedViewsOff(v.savedViews, at) ? { savedViews: false as const } : {}),
   };
 }
 
@@ -1013,6 +1015,13 @@ function tabCountsFlag(value: unknown, at: string): boolean | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== 'boolean') throw new Error(`${at}: "tabCounts" is true or false: whether the tab strip counts each tab.`);
   return value;
+}
+
+/* A list's say on the views its readers save: on by default; false offers no Save and keeps none. */
+function savedViewsOff(value: unknown, at: string): boolean {
+  if (value !== undefined && typeof value !== 'boolean')
+    throw new Error(`${at}: "savedViews" is true (the default) or false: whether readers may save views of this list.`);
+  return value === false;
 }
 
 function parseTabs(raw: unknown, at: string): AppListTab[] {

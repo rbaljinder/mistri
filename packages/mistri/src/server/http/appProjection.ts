@@ -435,14 +435,14 @@ export async function appProjectionRoutes(ctx: RequestContext, source: ResolvedS
   return pageReadRoutes(ctx, source, APP_PAGE_READS);
 }
 
+const appRead = (ctx: RequestContext, source: ResolvedSource) =>
+  appForConnection(ctx.appHosts ?? [], source.connectionId, ctx.registry.list().find((c) => c.id === source.connectionId)?.name)?.app.app;
+
 /** The page-shaping reads in an App: its record anatomy, and its sign-in. */
 const APP_PAGE_READS: PageReadHooks = {
   suggested: (source, schema, table) => defaultPage(source.selectedHost, schema, table),
-  signsIn: (ctx, source) =>
-    Boolean(
-      appForConnection(ctx.appHosts ?? [], source.connectionId, ctx.registry.list().find((c) => c.id === source.connectionId)?.name)?.app
-        .app.auth,
-    ),
+  signsIn: (ctx, source) => Boolean(appRead(ctx, source)?.auth),
+  savesViews: (ctx, source) => appRead(ctx, source)?.savedViews !== false,
 };
 
 /* The rooms of one payload its reader can open: API-only and broken rooms are absent from the browser payload, and an

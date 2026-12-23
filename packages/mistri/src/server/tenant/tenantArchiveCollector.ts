@@ -10,7 +10,8 @@
  * - Never exports `kind: 'platform'` or `kind: 'global'` tables, and fails closed
  *   if a caller explicitly requests a non-tenant-owned or unknown table.
  * - Rejects internal `__mistri_*` tables and unsafe SQL identifiers. An export of every table
- *   adds the tenant's own insert receipts (../../adapters/receipts/archivedInsertReceipts.ts).
+ *   adds the tenant's own insert receipts (../../adapters/receipts/archivedInsertReceipts.ts) and its members' saved
+ *   views (../../adapters/savedViews/tenantSavedViewRows.ts).
  * - Always binds `tenantId` as a parameterized SQL operand (never interpolated).
  * - Enforces bounded per-table and total row ceilings (`413`) to prevent memory
  *   exhaustion on large tenants.
@@ -32,6 +33,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { sharedPgConnections, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { ARCHIVED_RECEIPTS, postgresArchivedReceipts, sqliteArchivedReceipts } from '../../adapters/receipts/archivedInsertReceipts.js';
+import { ARCHIVED_VIEWS, postgresArchivedViews, sqliteArchivedViews } from '../../adapters/savedViews/tenantSavedViewRows.js';
 import type { ResourceOwnership } from './tenantOwnership.js';
 import { buildSignedTenantArchiveManifest, buildTenantArchive, canonicalJson, type TenantArchive } from './tenantArchive.js';
 
@@ -396,7 +398,8 @@ function sqliteReads(
     };
   });
   const receipts = whole ? sqliteArchivedReceipts(db, app, tenantId) : undefined;
-  return inArchiveOrder(receipts ? [...reads, { name: ARCHIVED_RECEIPTS, ...receipts }] : reads);
+  const views = whole ? sqliteArchivedViews(db, app, tenantId) : undefined;
+  return inArchiveOrder([...reads, ...kept(ARCHIVED_RECEIPTS, receipts), ...kept(ARCHIVED_VIEWS, views)]);
 }
 
 async function postgresReads(
@@ -418,15 +421,20 @@ async function postgresReads(
     });
   }
   const receipts = whole ? await postgresArchivedReceipts(client, app, tenantId) : undefined;
-  return inArchiveOrder(receipts ? [...reads, { name: ARCHIVED_RECEIPTS, ...receipts }] : reads);
+  const views = whole ? await postgresArchivedViews(client, app, tenantId) : undefined;
+  return inArchiveOrder([...reads, ...kept(ARCHIVED_RECEIPTS, receipts), ...kept(ARCHIVED_VIEWS, views)]);
 }
+
+/* What the platform keeps of a tenant's, beside its tables and under a name none of them can have. */
+const kept = (name: string, read: Omit<ArchiveRead, 'name'> | undefined): ArchiveRead[] => (read ? [{ name, ...read }] : []);
+const beside = (read: ArchiveRead): boolean => read.name === ARCHIVED_RECEIPTS || read.name === ARCHIVED_VIEWS;
 
 /* By name, as `buildTenantArchive` lists them: a streamed archive has the same root digest. */
 const inArchiveOrder = (reads: ArchiveRead[]): ArchiveRead[] => reads.sort((a, b) => byText(a.name, b.name));
 
-/** The most rows one read may return. Receipts have a limit of their own: they are no rows of the tenant's. */
+/** The most rows one read may return. Receipts and saved views have a limit of their own: they are no rows of the tenant's tables. */
 function readLimit(read: ArchiveRead, limits: { readonly rows: number; readonly perTable: number }, soFar: number): number {
-  return read.name === ARCHIVED_RECEIPTS ? limits.rows : Math.min(limits.perTable, limits.rows - soFar);
+  return beside(read) ? limits.rows : Math.min(limits.perTable, limits.rows - soFar);
 }
 
 function rowLimitError(read: ArchiveRead, tenantId: string, limits: { readonly rows: number; readonly perTable: number }, found: number) {
@@ -543,7 +551,7 @@ export async function collectTenantArchive(options: CollectTenantArchiveOptions)
           }
           return { ...row };
         });
-        if (read.name !== ARCHIVED_RECEIPTS) runningTotal += rows.length;
+        if (!beside(read)) runningTotal += rows.length;
         collectedTables.push({ name: read.name, rows });
       }
     } finally {
@@ -561,7 +569,7 @@ export async function collectTenantArchive(options: CollectTenantArchiveOptions)
         if (res.rows.length > limit) throw rowLimitError(read, tenantId, limits, res.rows.length);
 
         const rows = res.rows.map((row) => ({ ...row }));
-        if (read.name !== ARCHIVED_RECEIPTS) runningTotal += rows.length;
+        if (!beside(read)) runningTotal += rows.length;
         collectedTables.push({ name: read.name, rows });
       }
     });

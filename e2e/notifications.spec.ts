@@ -33,7 +33,7 @@ async function signUp(page: Page, sample: { origin: string; log: () => string },
     data: { name, email, password: 'disposable-notified-member-password' },
   });
   expect(answer.ok(), await answer.text()).toBe(true);
-  await confirmEmail(page.request, sample.log, email);
+  await confirmEmail(page.request, sample, email);
 }
 
 let request = 0;

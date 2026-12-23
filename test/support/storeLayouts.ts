@@ -213,6 +213,14 @@ export const PROVISION: Readonly<Record<string, Provisioners>> = {
       await (await import('../../packages/mistri/src/adapters/assistant/postgresAssistant.js')).provisionPostgresAssistant(url);
     },
   },
+  'saved-views': {
+    sqlite: async (path) => {
+      (await import('../../packages/mistri/src/adapters/savedViews/savedViews.js')).provisionSqliteSavedViews(path);
+    },
+    postgres: async (url) => {
+      await (await import('../../packages/mistri/src/adapters/savedViews/savedViews.js')).provisionPostgresSavedViews(url);
+    },
+  },
   preferences: {
     sqlite: async (path) => {
       (await import('../../packages/mistri/src/adapters/preferences/sqlitePreferences.js')).provisionSqlitePreferences(path);

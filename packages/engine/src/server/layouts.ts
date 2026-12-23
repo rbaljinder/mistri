@@ -20,9 +20,10 @@
  *     table name means different things on different databases and a layout
  *     built for one should not quietly apply to another.
  *
- * Unlike credentials there is no secret here, so there is no permission
- * discipline to enforce — a layout is a preference, and a readable file is
- * the point rather than a risk.
+ * A layout is a preference and holds nothing private. A saved filter is not:
+ * a search is as often as not somebody's name. The files are therefore their
+ * owner's alone (mode 600), and an App with tenants keeps its members' views
+ * in its own database instead and never in here.
  */
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -195,12 +196,13 @@ async function writeLayoutNow(connection: string, table: string, layout: StoredL
   if (Object.keys(forConnection).length) all[connection] = forConnection;
   else delete all[connection];
 
-  await mkdir(dirname(path), { recursive: true });
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   /* Atomic: written beside, renamed over. A crash mid-writeFile left half
      a JSON document where every saved page and filter used to be — and the
      read path then served empty, which the next save made permanent. The
      rename is the commit. */
   const tmp = `${path}.tmp-${process.pid}`;
-  await writeFile(tmp, `${JSON.stringify(all, null, 2)}\n`);
+  /* The owner's alone, and an older file left readable to the machine is replaced by one that is not. */
+  await writeFile(tmp, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600 });
   await rename(tmp, path);
 }

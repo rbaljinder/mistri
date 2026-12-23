@@ -45,7 +45,7 @@ See it in the sample (`examples/apps/lintel/views.ts:150`) (some tabs left out);
 | Key | What it does | Default | Status |
 | --- | --- | --- | --- |
 | `show` | Columns and label paths, 4–7, the name first | the table's columns | Stable |
-| `tabs` | `'segment'`, `{ segment, sort? }` or `{ label: 'All', sort? }`, the first opens; the conditions are the resource's `segments`, and a word no segment declares names a state or group of its machine, or a yes/no column, stored or computed | none | Stable |
+| `tabs`, `savedViews` | `'segment'`, `{ segment, sort? }` or `{ label: 'All', sort? }`, the first opens; the conditions are the resource's `segments`, and a word no segment declares names a state or group of its machine, or a yes/no column, stored or computed; `savedViews: false` offers no **Save view…**, for a list whose searches should not be kept (a search is stored as typed, so it can hold a name), and on the App turns them off for every list. A tenant App keeps each member's in its own database, in the `saved-views` store `mistri migrate stores up` makes, and offers no Save without it | none; on | Stable |
 | `query` | Standing conditions every tab narrows further | none | Stable |
 | `sort` | `'created_on desc'`, or named orders `[{ label, sort }]` as a Sort menu | the key | Stable |
 | `filters`, `filterBar`, `suggest` | Filter boxes; `filterBar: 'rail'` draws counted facets; a path filters by a parent's column (`'account_id.industry_id'`), `{ has: 'opportunity', filter: 'stage' }` by the rows that point at the record, counted as records; `suggest: { title: ['make', 'model'] }` has a text filter offer up to eight values of those columns as the person types, read through their grants | none; a bar | Stable |

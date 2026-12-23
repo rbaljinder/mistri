@@ -49,6 +49,8 @@ const PINNED: Record<string, { file: string; keys: string[] }> = {
       'nav',
       'resources',
       'retention',
+      // Where a tenant App keeps its saved views.
+      'savedViews',
       // rc.12: what a phone's bar and a home screen's icon label say when the name is too long (shared/appModel.ts).
       'shortName',
       'sources',

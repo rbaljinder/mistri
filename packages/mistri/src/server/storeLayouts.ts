@@ -358,6 +358,22 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     },
   },
   {
+    id: 'saved-views',
+    title: "a tenant App's saved views, each member's own",
+    tables: { prefix: '__mistri_app_setting' },
+    current: both(1),
+    read: metaRow('saved-views'),
+    upgrades: {},
+    provision: {
+      sqlite: async (path) => (await import('../adapters/savedViews/savedViews.js')).provisionSqliteSavedViews(path),
+      postgres: async (url) => (await import('../adapters/savedViews/savedViews.js')).provisionPostgresSavedViews(url),
+    },
+    attest: {
+      sqlite: async (db) => (await import('../adapters/savedViews/savedViews.js')).sqliteSavedViewsReady(db),
+      postgres: async (client) => (await import('../adapters/savedViews/savedViews.js')).postgresSavedViewsReady(client),
+    },
+  },
+  {
     id: 'insert-receipts',
     title: 'receipts of new records, so that one a browser sends twice is saved once',
     tables: { prefix: '__mistri_app_setting' },

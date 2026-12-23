@@ -36,6 +36,7 @@ import { BREAKDOWN_BATCH, dispatchResourceReadHttp } from '@mistriwork/engine/se
 import { APP_READS } from '../app/appReads.js';
 import { chosenFor, withChosen } from '../app/appChoices.js';
 import type { TenantPreferences } from './tenantPreferences.js';
+import type { TenantSavedViews } from './tenantSavedViews.js';
 import { TENANT_HTTP_OPTION_KEYS, readSafeReaderName, type TenantHttpOptions } from './tenantHttpOptions.js';
 import { createTenantContexts, lostContext, tenantLeaseFailureCode } from './tenantContexts.js';
 import { arrivalGate, arrivalWidth } from './tenantArrivals.js';
@@ -154,6 +155,7 @@ import { handleTenantWriteRoute } from './tenantHttpWrites.js';
 export function createTenantHttpServer(options: TenantHttpOptions) {
   const raw = tenantOptions(options, TENANT_HTTP_OPTION_KEYS);
   const picks = raw.preferences as TenantPreferences | undefined;
+  const savedViews = raw.savedViews as TenantSavedViews | undefined;
   const integrationSettings = raw.integrations as TenantHttpOptions['integrations'];
   const tokens = raw.tokens as TenantTokenService | undefined;
   const tenantBranding = raw.branding as TenantBrandingService | undefined;
@@ -1006,6 +1008,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               loaders,
               components,
               picks,
+              savedViews,
               tenantBranding,
               tenantDomains,
               domainsRoute,
