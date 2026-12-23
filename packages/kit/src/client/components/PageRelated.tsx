@@ -5,7 +5,7 @@
  * a list offers. Adding refreshes every list, timeline and count on the page.
  */
 import { PresentationSwitch } from './PresentationSwitch.js';
-import { useContext, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ownedBy } from '../requestIdentity.js';
 import type { ResourceClientReply } from '@mistriwork/engine/shared/resourceHttp.js';
@@ -256,6 +256,16 @@ function RelatedList({ section, plan, base, recordKey, onEdit, collapsed, counte
   const queries = useQueryClient();
   const [added, setAdded] = useState(false);
   const createButton = useRef<HTMLButtonElement>(null);
+  /* The Add last pressed: its form may wait on the record's own values, and one that comes after another press, or
+     once the reader has left the page, is not opened over what they are at now. */
+  const adding = useRef(0);
+  const onRecord = JSON.stringify([base.id, recordKey]);
+  useEffect(
+    () => () => {
+      adding.current += 1;
+    },
+    [onRecord],
+  );
   const table = findTable(section.from ?? '') as TableMeta | undefined;
   const columnsOf = () =>
     Array.isArray(section.columns) && section.columns.length ? section.columns : (table?.columns ?? []).map((c) => c.name);
@@ -854,8 +864,9 @@ function RelatedList({ section, plan, base, recordKey, onEdit, collapsed, counte
             onClick={() => {
               if (isCurrent && !isCurrent()) return;
               setAdded(false);
+              const press = (adding.current += 1);
               void createForm().then((form) =>
-                isCurrent && !isCurrent()
+                press !== adding.current || (isCurrent && !isCurrent())
                   ? undefined
                   : (openRelated ?? openRelatedRecord)(table!, form, () => {
                       if (isCurrent && !isCurrent()) return;

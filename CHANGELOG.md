@@ -18,6 +18,14 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 - **Settings panels keep to the newest answer.** Domains, API tokens and custom domains no longer draw an older list over a newer one, or empty what was typed while the last was being saved; a token whose revoke was refused says so; and an integration's "Test connection" shows its own answer rather than the save's, each card keeping what it saved.
 - **An inbox mark, or an assistant's decision, that fails is said**, and the decision's buttons can be pressed again. The inbox's email choice is given back once the new one is read.
 - **A public form shown again sends a fresh challenge.** After `<Activity>` hid it, it sent the token of the widget that had gone, which the provider refuses.
+- **A stream in a generated API client opens again after a dropped network.** The client `mistri api client` writes reopened a stream only when the server had closed it; a lost connection, or a server restarting, ended it for good. It is opened again from its last event, unless `reconnectMs` is 0; a first connection that fails, and a refusal, are still thrown. Leaving the loop closes the connection. Generate the client again to have it.
+- **A generated stream hook tells the newest render.** `onEvent`, `invalidateKeys` and `invalidateOnEvent` were kept from the render that opened the stream, and `lastEventId` from the arguments before.
+- **`TreeSelect` with `checkStrategy: 'cascade'` keeps what a search hides.** Ticking a value found by a search dropped every chosen value out of sight, or chose the whole branch by the one child in sight. A branch a search opened is closed again with it.
+- **Files dropped on an attachments list while others are being sent are sent after them**, where they were ignored with no word.
+- **A related list's Add opens one form, on its own page.** With `prefill`, pressing it twice opened the form twice, and leaving before the record's values came opened it over the next page.
+- **A JSON box is judged by the text on show.** After a reset it kept the last text's problem, or offered Format on text that does not parse.
+- **A bulk redrive in the Console keeps picked what it refused**, and what was picked while it ran. The file tree in `@mistriwork/agent-ui` tells its host once that a directory was opened.
+- **Copy in Settings, for single sign-on and the tenant export, says when the browser refuses it.** The name of who changed a record is asked again after a read of its history was lost on the way.
 
 ## 1.27.1 — 2026-12-23
 

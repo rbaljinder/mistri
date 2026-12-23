@@ -152,9 +152,14 @@ export function TenantDataExport({ basePath = '/api/tenant/export' }: { basePath
   };
 
   const copyValue = async (key: string, value: string) => {
-    if (!navigator.clipboard) return;
-    await navigator.clipboard.writeText(value);
-    setCopiedKey(key);
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      setError('');
+    } catch {
+      setCopiedKey(null);
+      setError(say('common.theBrowserRefusedClipboard'));
+    }
   };
 
   const handleDownload = async () => {

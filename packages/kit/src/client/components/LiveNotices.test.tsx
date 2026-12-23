@@ -199,3 +199,31 @@ test('the tint is drawn only where motion is welcome, and over --t-changed', () 
   expect(block).toMatch(/\.row-changed-1:not\(tr\)/);
   expect(block).toMatch(/color-mix\(in srgb, var\(--changed-hue\) var\(--changed-mix\), var\(--surface\)\)/);
 });
+
+test('a history read lost on the way leaves the next change to be named; one the server refuses is not asked again', async () => {
+  const { liveKeyText } = await import('../liveState.js');
+  // A table of its own: one refused is remembered for as long as the page is.
+  const visit = { id: 'visit', name: 'Visit', columns: [] } as unknown as TableMeta;
+  const change = () => act(() => raiseEditNotice({ table: 'visit', key: liveKeyText(key), kind: 'update', self: false }));
+  const readings = async (error: Error) => {
+    vi.useFakeTimers();
+    api.mockReset();
+    api.mockRejectedValue(error);
+    change();
+    draw(<LiveEditNotice table={visit} recordKey={key} />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByText('Someone changed this visit')).toBeInTheDocument();
+    api.mockResolvedValue({ entries: [{ by: 'Ana Ruiz' }] });
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    change();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+  };
+  await readings(new TypeError('Failed to fetch'));
+  expect(screen.getByText('Ana Ruiz changed this visit')).toBeInTheDocument();
+  cleanup();
+  resetLiveState();
+  resetChangedBy();
+  queryClient.clear();
+  await readings(Object.assign(new Error('Not found'), { status: 404 }));
+  expect(api).toHaveBeenCalledTimes(1);
+});

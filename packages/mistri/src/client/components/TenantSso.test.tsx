@@ -344,3 +344,23 @@ test('a provider being typed is kept when the page is hidden and shown again', a
   await act(async () => rerender(page('visible')));
   expect(screen.getAllByRole('textbox')[0]).toHaveValue('Northwind Okta');
 });
+
+test('a copy the browser refuses is said, and never as "Copied"', async () => {
+  const user = userEvent.setup();
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+  });
+  fetchServer.mockImplementation(async () =>
+    jsonResponse({
+      tenantId: 'north',
+      sp: SP,
+      provider: null,
+      scim: { enabled: false, endpointUrl: SCIM_ENDPOINT, hasToken: false, tokenPrefix: null, rotatedAt: null, domains: [] },
+    }),
+  );
+  render(<TenantSso />);
+  await user.click((await screen.findAllByRole('button', { name: /^Copy/ }))[0]!);
+  expect(await screen.findByText(/refused/i)).toBeInTheDocument();
+  expect(screen.queryByText('Copied')).toBeNull();
+});

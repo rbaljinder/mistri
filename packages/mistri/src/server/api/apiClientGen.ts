@@ -138,6 +138,20 @@ function createStreamTransport(options: ClientOptions) {
     const fetcher = options.fetch ?? globalThis.fetch.bind(globalThis);
     let lastId = typeof wire.headers['Last-Event-ID'] === 'string' ? wire.headers['Last-Event-ID'] : undefined;
     const baseDelay = Math.max(100, wire.reconnectMs ?? 1500);
+    const pause = () =>
+      new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          wire.signal?.removeEventListener('abort', done);
+          resolve();
+        };
+        const timer = setTimeout(done, baseDelay);
+        wire.signal?.addEventListener('abort', done, { once: true });
+      });
+    // Once it has connected, a stream lost on the way (a dropped network, a server on its way back) is opened again
+    // from its last event, as one the server closed is. A first connection that fails is thrown.
+    let opened = false;
+    const again = () => opened && wire.reconnectMs !== 0 && !wire.signal?.aborted;
     for (;;) {
       if (wire.signal?.aborted) return;
       const url = new URL(base + wire.path);
@@ -149,9 +163,20 @@ function createStreamTransport(options: ClientOptions) {
       const headers: Record<string, string> = { accept: 'text/event-stream', authorization: \`Bearer \${token}\` };
       for (const [name, value] of Object.entries(wire.headers)) if (value !== undefined && value !== null) headers[name] = String(value);
       if (lastId) headers['Last-Event-ID'] = lastId;
-      const response = await fetcher(url, { method: wire.method, headers, signal: wire.signal });
+      let response: Response;
+      try {
+        response = await fetcher(url, { method: wire.method, headers, signal: wire.signal });
+      } catch (error) {
+        if (!again()) throw error;
+        await pause();
+        continue;
+      }
       if (!response.ok) {
-        const text = await response.text();
+        const text = await response.text().catch(() => '');
+        if (response.status >= 500 && again()) {
+          await pause();
+          continue;
+        }
         let parsed: unknown = undefined;
         if (text) {
           try {
@@ -163,6 +188,7 @@ function createStreamTransport(options: ClientOptions) {
         throw new ApiError(response.status, parsed);
       }
       if (!response.body) return;
+      opened = true;
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
@@ -171,7 +197,14 @@ function createStreamTransport(options: ClientOptions) {
       let dataLines: string[] = [];
       try {
         for (;;) {
-          const { done, value } = await reader.read();
+          let chunk: Awaited<ReturnType<typeof reader.read>>;
+          try {
+            chunk = await reader.read();
+          } catch (error) {
+            if (!again()) throw error;
+            break;
+          }
+          const { done, value } = chunk;
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
           let nl: number;
@@ -205,20 +238,12 @@ function createStreamTransport(options: ClientOptions) {
           }
         }
       } finally {
+        // A caller that stops reading (a break in its loop) closes the connection, not only its hold on it.
+        void reader.cancel().catch(() => undefined);
         reader.releaseLock();
       }
       if (wire.signal?.aborted || wire.reconnectMs === 0) return;
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, baseDelay);
-        wire.signal?.addEventListener(
-          'abort',
-          () => {
-            clearTimeout(timer);
-            resolve();
-          },
-          { once: true },
-        );
-      });
+      await pause();
     }
   };
 }

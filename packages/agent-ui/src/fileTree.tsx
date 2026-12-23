@@ -225,14 +225,15 @@ function FileTreeList({
   const rows = useMemo(() => flattenVisible(filtered, expanded, query.trim().length > 0), [filtered, expanded, query]);
 
   const toggleDir = (path: string) => {
+    const nowOpen = !expanded.has(path);
     setExpanded((prev) => {
       const next = new Set(prev);
-      const nowOpen = !next.has(path);
       if (nowOpen) next.add(path);
       else next.delete(path);
-      onToggleDirectory?.(path, nowOpen);
       return next;
     });
+    // Told here, not from the updater, which React may run twice or during a render.
+    onToggleDirectory?.(path, nowOpen);
   };
 
   const selectFile = (path: string) => {

@@ -197,3 +197,22 @@ test('a file on a tenant lease is saved from the lease, never followed to the fi
   expect(screen.queryByRole('button', { name: 'repro-steps.txt' })).toBeNull();
   expect(fetched).not.toHaveBeenCalled();
 });
+
+test('files dropped while others are being sent wait their turn, and are said with them', async () => {
+  const answers: Array<() => void> = [];
+  const send = vi.fn((_picked: File) => new Promise<null>((resolve) => answers.push(() => resolve(null))));
+  render(<AttachmentList items={[]} emptyText="" upload={{ label: 'Attach file', maxBytes: 1 << 20, send }} />);
+  const list = document.querySelector('.attachments')!;
+  const drop = (name: string) => fireEvent.drop(list, { dataTransfer: { types: ['Files'], files: [file(name, 3)] } });
+  drop('a.txt');
+  drop('b.txt');
+  // One at a time, as a pick of several is sent.
+  expect(send).toHaveBeenCalledTimes(1);
+  await act(async () => answers[0]!());
+  expect(send.mock.calls.map(([picked]) => picked.name)).toEqual(['a.txt', 'b.txt']);
+  await act(async () => answers[1]!());
+  expect(screen.getByRole('status')).toHaveTextContent('Attached 2 files');
+  drop('c.txt');
+  expect(send).toHaveBeenCalledTimes(3);
+  await act(async () => answers[2]!());
+});

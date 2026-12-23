@@ -521,7 +521,7 @@ function Outcome({ code }: { code: string | null }) {
   );
 }
 
-/** Redrive one row or a selection, one after another; what was refused is said with its reason. */
+/** Redrive one row or a selection, one after another; what was refused is said with its reason, what went is answered. */
 function useRedrive(request: ConsoleRequest, after: () => void) {
   const [busy, setBusy] = useState<string>();
   const [said, setSaid] = useState<{ ok: boolean; text: string }>();
@@ -535,19 +535,20 @@ function useRedrive(request: ConsoleRequest, after: () => void) {
   const redrive = async (rows: ReadonlyArray<Work['redrive']>, mark: string) => {
     setBusy(mark);
     setSaid(undefined);
-    let done = 0;
+    const went: Array<Work['redrive']> = [];
     let refusal: unknown;
     for (const row of rows) {
       try {
         await request(row.path, row.body);
-        done++;
+        went.push(row);
       } catch (error) {
         refusal ??= error;
       }
-      if (!live.current) return;
+      if (!live.current) return went;
     }
-    if (!live.current) return;
+    if (!live.current) return went;
     setBusy(undefined);
+    const done = went.length;
     if (refusal === undefined) setSaid({ ok: true, text: rows.length === 1 ? say('redriven') : say('redrivenSome', { count: done }) });
     else
       setSaid({
@@ -555,6 +556,7 @@ function useRedrive(request: ConsoleRequest, after: () => void) {
         text: done ? say('redrivenPartly', { done, refused: rows.length - done, reason: refusalText(refusal) }) : refusalText(refusal),
       });
     after();
+    return went;
   };
   return { busy, said, redrive };
 }
@@ -577,6 +579,7 @@ function useSelection(ids: readonly string[]) {
       }),
     all: () => setPicked((previous) => (previous.size === ids.length ? new Set() : new Set(ids))),
     clear: () => setPicked(new Set()),
+    drop: (gone: readonly string[]) => setPicked((previous) => new Set([...previous].filter((id) => !gone.includes(id)))),
   };
 }
 
@@ -831,7 +834,7 @@ function WorkStream({
             void redrive(
               picked.map((row) => row.redrive),
               'bulk',
-            ).then(selection.clear)
+            ).then((went) => selection.drop(picked.filter((row) => went.includes(row.redrive)).map((row) => row.key)))
           }
         />
       </div>
