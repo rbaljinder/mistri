@@ -7,6 +7,8 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { ANSI_STYLE, Serial, type AggregateRequest, type CteRequest, type ScopedReads } from '@mistriwork/engine/adapters/adapter.js';
 import { createScopedReads } from '@mistriwork/engine/adapters/scoped/scopedReads.js';
 import { schemaFingerprint, sqliteParams, toJsonSafe, withBytes } from '@mistriwork/engine/adapters/sqlite.js';
+import { KeptReads } from '@mistriwork/engine/adapters/sqliteKeptReads.js';
+import { sayUnkept, type ReadOwner } from '@mistriwork/engine/adapters/readWitness.js';
 import { readSqliteReadCatalog } from '@mistriwork/engine/adapters/scoped/sqliteScopeCatalog.js';
 import { mapScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
 import { snapshotRowScope, type RowScope } from '@mistriwork/engine/shared/rowScope.js';
@@ -214,6 +216,13 @@ export function openSqliteTenantReadSource(
       }
       definitions ??= ddl;
     };
+    /* What this file's reads answered, until it changes (sqliteKeptReads.ts), and what a finished answer made of them
+       is told it saw (tenantKeptAnswers.ts). A scope and its tenant are in a statement's own text and values, so rows
+       are only ever found by the question they answered. The file's version is read in the read's own transaction,
+       after its membership was proved; a kept answer's is asked in its turn, as any read is, never between another's
+       statements. */
+    const keeper: ReadOwner = Object.freeze({ stillStands: (state: object) => invoke(undefined, () => rowsKept.stillStands(state), true) });
+    const rowsKept = new KeptReads(db, keeper);
     /* A field report measured a whole catalog scan inside every read. Any DDL
        on either schema moves its schema_version, so while the pair is the one
        the last full pass judged, nothing it judged can have changed: the scan
@@ -228,6 +237,8 @@ export function openSqliteTenantReadSource(
       attested = undefined;
       attestCatalog(seen);
       attested = seen;
+      // Which relations are never kept is learnt here, where the catalog is being read anyway: a warm read reads none of it.
+      rowsKept.learn();
     };
 
     // Construction must fail before publishing a capability, and close its
@@ -286,7 +297,10 @@ export function openSqliteTenantReadSource(
     };
     // Snapshot all arguments before the first queue wait. Failures are local to
     // this read; the serialized source still drains subsequent accepted work.
-    const invoke = <A, R>(input: A, work: (captured: A) => R | Promise<R>): Promise<R> => {
+    /* `told`: every statement of the work says for itself what it saw (`scoped`). Any other is read here directly, and
+       no finished answer is kept that was made of it. */
+    const invoke = <A, R>(input: A, work: (captured: A) => R | Promise<R>, told = false): Promise<R> => {
+      if (!told) sayUnkept();
       let value: A;
       try {
         active();
@@ -384,6 +398,7 @@ export function openSqliteTenantReadSource(
       assertPublicResolved(value, resolved, instant);
       active();
     };
+    const columnsOf = new WeakMap<object, string[]>();
     // One compiled reader per admitted scope. Every call first revalidates the
     // principal it was bound for, tenant or platform, in its own snapshot.
     const scoped = (scope: RowScope): ScopedReads => {
@@ -391,11 +406,19 @@ export function openSqliteTenantReadSource(
       return mapAppScopedReads(
         createScopedReads(physicalSchema, physicalScope, ANSI_STYLE, async (sql, hint) => {
           const started = performance.now();
-          const statement = db.prepare(sql.text);
-          statement.setReadBigInts(true);
-          const rows = statement.all(...sqliteParams(sql.params)) as Record<string, unknown>[];
+          const params = sqliteParams(sql.params);
+          const rows = await rowsKept.through(sql.text, params, () => {
+            const statement = db.prepare(sql.text);
+            statement.setReadBigInts(true);
+            const read = statement.all(...params) as Record<string, unknown>[];
+            columnsOf.set(
+              read,
+              statement.columns().map((column) => column.name),
+            );
+            return read;
+          });
           return {
-            columns: statement.columns().map((column) => column.name),
+            columns: [...columnsOf.get(rows)!],
             rows: rows.map(hint?.binary ? withBytes : toJsonSafe),
             ms: Math.round(performance.now() - started),
             sql,
@@ -407,10 +430,14 @@ export function openSqliteTenantReadSource(
     const bind = (scope: RowScope, revalidate: () => void): ScopedReads => {
       const reads = scoped(scope);
       const run = <A extends unknown[], R>(args: A, work: (...args: A) => Promise<R>) =>
-        invoke(args, (capturedArgs) => {
-          revalidate();
-          return work(...capturedArgs);
-        });
+        invoke(
+          args,
+          (capturedArgs) => {
+            revalidate();
+            return work(...capturedArgs);
+          },
+          true,
+        );
       return Object.freeze({
         query: (request) => run([request], reads.query),
         count: (table, filter, limit) => run([table, filter, limit], reads.count),
@@ -507,6 +534,8 @@ export function openSqliteTenantReadSource(
       },
       // Nothing is fenced here, so nothing rides a wave.
       lastWave: () => {},
+      // A look is a function call here, so none is sent ahead.
+      lookAhead: () => {},
       readPlatformMembership: (lookup: PlatformMembershipLookup) =>
         invoke(lookup, (query) => readSqlitePlatformMembershipSnapshot(db, owner, query)),
       readMembershipsWithPlatform: (lookup: TenantMembershipListLookup, platform: PlatformMembershipLookup) =>

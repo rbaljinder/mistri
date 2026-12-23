@@ -198,8 +198,10 @@ every commit another connection makes, and forgets everything when it has
 (`adapters/sqliteKeptReads.ts`). A statement that reads the clock, chance, a
 view or a virtual table is never kept, and rows are kept from the second time
 they are asked for. It holds 8 MB at most for a connection. Where every read
-follows a commit it costs a few microseconds a read. A read under a row scope or a
-tenant's snapshot goes by its own path and is not kept.
+follows a commit it costs a few microseconds a read. A tenant App's rows on
+SQLite are kept the same way, under the statement that holds their tenant and
+scope. A read under a row scope in an App of one database goes by its own path
+and is not kept.
 
 PostgreSQL's rows are kept until anyone on the server commits a write
 (`adapters/postgresKeptReads.ts`): `pg_current_snapshot()` says so, at the
@@ -222,8 +224,8 @@ person it was not made for, so what it was made from is recorded, not assumed:
 - **The reader.** It is kept under the grant and the served catalog, by
   identity: the objects the server already hands to everyone it serves alike.
   An App with a row policy, a read audit, records opened by their key, a search
-  engine or a person's own token keeps none, and a tenant App has a reader of
-  its own. An answer that asked who `me` is, is not kept.
+  engine or a person's own token keeps none; a tenant App's reader is said
+  below. An answer that asked who `me` is, is not kept.
 - **The data.** Each read says which state of its database it saw
   (`adapters/readWitness.ts`), and every one is looked at again before the
   answer is given. An adapter that cannot say, such as an HTTP source or a
@@ -278,11 +280,47 @@ A page whose answers are kept costs one look, whatever it shows; one asked
 just after a commit is read again whole, and gains what it did before.
 
 On SQLite without the kept rows, which is about what a page asked just after a commit
-costs, the four pages were 32 to 36% under 1.26.0 in a run of their own. A
-tenant App on PostgreSQL already compiled against captured catalogs, and is
-where it was (`scripts/capacity-harness.mjs`, 25 people: 3.9 ms before, 3.8 ms
-after). What is left of a page is spread thin: no function is over 6% of a
+costs, the four pages were 32 to 36% under 1.26.0 in a run of their own. What is left of a page is spread thin: no function is over 6% of a
 dashboard.
+
+### A tenant App's answers
+
+A tenant App keeps the finished answer of a member's list, count, breakdown or
+batch of them too (`server/tenant/tenantKeptAnswers.ts`). Every check is made on
+every request as before: the session, the membership, the row policy and the
+fence before anything leaves. Only the rows and the work on them are what is not
+done again.
+
+- **The reader** is the composed row scope, which holds the tenant, with the
+  grant, the served catalog, the zone and the locale. No person is in it unless
+  the policy's rows name one, so colleagues under one role share an answer and
+  two people whose rows differ do not.
+- **The data.** On PostgreSQL the look at `pg_current_snapshot()` is asked on the
+  request's own snapshot, so what an answer is said to have seen is what it saw.
+  Asked again, the look leaves in one message with the membership, which is then
+  the release fence as well: one round trip, as the reads were.
+- **What it costs where it is no use.** A look that finds a commit is one round
+  trip more, before the reads. After six of those in a row nothing is looked for
+  or kept for a quarter of a second, doubling to 8 seconds.
+
+Not kept: a page's first boot and its entry, a composed record page, the inbox,
+an export, anything in the platform realm or on a support visit, and every read
+of an App with a search engine, of a role whose reads are audited, or of a
+database with replicas.
+
+CPU per request on one 4-core container, the client in the same process and so
+counted in it, nothing written while it ran; each asked 150 times first.
+PostgreSQL 16 beside the server is Ignition with 5,000 more leads; SQLite is one
+table of 5,000 rows:
+
+| Request | PostgreSQL, before | After | SQLite, before | After |
+| --- | --- | --- | --- | --- |
+| A list | 8.6 ms | 5.8 ms | 7.2 ms | 5.7 ms |
+| Three counts | 7.0 ms | 5.2 ms | 6.3 ms | 4.2 ms |
+| A dashboard's breakdowns (six; three on SQLite) | 10.8 ms | 6.2 ms | 10.6 ms | 3.7 ms |
+
+The six breakdowns were waited for 14.1 ms and are now 5.7. What is left is the
+checks, which is the point of them.
 
 ## The load harness's flags
 

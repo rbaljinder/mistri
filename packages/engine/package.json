@@ -126,6 +126,10 @@
       "mistri-built": "./dist/adapters/poolRuntime.js",
       "default": "./src/adapters/poolRuntime.ts"
     },
+    "./adapters/readWitness.js": {
+      "mistri-built": "./dist/adapters/readWitness.js",
+      "default": "./src/adapters/readWitness.ts"
+    },
     "./adapters/registry.js": {
       "mistri-built": "./dist/adapters/registry.js",
       "default": "./src/adapters/registry.ts"
@@ -149,6 +153,10 @@
     "./adapters/postgresCatalogDigest.js": {
       "mistri-built": "./dist/adapters/postgresCatalogDigest.js",
       "default": "./src/adapters/postgresCatalogDigest.ts"
+    },
+    "./adapters/postgresKeptReads.js": {
+      "mistri-built": "./dist/adapters/postgresKeptReads.js",
+      "default": "./src/adapters/postgresKeptReads.ts"
     },
     "./adapters/postgresMaintenance.js": {
       "mistri-built": "./dist/adapters/postgresMaintenance.js",
@@ -221,6 +229,10 @@
     "./adapters/sqlite.js": {
       "mistri-built": "./dist/adapters/sqlite.js",
       "default": "./src/adapters/sqlite.ts"
+    },
+    "./adapters/sqliteKeptReads.js": {
+      "mistri-built": "./dist/adapters/sqliteKeptReads.js",
+      "default": "./src/adapters/sqliteKeptReads.ts"
     },
     "./adapters/statementControl.js": {
       "mistri-built": "./dist/adapters/statementControl.js",

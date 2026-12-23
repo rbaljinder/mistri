@@ -293,7 +293,8 @@ for (const { dialect, skip } of TENANT_DIALECTS)
        `readDueTimers`: a machine timer's due records across the active tenants, each with its row's tenant.
        `assertPublicCurrent`/`bindPublicReads`/`resolvePublic`: a public page's reads, and `bindIntakeReads` an intake
        submission's lookup read as that visitor; `readTenantAddresses`: a tenant's
-       own addresses (G75); `readSandboxes`/`readSandboxClocks`: which tenants are sandboxes, and their clocks (G47). */
+       own addresses (G75); `readSandboxes`/`readSandboxClocks`: which tenants are sandboxes, and their clocks (G47);
+       `lookAhead`: whether the database moved, asked early so a kept answer waits for it less. It reads no row. */
       assert.deepEqual(Object.keys(source).sort(), [
         'assertCurrent',
         'assertPlatformCurrent',
@@ -308,6 +309,7 @@ for (const { dialect, skip } of TENANT_DIALECTS)
         'bindSupportReads',
         'close',
         'lastWave',
+        'lookAhead',
         'ownership',
         'readActiveTenants',
         'readBranding',

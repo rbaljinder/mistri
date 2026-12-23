@@ -66,6 +66,15 @@ function deferred() {
 
 /** Ignition served in this process, two dealer admins each in their own dealership; through `relay` when it is given. */
 async function deploy(t: TestContext, relay?: LatencyProxy) {
+  /* What a request costs that is worked out. A finished answer asked again is one look instead, and one that finds
+     another file's commit costs a flight more (tenantKeptAnswers.ts): tenant-kept-answers.test.ts counts those, with
+     the server to itself. */
+  const keeping = process.env.MISTRI_PG_KEPT_READS;
+  process.env.MISTRI_PG_KEPT_READS = 'off';
+  t.after(() => {
+    if (keeping === undefined) delete process.env.MISTRI_PG_KEPT_READS;
+    else process.env.MISTRI_PG_KEPT_READS = keeping;
+  });
   const lending = await openIgnitionLending(t, 'postgres', { events: true });
   const directory = mkdtempSync(join(tmpdir(), 'mistri-tenant-statements-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));

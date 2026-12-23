@@ -38,19 +38,30 @@ import { sayRead, sayUnkept, type ReadOwner } from './readWitness.js';
 import { cancellation, onCancel, StatementStopped } from './statementControl.js';
 
 const SNAPSHOT = `CASE WHEN pg_is_in_recovery() THEN NULL ELSE pg_current_snapshot()::text || ' ' || pg_postmaster_start_time()::text END AS snapshot`;
-const LOOK = `SELECT ${SNAPSHOT}`;
+export const LOOK = `SELECT ${SNAPSHOT}`;
+
+const ELSEWHERE = `WITH RECURSIVE elsewhere(oid) AS (
+    SELECT oid FROM pg_class WHERE relkind = 'f'
+    UNION SELECT i.inhparent FROM pg_inherits i JOIN elsewhere e ON i.inhrelid = e.oid)`;
+const OWN = `version() ~ '^PostgreSQL [0-9.]+(devel|beta[0-9]+|rc[0-9]+)? ' AND NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'citus')`;
+const RELATIONS = `FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_am a ON a.oid = c.relam
+      WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')`;
+const UNSEEN = `(c.relkind IN ('v', 'S') OR (c.relkind IN ('r', 'm') AND a.amname <> 'heap') OR c.oid IN (SELECT oid FROM elsewhere))`;
 
 /* A look that also says which names no kept statement may say: what a name stands for changes by a commit too, so once a snapshot. */
-const LOOK_AT_NAMES = `WITH RECURSIVE elsewhere(oid) AS (
-    SELECT oid FROM pg_class WHERE relkind = 'f'
-    UNION SELECT i.inhparent FROM pg_inherits i JOIN elsewhere e ON i.inhrelid = e.oid)
-  SELECT ${SNAPSHOT},
-    version() ~ '^PostgreSQL [0-9.]+(devel|beta[0-9]+|rc[0-9]+)? ' AND NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'citus') AS own,
-    ARRAY(SELECT DISTINCT lower(c.relname::text) FROM pg_class c
-      JOIN pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_am a ON a.oid = c.relam
-      WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-        AND (c.relkind IN ('v', 'S') OR c.relrowsecurity OR (c.relkind IN ('r', 'm') AND a.amname <> 'heap')
-          OR c.oid IN (SELECT oid FROM elsewhere))) AS unseen`;
+const LOOK_AT_NAMES = `${ELSEWHERE}
+  SELECT ${SNAPSHOT}, ${OWN} AS own,
+    ARRAY(SELECT DISTINCT lower(c.relname::text) ${RELATIONS} AND (c.relrowsecurity OR ${UNSEEN})) AS unseen`;
+
+/**
+ * The same names, for an owner that attests its own catalog and so asks once for each (tenantKeptAnswers.ts): the
+ * tables under row security apart and qualified, since it knows whose policy is on them. Safe on any server and
+ * inside any transaction, as a look is not: one without the function would fail everything else on it.
+ */
+export const NAMES = `${ELSEWHERE}
+  SELECT ${OWN} AND NOT pg_is_in_recovery() AND to_regprocedure('pg_catalog.pg_current_snapshot()') IS NOT NULL AS own,
+    ARRAY(SELECT DISTINCT lower(c.relname::text) ${RELATIONS} AND ${UNSEEN}) AS unseen,
+    ARRAY(SELECT n.nspname || '.' || c.relname ${RELATIONS} AND c.relrowsecurity) AS secured`;
 
 const ENTRIES = 512;
 const WEIGHT_EACH = 512 * 1024;
@@ -151,6 +162,12 @@ const namesIn = (text: string): string[] =>
   (text.toLowerCase().match(/"(?:[^"]|"")*"|[\p{L}\p{N}_$]+/gu) ?? []).map((name) =>
     name[0] === '"' ? name.slice(1, -1).replaceAll('""', '"') : name,
   );
+
+/** Whether a statement reads rows and nothing else, none of them under a name in `unseen`. */
+export const readsRowsBut = (text: string, unseen: ReadonlySet<string>): boolean =>
+  readsRowsAlone(text) && !(unseen.size && namesIn(text).some((name) => unseen.has(name)));
+/** Whether every one of a statement's values is plain and says no moment. */
+export const valuesAreSaid = (values: readonly unknown[]): boolean => values.every((value) => said(value) !== undefined);
 
 /** The bytes a value holds, roughly; past any bound for one a reader could change under another (a parsed `jsonb`). */
 function weightOf(value: unknown): number {

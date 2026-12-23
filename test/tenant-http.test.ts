@@ -5193,6 +5193,7 @@ test("every method of the tenant read and write sources is answered by a cross-t
         'withBoundedReads reads a context on one snapshot and rides its fence on the message that ends it',
       ],
       lastWave: ['postgres-bounded-reads.test.ts', 'a bounded read asked after the last wave is refused, and the request with it'],
+      lookAhead: ['tenant-kept-answers.test.ts', "is never another tenant's, another role's or another person's rows"],
       readPlatformMembership: platformRead,
       readMembershipsWithPlatform: [
         'tenant-marks.test.ts',
