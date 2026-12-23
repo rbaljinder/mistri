@@ -216,6 +216,13 @@ export function openSqliteTenantReadSource(
       }
       definitions ??= ddl;
     };
+    /* What this file's reads answered, until it changes (sqliteKeptReads.ts), and what a finished answer made of them
+       is told it saw (tenantKeptAnswers.ts). A scope and its tenant are in a statement's own text and values, so rows
+       are only ever found by the question they answered. The file's version is read in the read's own transaction,
+       after its membership was proved; a kept answer's is asked in its turn, as any read is, never between another's
+       statements. */
+    const keeper: ReadOwner = Object.freeze({ stillStands: (state: object) => invoke(undefined, () => rowsKept.stillStands(state), true) });
+    const rowsKept = new KeptReads(db, keeper);
     /* A field report measured a whole catalog scan inside every read. Any DDL
        on either schema moves its schema_version, so while the pair is the one
        the last full pass judged, nothing it judged can have changed: the scan
@@ -230,6 +237,8 @@ export function openSqliteTenantReadSource(
       attested = undefined;
       attestCatalog(seen);
       attested = seen;
+      // Which relations are never kept is learnt here, where the catalog is being read anyway: a warm read reads none of it.
+      rowsKept.learn();
     };
 
     // Construction must fail before publishing a capability, and close its
@@ -389,13 +398,6 @@ export function openSqliteTenantReadSource(
       assertPublicResolved(value, resolved, instant);
       active();
     };
-    /* What this file's reads answered, until it changes (sqliteKeptReads.ts), and what a finished answer made of them
-       is told it saw (tenantKeptAnswers.ts). A scope and its tenant are in a statement's own text and values, so rows
-       are only ever found by the question they answered. The file's version is read in the read's own transaction,
-       after its membership was proved; a kept answer's is asked in its turn, as any read is, never between another's
-       statements. */
-    const keeper: ReadOwner = Object.freeze({ stillStands: (state: object) => invoke(undefined, () => rowsKept.stillStands(state), true) });
-    const rowsKept = new KeptReads(db, keeper);
     const columnsOf = new WeakMap<object, string[]>();
     // One compiled reader per admitted scope. Every call first revalidates the
     // principal it was bound for, tenant or platform, in its own snapshot.
