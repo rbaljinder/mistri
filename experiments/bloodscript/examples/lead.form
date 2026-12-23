@@ -1,5 +1,0 @@
-form lead {
-  "Tell us about {vehicle.title}"
-  field email: text required true
-  field phone: text?
-}

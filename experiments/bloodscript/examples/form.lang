@@ -1,9 +1,0 @@
-language form
-start top
-
-// A form.
-top form = name:name body:{part}
-
-// One thing asked.
-part field = name:name ":" of:type [required when:expr]
-part = value:expr

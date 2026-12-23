@@ -1,6 +1,0 @@
-/// What a compiled page draws into. `bs.mjs` copies it beside each page it builds.
-Package {
-    name: "bloodscript-page"
-    src: "."
-    caps: []
-}

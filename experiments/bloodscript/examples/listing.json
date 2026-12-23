@@ -1,8 +1,0 @@
-{
-  "vehicle": {
-    "id": 127, "title": "Corolla LE <hybrid>", "year": 2024, "priceCents": 1234500, "currency": "USD",
-    "mileage": 48210, "rating": 4.65, "note": "One owner & \"garage kept\"", "features": ["AWD", "Heated seats"],
-    "photos": [{ "url": "/photos/1.jpg", "alt": "Front" }, { "url": "/photos/2.jpg" }]
-  },
-  "saved": false
-}
