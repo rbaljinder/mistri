@@ -7,6 +7,7 @@
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@mistriwork/ui/Button.js';
+import { readFoot, toFoot, type Foot } from '@mistriwork/ui/foot.js';
 import { Badge, type BadgeTone as Tone } from '@mistriwork/ui/HeroBlocks.js';
 import { Select } from '@mistriwork/ui/Select.js';
 import { TextField } from '@mistriwork/ui/TextField.js';
@@ -374,8 +375,10 @@ export function TerminalOutput({
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(DEFAULT_VIEWPORT_HEIGHT);
   const bodyRef = useRef<HTMLPreElement | null>(null);
+  const foot = useRef<Foot>({ at: autoFollow, top: 0 });
 
   useEffect(() => {
+    foot.current.at = autoFollow;
     setFollowing(autoFollow);
   }, [autoFollow]);
 
@@ -421,16 +424,15 @@ export function TerminalOutput({
 
   useEffect(() => {
     if (!following || !bodyRef.current) return;
-    bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+    toFoot(bodyRef.current, foot.current);
   }, [following, filteredLines.length]);
 
   const handleScroll = useCallback(() => {
     const el = bodyRef.current;
     if (!el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     if (el.clientHeight > 0) setViewportHeight(el.clientHeight);
     setScrollTop(el.scrollTop);
-    if (distanceFromBottom > rowHeight * 2) {
+    if (!readFoot(el, foot.current, rowHeight * 2)) {
       setFollowing(false);
     } else if (autoFollow) {
       setFollowing(true);
@@ -438,9 +440,10 @@ export function TerminalOutput({
   }, [autoFollow, rowHeight]);
 
   const jumpToTail = useCallback(() => {
+    foot.current.at = true;
     setFollowing(true);
     if (bodyRef.current) {
-      bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+      toFoot(bodyRef.current, foot.current);
       setScrollTop(bodyRef.current.scrollTop);
     }
   }, []);

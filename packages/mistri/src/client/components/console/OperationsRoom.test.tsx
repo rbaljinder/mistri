@@ -465,3 +465,35 @@ test('recent readings and bounded redrive preview use only granted visible jobs 
   expect(preview).toHaveTextContent('already took effect');
   expect(request.mock.calls.every(([path, body]) => !body && !path.includes('/deliveries') && !path.includes('/redrive'))).toBe(true);
 });
+
+test('after a bulk redrive the rows it refused, and those picked while it ran, are still picked', async () => {
+  const jobs = ['one', 'two', 'three'].map((name, at) => ({ ...deadJob, id: `job-${at + 1}`, job: name }));
+  const waiting: Array<() => void> = [];
+  const request = operations({
+    '/operations/depot/jobs/redrive': (body) =>
+      new Promise((resolve, reject) =>
+        waiting.push(() =>
+          (body as { id: string }).id === 'job-2'
+            ? reject(new ConsoleFailure('not_redrivable', 'Console operation unavailable.'))
+            : resolve({}),
+        ),
+      ),
+    '/operations/depot/jobs/attempts': () => ({ attempts: [] }),
+    '/operations/depot/jobs': () => ({ jobs }),
+  });
+  render(<OperationsPanel request={request as ConsoleRequest} appId="depot" choose={vi.fn()} />);
+  const box = (name: string) => screen.getByRole('checkbox', { name: new RegExp(`${name}$`) });
+  await screen.findByRole('button', { name: 'one' });
+  fireEvent.click(box('one'));
+  fireEvent.click(box('two'));
+  fireEvent.click(screen.getByRole('button', { name: 'Redrive 2' }));
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  fireEvent.click(box('three'));
+  waiting[0]!();
+  await waitFor(() => expect(waiting).toHaveLength(2));
+  waiting[1]!();
+  await screen.findByText(/Only dead or unknown work can be redriven/);
+  await waitFor(() => expect(box('one')).not.toBeChecked());
+  expect(box('two')).toBeChecked();
+  expect(box('three')).toBeChecked();
+});

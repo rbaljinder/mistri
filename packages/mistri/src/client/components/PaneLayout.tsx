@@ -265,9 +265,11 @@ export function PaneLayout({
         setDraggingPane(null);
         removeHostListener(window, 'pointermove', onMove);
         removeHostListener(window, 'pointerup', onUp);
+        removeHostListener(window, 'pointercancel', onUp);
       };
       addHostListener(window, 'pointermove', onMove);
       addHostListener(window, 'pointerup', onUp);
+      addHostListener(window, 'pointercancel', onUp);
     },
     [resizable, mobile, sidebarWidth, contextWidth, minSidebarWidth, maxSidebarWidth, minContextWidth, maxContextWidth],
   );

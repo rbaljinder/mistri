@@ -96,13 +96,21 @@ export function AttachmentList({ items, emptyText, empty, upload }: AttachmentLi
   /* Where focus goes back to once a preview closes: the name that opened it. */
   const back = useRef<HTMLElement | null>(null);
 
+  /* Files dropped while others are being sent wait their turn: the drop area stands, and a drop on it that did nothing
+     read as taken. */
+  const waiting = useRef<File[]>(undefined);
   const take = async (files: File[]) => {
-    if (!upload || busy || !files.length) return;
+    if (!upload || !files.length) return;
+    if (waiting.current) {
+      waiting.current.push(...files);
+      return;
+    }
+    const queue = (waiting.current = [...files]);
     setBusy(true);
     setSaid(undefined);
     const attached: string[] = [];
     const refused: string[] = [];
-    for (const file of files) {
+    for (let file = queue.shift(); file; file = queue.shift()) {
       if (file.size > upload.maxBytes) {
         refused.push(say('isOverTheLimit', { name: file.name, maxBytes: formatBytes(upload.maxBytes) }));
         continue;
@@ -111,6 +119,7 @@ export function AttachmentList({ items, emptyText, empty, upload }: AttachmentLi
       if (why) refused.push(why);
       else attached.push(file.name);
     }
+    waiting.current = undefined;
     setBusy(false);
     if (refused.length) setSaid({ text: refused.join(' '), error: true });
     else

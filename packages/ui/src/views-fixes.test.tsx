@@ -285,6 +285,29 @@ describe('AccountSettingsView', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('could not be created');
   });
 
+  it('keeps what is typed and what was just revoked when the host hands over the same facts as new objects', async () => {
+    let refuse: (reason: Error) => void = () => {};
+    const view = () => (
+      <AccountSettingsView
+        layout="stacked"
+        profile={{ name: 'Ana Reyes', email: 'ana@example.com' } as never}
+        sessions={[{ id: 's1', client: 'Firefox', deviceType: 'laptop', current: false } as never]}
+        onRevokeSession={() => new Promise((_, reject) => (refuse = reject))}
+      />
+    );
+    const { container, rerender } = render(view());
+    const name = () => [...container.querySelectorAll('input')].find((each) => each.value.startsWith('Ana'))!;
+    fireEvent.input(name(), { target: { value: 'Ana Reyes-Ortiz' } });
+    fireEvent.click([...container.querySelectorAll('button')].find((each) => /revoke/i.test(each.textContent ?? ''))!);
+    expect(container.textContent).not.toContain('Firefox');
+    rerender(view());
+    expect(name().value).toBe('Ana Reyes-Ortiz');
+    expect(container.textContent).not.toContain('Firefox');
+    refuse(new Error('no'));
+    await settled();
+    expect(container.textContent).toContain('Firefox');
+  });
+
   it('says Copied only when the clipboard took the secret', async () => {
     const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     try {

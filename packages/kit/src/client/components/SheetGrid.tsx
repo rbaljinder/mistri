@@ -98,6 +98,10 @@ function mapColumnSpec(colName: string, meta: ColumnMeta | undefined, editable: 
   };
 }
 
+/** A range's worth of nothing, to clear it with. */
+const emptyRange = (range: { top: number; bottom: number; left: number; right: number }) =>
+  Array.from({ length: range.bottom - range.top + 1 }, () => Array.from({ length: range.right - range.left + 1 }, () => ''));
+
 function cellKey(rowIndex: number, colIndex: number): string {
   return `${rowIndex}:${colIndex}`;
 }
@@ -717,9 +721,11 @@ export function SheetGrid({
     const onUp = () => {
       removeHostListener(window, 'pointermove', onMove);
       removeHostListener(window, 'pointerup', onUp);
+      removeHostListener(window, 'pointercancel', onUp);
     };
     addHostListener(window, 'pointermove', onMove);
     addHostListener(window, 'pointerup', onUp);
+    addHostListener(window, 'pointercancel', onUp);
   }, []);
 
   const onCellPointerDown = useCallback((row: number, col: number, shift: boolean) => {
@@ -769,17 +775,26 @@ export function SheetGrid({
     setFillEnd(null);
   }, [dragging, normRange, fillBounds, effectiveRows, colSpecs, applyMatrixAt]);
 
+  const sheetNow = useRef({ apply: applyMatrixAt, ids: recordIds });
+  sheetNow.current = { apply: applyMatrixAt, ids: recordIds };
   const handleCopy = useCallback(
-    (e?: ClipboardEvent<HTMLDivElement>) => {
-      if (!normRange) return;
+    /** Whether the clipboard took the cells: a cut takes them off the sheet only then. */
+    async (e?: ClipboardEvent<HTMLDivElement>): Promise<boolean> => {
+      if (!normRange) return false;
       const tsv = serializeGridRange(effectiveRows, colSpecs, range, 'tsv');
       if (e?.clipboardData) {
         e.preventDefault();
         e.clipboardData.setData('text/plain', tsv);
-      } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(tsv).catch(() => {});
+      } else {
+        try {
+          await navigator.clipboard.writeText(tsv);
+        } catch {
+          toast(say('common.theBrowserRefusedClipboard'), 'error');
+          return false;
+        }
       }
       toast(say('copiedCells', { count: stats.cellCount }));
+      return true;
     },
     [normRange, effectiveRows, colSpecs, range, stats.cellCount],
   );
@@ -836,10 +851,7 @@ export function SheetGrid({
       };
       const clearSelection = () => {
         if (!normRange) return;
-        const emptyMatrix = Array.from({ length: normRange.bottom - normRange.top + 1 }, () =>
-          Array.from({ length: normRange.right - normRange.left + 1 }, () => ''),
-        );
-        applyMatrixAt({ row: normRange.top, col: normRange.left }, emptyMatrix);
+        applyMatrixAt({ row: normRange.top, col: normRange.left }, emptyRange(normRange));
       };
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === 'ArrowDown') move(1, 0);
@@ -862,11 +874,17 @@ export function SheetGrid({
         setRange({ anchor: { row: 0, col: 0 }, focus: { row: gridRows.length - 1, col: colSpecs.length - 1 } });
       } else if (mod && e.key.toLowerCase() === 'c') {
         e.preventDefault();
-        handleCopy();
+        void handleCopy();
       } else if (mod && e.key.toLowerCase() === 'x' && normRange) {
         e.preventDefault();
-        handleCopy();
-        clearSelection();
+        /* Cleared once the clipboard has them, and only where the same records still stand: other rows may have arrived
+           in their place while it answered. */
+        const { top, bottom, left } = normRange;
+        const cut = String(recordIds.slice(top, bottom + 1));
+        void handleCopy().then((took) => {
+          const { apply, ids } = sheetNow.current;
+          if (took && String(ids.slice(top, bottom + 1)) === cut) apply({ row: top, col: left }, emptyRange(normRange));
+        });
       } else if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) redoPending();
@@ -892,6 +910,7 @@ export function SheetGrid({
       beginEdit,
       applyMatrixAt,
       handleCopy,
+      recordIds,
       undoPending,
       redoPending,
     ],
@@ -1002,7 +1021,7 @@ export function SheetGrid({
       aria-rowcount={gridRows.length + 1}
       aria-colcount={colSpecs.length}
       onKeyDown={handleKeyDown}
-      onCopy={handleCopy}
+      onCopy={(e) => void handleCopy(e)}
       onPaste={handlePaste}
       onPointerUp={finishPointerDrag}
     >
@@ -1343,7 +1362,7 @@ export function SheetGrid({
                 </span>
               </>
             )}
-            <Button variant="ghost" size="sm" className="sheet-grid-footer-btn" onClick={() => handleCopy()}>
+            <Button variant="ghost" size="sm" className="sheet-grid-footer-btn" onClick={() => void handleCopy()}>
               {say('copyHint')}
             </Button>
             <span className="sheet-grid-sep" aria-hidden="true">

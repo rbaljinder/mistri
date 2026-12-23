@@ -58,7 +58,8 @@ export function useAgentDagStream(options: UseAgentDagStreamOptions = {}): UseAg
   }, []);
 
   const pushSseChunk = useCallback((chunk: string) => {
-    bufferRef.current += chunk.replace(/\r\n/g, '\n');
+    // Over the whole of what is held: a chunk may end between the two characters of a line's end.
+    bufferRef.current = (bufferRef.current + chunk).replace(/\r\n/g, '\n');
     const lastBreak = bufferRef.current.lastIndexOf('\n\n');
     if (lastBreak === -1) return;
     const complete = bufferRef.current.slice(0, lastBreak + 2);
@@ -72,6 +73,14 @@ export function useAgentDagStream(options: UseAgentDagStreamOptions = {}): UseAg
     bufferRef.current = '';
     setState(createInitialAgentDagState(options.initialNodes));
   }, [options.initialNodes]);
+
+  /* Another stream is another run: the one before must not lend it its nodes, its patches or its "completed". */
+  const { url: streamUrl, initialNodes } = options;
+  const [streamed, setStreamed] = useState(streamUrl);
+  if (streamed !== streamUrl) {
+    setStreamed(streamUrl);
+    setState(createInitialAgentDagState(initialNodes));
+  }
 
   useEffect(() => {
     const url = options.url;

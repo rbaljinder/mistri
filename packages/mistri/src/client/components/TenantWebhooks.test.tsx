@@ -313,3 +313,18 @@ test('an endpoint removed while its deliveries are shown is not asked about agai
   await act(async () => new Promise((done) => setTimeout(done, 40)));
   expect(screen.queryByText('No such endpoint.')).toBeNull();
 });
+
+test('a new endpoint keeps its once-shown secret on the page when the list cannot be read again', async () => {
+  const user = userEvent.setup();
+  let made = false;
+  fetchServer.mockImplementation(async (path: string, init?: { method?: string }) => {
+    if (init?.method === 'POST') return ((made = true), jsonResponse({ endpoint: { id: 'ep1' }, secret: 'whsec_once' }, 201));
+    if (made) return jsonResponse({ error: 'The server is busy.' }, 503);
+    return jsonResponse(path.includes('/deliveries') ? { deliveries: [] } : { endpoints: [] });
+  });
+  render(<TenantWebhooks />);
+  await user.type(await screen.findByLabelText(/URL/), 'https://hooks.north.example/in');
+  await user.click(screen.getByRole('button', { name: /^Add/ }));
+  expect(await screen.findByText('The server is busy.')).toBeInTheDocument();
+  expect(screen.getByText('whsec_once')).toBeInTheDocument();
+});

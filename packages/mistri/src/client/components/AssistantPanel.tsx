@@ -62,6 +62,7 @@ import {
 } from './assistantStream.js';
 import { CitationsCard, MemoryEventChip, PageContextChips, usePageContextChips } from './AssistantCitations.js';
 import { Button } from '@mistriwork/ui/Button.js';
+import { readFoot, toFoot, type Foot } from '@mistriwork/ui/foot.js';
 import { Resizable } from '@mistriwork/ui/Resizable.js';
 import { AiAssistantSurface, AiModeSwitcher } from '@mistriwork/ui/views/AiAssistantSurface.js';
 import { AiReasoning } from '@mistriwork/ui/views/AiReasoning.js';
@@ -359,10 +360,10 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
     if (!listing) box.current?.focus();
   }, [conversation, listing]);
   // The newest words stay in view while they arrive, unless the person has scrolled up to read.
-  const pinned = useRef(true);
+  const foot = useRef<Foot>({ at: true, top: 0 });
   useEffect(() => {
     const view = body.current;
-    if (view && pinned.current) view.scrollTop = view.scrollHeight;
+    if (view && foot.current.at) toFoot(view, foot.current);
   }, [items, running]);
   /* A block's rows, a card's fields and the composer's note arrive after the words do; a reader at the foot stays
      at the foot as they settle, rather than left reading whatever they pushed up. */
@@ -372,7 +373,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
     const view = body.current;
     if (!view || typeof ResizeObserver !== 'function') return;
     const keep = new ResizeObserver(() => {
-      if (pinned.current) view.scrollTop = view.scrollHeight;
+      if (foot.current.at) toFoot(view, foot.current);
     });
     resizeObserver.current = keep;
     observedChildren.current = new WeakSet<Element>();
@@ -489,7 +490,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
       /* Said at once and kept still: the server reads the App and the catalog before its first event, and a field
          report waited seventy seconds under a bare question. Then each tool says what it is doing as it runs. */
       setRunning(say('working'));
-      pinned.current = true;
+      foot.current.at = true;
       const pendingEvents: StreamEvent[] = [];
       let flushFrame = 0;
       const flushEvents = () => {
@@ -719,7 +720,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
             ...(report.outcome.detail ? { detail: report.outcome.detail } : {}),
           })) as { item?: PanelItem };
           if (answer.item && live.current === id) {
-            pinned.current = true;
+            foot.current.at = true;
             setItems((now) => [...now, answer.item!]);
           }
           saidIn(id);
@@ -956,8 +957,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
             ref={body}
             aria-busy={busy}
             onScroll={(event) => {
-              const view = event.currentTarget;
-              pinned.current = view.scrollHeight - view.scrollTop - view.clientHeight < 24;
+              readFoot(event.currentTarget, foot.current, 24);
             }}
           >
             {!ready && <p className="assistant-empty">{say('noModel')}</p>}

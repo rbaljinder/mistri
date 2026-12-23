@@ -254,21 +254,14 @@ export function AccountSettingsView({
     };
   }, []);
 
-  useEffect(() => {
-    setProfileState(initialProfile);
-  }, [initialProfile]);
-  useEffect(() => {
-    setSessionList([...initialSessions]);
-  }, [initialSessions]);
-  useEffect(() => {
-    setTokenList([...initialTokens]);
-  }, [initialTokens]);
-  useEffect(() => {
-    setMemberList([...initialMembers]);
-  }, [initialMembers]);
-  useEffect(() => {
-    setDomainList([...initialDomains]);
-  }, [initialDomains]);
+  /* What the host gives is taken when it says something new, not each time it is handed over: a host that builds these
+     inline hands over new objects on every render, and each one wiped what was being typed and put a session just
+     revoked back on the list until its answer came. */
+  useEffect(() => setProfileState(initialProfile), [JSON.stringify(initialProfile)]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setSessionList([...initialSessions]), [JSON.stringify(initialSessions)]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setTokenList([...initialTokens]), [JSON.stringify(initialTokens)]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setMemberList([...initialMembers]), [JSON.stringify(initialMembers)]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setDomainList([...initialDomains]), [JSON.stringify(initialDomains)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* --- Handlers --- */
 
@@ -374,7 +367,7 @@ export function AccountSettingsView({
       () => {
         setCreatingToken(false);
         setTokenList((prev) => prev.filter((t) => t.id !== created.id));
-        setNewTokenName(trimmed);
+        setNewTokenName((typed) => typed || trimmed);
       },
       (answer) => {
         setCreatingToken(false);
@@ -456,7 +449,7 @@ export function AccountSettingsView({
       `The invitation to ${email} could not be sent.`,
       () => {
         setMemberList((prev) => prev.filter((m) => m.id !== added.id));
-        setInviteEmail(email);
+        setInviteEmail((typed) => typed || email);
       },
     );
   };

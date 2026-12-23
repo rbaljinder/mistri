@@ -149,6 +149,8 @@ test(
     const exited = new Promise<number>((resolve) => server.child.once('exit', () => resolve(Date.now())));
     try {
       assert.equal((await rawGet(server.port, '/readyz', `127.0.0.1:${server.port}`)).status, 200);
+      // Compiled on its first request here, which on a busy machine outlasts the drain and its grace: the drain is what is timed.
+      await rawGet(server.port, '/', `localhost:${server.port}`);
       const signalled = Date.now();
       server.child.kill('SIGTERM');
       await new Promise((resolve) => setTimeout(resolve, 350));

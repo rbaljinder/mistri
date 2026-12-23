@@ -227,3 +227,29 @@ test('the tables left out stay left out when the page is hidden and shown again'
   await act(async () => rerender(page('visible')));
   expect(screen.getByRole('checkbox', { name: /invoices/ })).not.toBeChecked();
 });
+
+test('a copy the browser refuses is said, and never as "Copied"', async () => {
+  const user = userEvent.setup();
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+  });
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:1', revokeObjectURL: () => {} }));
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  fetchServer.mockImplementation(async (_path: string, init?: RequestInit) =>
+    init?.method === 'POST'
+      ? jsonResponse({ files: {} }, 200, { 'x-mistri-archive-sha256': 'a'.repeat(64) })
+      : jsonResponse({
+          app: 'crm',
+          tenantId: 'north',
+          tables: [{ name: 'contacts', tenantColumn: 'tenant_id', rowCount: 1 }],
+          totalRows: 1,
+          signed: false,
+        }),
+  );
+  render(<TenantDataExport />);
+  await user.click(await screen.findByRole('button', { name: 'Download verifiable archive' }));
+  await user.click(await screen.findByRole('button', { name: 'Copy verification command' }));
+  expect(await screen.findByText(/refused/i)).toBeInTheDocument();
+  expect(screen.queryByText('Copied')).toBeNull();
+});

@@ -21,7 +21,10 @@ const state = (editor: boolean, set = false) => ({
   ],
 });
 
-beforeEach(() => api.mockReset());
+// In braces: a mock handed back would be called as the hook's own teardown, and here may never answer.
+beforeEach(() => {
+  api.mockReset();
+});
 afterEach(() => cleanup());
 
 test('a member who is not an editor reads which secrets are set, and gets no input to change them', async () => {
@@ -147,4 +150,47 @@ test('no Test connection without a declared check, and none for a reader who can
   render(<IntegrationsForm />);
   await screen.findByRole('form', { name: 'Fakepay' });
   expect(screen.queryByRole('button', { name: 'Test connection' })).toBeNull();
+});
+
+test("a test after a save says the test's answer, not the save's", async () => {
+  const given = state(true);
+  given.integrations[0] = { ...given.integrations[0]!, canCheck: true } as never;
+  api.mockResolvedValueOnce(given);
+  render(<IntegrationsForm />);
+  const card = await screen.findByRole('form', { name: 'Fakepay' });
+  fireEvent.change(card.querySelector('input[name="apiKey"]')!, { target: { value: 'sk_1' } });
+  api.mockResolvedValueOnce(given);
+  fireEvent.click(within(card).getByRole('button', { name: 'Save' }));
+  expect(await within(card).findByText('Saved. The next call uses it.')).toBeInTheDocument();
+  api.mockResolvedValueOnce({ ok: false, message: 'FakePay refused the API key.' });
+  fireEvent.click(within(card).getByRole('button', { name: 'Test connection' }));
+  expect(await within(card).findByText('FakePay refused the API key.')).toBeInTheDocument();
+});
+
+test('two integrations saved together each keep what they saved, whichever answer lands last', async () => {
+  const secret = (set: boolean) => ({ name: 'apiKey', set, savedAt: set ? Date.UTC(2026, 9, 1) : null });
+  const both = (pay: boolean, text: boolean) => ({
+    editor: true,
+    integrations: [
+      { name: 'fakepay', secrets: [secret(pay)], webhook: null, channel: null },
+      { name: 'texts', secrets: [secret(text)], webhook: null, channel: null },
+    ],
+  });
+  const saves = new Map<string, (reply: unknown) => void>();
+  api.mockImplementation(async (path: string, body?: { integration?: string }) =>
+    path === '/api/integrations' ? both(false, false) : new Promise((resolve) => saves.set(body?.integration ?? '', resolve)),
+  );
+  render(<IntegrationsForm />);
+  for (const name of ['Fakepay', 'Texts']) {
+    const card = await screen.findByRole('form', { name });
+    fireEvent.change(card.querySelector('input')!, { target: { value: 'sk_1' } });
+    fireEvent.click(within(card).getByRole('button', { name: 'Save' }));
+  }
+  // The server saved fakepay first, so its answer still has the other unset; it lands last.
+  saves.get('texts')!(both(true, true));
+  await within(screen.getByRole('form', { name: 'Texts' })).findByText('Saved. The next call uses it.');
+  saves.get('fakepay')!(both(true, false));
+  await within(screen.getByRole('form', { name: 'Fakepay' })).findByText('Saved. The next call uses it.');
+  expect(within(screen.getByRole('form', { name: 'Texts' })).getByText('Configured: every secret is saved.')).toBeInTheDocument();
+  expect(within(screen.getByRole('form', { name: 'Fakepay' })).getByText('Configured: every secret is saved.')).toBeInTheDocument();
 });

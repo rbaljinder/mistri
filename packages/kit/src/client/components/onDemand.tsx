@@ -99,8 +99,10 @@ export function onDemand<M, K extends keyof M>(load: () => Promise<M>, name: K, 
     ));
   function OnDemandPart(props: object) {
     const [, arrived] = useState(0);
+    // As it was when this was drawn: one that arrives before the effect runs has still to be drawn.
+    const here = part !== undefined;
     useEffect(() => {
-      if (part) return;
+      if (here) return;
       let drawn = true;
       void ready().then(() => {
         if (drawn) arrived((n) => n + 1);
@@ -108,6 +110,8 @@ export function onDemand<M, K extends keyof M>(load: () => Promise<M>, name: K, 
       return () => {
         drawn = false;
       };
+      // Once: `here` is what the first draw found.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     if (part) return createElement(part, props);
     return quiet ? null : waiting;

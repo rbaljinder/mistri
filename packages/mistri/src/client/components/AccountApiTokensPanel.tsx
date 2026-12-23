@@ -8,7 +8,7 @@
  * - `POST /api/auth/api-tokens`        → mint a new key (raw secret revealed once)
  * - `DELETE /api/auth/api-tokens/:id`  → revoke one of caller's own keys
  */
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Field } from '@mistriwork/ui/Field.js';
 import { Badge } from '@mistriwork/ui/HeroBlocks.js';
@@ -86,7 +86,10 @@ export function AccountApiTokensPanel({ eligibleRoles = [] }: AccountApiTokensPa
     return () => clearTimeout(timer);
   }, [copied]);
 
+  /* Only the latest read is drawn: the first, answered after a key was made, would take it off the list again. */
+  const reads = useRef(0);
   const load = useCallback(async (signal?: AbortSignal) => {
+    const read = ++reads.current;
     try {
       const res = await fetchServer('/api/auth/api-tokens', {
         method: 'GET',
@@ -95,7 +98,7 @@ export function AccountApiTokensPanel({ eligibleRoles = [] }: AccountApiTokensPa
         signal: signal ?? AbortSignal.timeout(15_000),
       });
       const parsed = res.ok ? parseTokens(await res.json()) : undefined;
-      if (signal?.aborted) return;
+      if (signal?.aborted || read !== reads.current) return;
       if (parsed) {
         setTokens(parsed.tokens);
         if (parsed.eligibleRoles) setAvailableRoles(parsed.eligibleRoles);
@@ -103,7 +106,7 @@ export function AccountApiTokensPanel({ eligibleRoles = [] }: AccountApiTokensPa
         setFeedback({ text: say('loadFailed'), alert: true });
       }
     } catch {
-      if (!signal?.aborted) setFeedback({ text: say('loadFailed'), alert: true });
+      if (!signal?.aborted && read === reads.current) setFeedback({ text: say('loadFailed'), alert: true });
     }
   }, []);
 
@@ -160,7 +163,8 @@ export function AccountApiTokensPanel({ eligibleRoles = [] }: AccountApiTokensPa
       }
       setRevealedToken(data.token);
       setCopied(false);
-      setLabel('');
+      // A label typed for the next one while this was made is kept.
+      setLabel((now) => (now === label ? '' : now));
       await load();
     } catch {
       setFeedback({ text: say('createFailed'), alert: true });
@@ -200,7 +204,7 @@ export function AccountApiTokensPanel({ eligibleRoles = [] }: AccountApiTokensPa
   const copyToken = async () => {
     if (!revealedToken) return;
     try {
-      await navigator.clipboard?.writeText(revealedToken);
+      await navigator.clipboard.writeText(revealedToken);
       setCopied(true);
     } catch {
       setFeedback({ text: say('common.theBrowserRefusedClipboard'), alert: true });

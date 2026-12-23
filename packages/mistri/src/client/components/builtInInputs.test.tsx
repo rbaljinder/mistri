@@ -162,6 +162,20 @@ describe('built-in inputs', () => {
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
+  test('a JSON document put here from outside is judged as itself, not by the one typed before', () => {
+    const Json = builtInInput('json')!;
+    const { container, getByRole, rerender } = render(<Json {...props('notes', '{"a":')} />);
+    expect(container.querySelector('textarea')).toHaveAttribute('aria-invalid', 'true');
+    rerender(<Json {...props('notes', '{"a":1}')} />);
+    expect(container.querySelector('textarea')).not.toHaveAttribute('aria-invalid');
+    expect(container.querySelector('.json-input-problem')!.textContent).toBe('');
+    expect(getByRole('button', { name: 'Format' })).toBeEnabled();
+    rerender(<Json {...props('notes', '[1,')} />);
+    expect(container.querySelector('textarea')).toHaveAttribute('aria-invalid', 'true');
+    // Format parses what is on show: enabled over text that does not parse, it threw.
+    expect(getByRole('button', { name: 'Format' })).toBeDisabled();
+  });
+
   test('a code is typed where no camera reads one, and Scan stands beside the box only where the browser can', () => {
     const Scan = builtInInput('scan')!;
     const onChange = vi.fn();

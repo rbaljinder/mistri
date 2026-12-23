@@ -467,6 +467,30 @@ function filterTreeSelectNodes(nodes: ReadonlyArray<TreeSelectNode>, query: stri
   return result;
 }
 
+/** The leaves a cascade's values stand for: a branch chosen whole stands for every leaf under it. */
+function cascadeLeaves(
+  nodes: ReadonlyArray<TreeSelectNode>,
+  chosen: (value: string) => boolean,
+  within = false,
+  out = new Set<string>(),
+): Set<string> {
+  for (const node of nodes) {
+    const on = within || chosen(node.value);
+    if (node.children?.length) cascadeLeaves(node.children, chosen, on, out);
+    else if (on) out.add(node.value);
+  }
+  return out;
+}
+
+/** The fewest values that say those leaves: a branch in place of its children once every leaf under it is chosen. */
+function cascadeValues(nodes: ReadonlyArray<TreeSelectNode>, leaves: ReadonlySet<string>): string[] {
+  return nodes.flatMap((node) => {
+    const below = cascadeLeaves([node], () => true);
+    if ([...below].every((leaf) => leaves.has(leaf))) return [node.value];
+    return node.children ? cascadeValues(node.children, leaves) : [];
+  });
+}
+
 interface TreeSelectSharedProps extends FieldFrameProps {
   id?: string;
   ariaLabel?: string;
@@ -642,6 +666,22 @@ export function TreeSelect(props: TreeSelectProps): React.JSX.Element {
     },
     [nodeIndex, props],
   );
+
+  /* The tree is given only what the search leaves, and answers a cascade for that alone: a value it cannot see is
+     dropped, and a branch with one child in sight is chosen whole by it. What it answers is read as the leaves on
+     show, and put with the ones out of sight. */
+  const commitChecked = (next: string[]) => {
+    if (props.checkStrategy !== 'cascade') return commitMulti(next);
+    const leaves = cascadeLeaves(treeNodes, (value) => multiValues.includes(value));
+    for (const shown of cascadeLeaves(visibleNodes, () => true)) leaves.delete(shown);
+    cascadeLeaves(visibleNodes, (value) => next.includes(value), false, leaves);
+    commitMulti([...multiValues.filter((value) => !nodeIndex.has(value)), ...cascadeValues(treeNodes, leaves)]);
+  };
+
+  /* A search opens every branch it finds something in; that is the search's, not what the reader left open. */
+  const changeExpanded = (next: string[]) => {
+    if (!search.trim()) setInternalExpanded(next);
+  };
 
   const removeChip = (valToRemove: string, event: React.MouseEvent) => {
     if (disabled || readOnly) return;
@@ -895,12 +935,12 @@ export function TreeSelect(props: TreeSelectProps): React.JSX.Element {
                     mode="single"
                     items={sdkItems}
                     expanded={effectiveExpanded}
-                    onExpandedChange={setInternalExpanded}
+                    onExpandedChange={changeExpanded}
                     expandOnPress={false}
                     checkable
                     checkStrategy={(props.checkStrategy ?? 'independent') as never}
                     checked={multiValues}
-                    onCheckedChange={commitMulti}
+                    onCheckedChange={commitChecked}
                     aria-label={treeAriaLabel}
                     className="nx-tree-select-tree"
                   >
@@ -913,7 +953,7 @@ export function TreeSelect(props: TreeSelectProps): React.JSX.Element {
                     value={singleValue}
                     onValueChange={commitSingle}
                     expanded={effectiveExpanded}
-                    onExpandedChange={setInternalExpanded}
+                    onExpandedChange={changeExpanded}
                     expandOnPress={false}
                     aria-label={treeAriaLabel}
                     className="nx-tree-select-tree"

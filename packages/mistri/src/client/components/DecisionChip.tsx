@@ -57,14 +57,22 @@ export default function DecisionChip({
     }
     onSettled();
   };
-  const run = async (how: 'run' | 'open') => {
+  /* One press at a time, and one that fails outright (the connection, a part that did not load) is said: it used to end
+     the wait and say nothing. */
+  const press = async (work: () => Promise<void>) => {
+    if (busy) return;
     setBusy(true);
     try {
-      const outcome = await handle[how](recordKey, { [suggestion.field]: suggestion.answer });
-      if (outcome.status === 'applied') await settle('done');
+      await work();
+    } catch (error) {
+      toast((error as Error).message, 'error');
     } finally {
       setBusy(false);
     }
+  };
+  const run = async (how: 'run' | 'open') => {
+    const outcome = await handle[how](recordKey, { [suggestion.field]: suggestion.answer });
+    if (outcome.status === 'applied') await settle('done');
   };
   /* Accept approves the decision's stored proposal as it stands, so the receipt names it and the field stays marked
      as the decision's, confirmed by the person (proposals.ts). A decision written before proposals were (none stored,
@@ -72,41 +80,30 @@ export default function DecisionChip({
      person's own answer and runs as theirs; the settle then records it corrected. */
   const accept = async () => {
     if (!suggestion.proposal) return run('run');
-    setBusy(true);
+    const expectedVersion = await commandRevision(suggestion.command, recordKey);
+    if (expectedVersion === undefined) return run('run');
     try {
-      const expectedVersion = await commandRevision(suggestion.command, recordKey);
-      if (expectedVersion === undefined) return await run('run');
-      try {
-        await approveProposal(state.activeConnection ?? null, { id: suggestion.proposal, command: suggestion.command, expectedVersion });
-      } catch (error) {
-        if ((error as { status?: number }).status === 404) return await run('run');
-        toast((error as Error).message, 'error');
-        return;
-      }
-      void queryClient.invalidateQueries();
-      await settle('done');
-    } finally {
-      setBusy(false);
+      await approveProposal(state.activeConnection ?? null, { id: suggestion.proposal, command: suggestion.command, expectedVersion });
+    } catch (error) {
+      if ((error as { status?: number }).status === 404) return run('run');
+      throw error;
     }
+    void queryClient.invalidateQueries();
+    await settle('done');
   };
   /* Change... opens the decision's stored proposal in the proposal panel, prefilled and editable beside its evidence;
      Approve there sends the corrected input, so the receipt still names the proposal. With none stored (or not in the
      reader's review list), the person's own form opens as it always did. */
   const change = async () => {
     if (!suggestion.proposal) return run('open');
-    setBusy(true);
-    try {
-      const connection = state.activeConnection ?? null;
-      const review = await queryClient.fetchQuery(reviewQuery(connection)).catch(() => undefined);
-      const proposal = review?.proposals.find((each) => each.id === suggestion.proposal && each.state === 'proposed');
-      if (!proposal) return await run('open');
-      const outcome = await openProposal(proposal, connection);
-      if (outcome?.status === 'applied') {
-        void queryClient.invalidateQueries();
-        await settle('done');
-      }
-    } finally {
-      setBusy(false);
+    const connection = state.activeConnection ?? null;
+    const review = await queryClient.fetchQuery(reviewQuery(connection)).catch(() => undefined);
+    const proposal = review?.proposals.find((each) => each.id === suggestion.proposal && each.state === 'proposed');
+    if (!proposal) return run('open');
+    const outcome = await openProposal(proposal, connection);
+    if (outcome?.status === 'applied') {
+      void queryClient.invalidateQueries();
+      await settle('done');
     }
   };
   return (
@@ -118,7 +115,7 @@ export default function DecisionChip({
         </span>
       </span>
       {handle.granted && (
-        <Button variant="ghost" size="sm" className="decision-chip-accept" loading={busy} onClick={() => void accept()}>
+        <Button variant="ghost" size="sm" className="decision-chip-accept" loading={busy} onClick={() => void press(accept)}>
           {say('accept')}
         </Button>
       )}
@@ -133,12 +130,12 @@ export default function DecisionChip({
         finalFocus={more}
       >
         {handle.granted && (
-          <DropItem className="page-actions-item" disabled={busy} onClick={() => void change()}>
+          <DropItem className="page-actions-item" disabled={busy} onClick={() => void press(change)}>
             {say('change')}
           </DropItem>
         )}
         {handle.granted && (
-          <DropItem className="page-actions-item" disabled={busy} onClick={() => void settle('dismiss')}>
+          <DropItem className="page-actions-item" disabled={busy} onClick={() => void press(() => settle('dismiss'))}>
             {say('dismiss')}
           </DropItem>
         )}

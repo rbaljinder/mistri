@@ -70,10 +70,16 @@ const CommandForm = onDemand(() => import('../CommandForm.js'), 'CommandForm', {
 let commandFieldsLoaded: typeof import('../CommandFields.js') | undefined;
 let commandFieldsModule: Promise<typeof import('../CommandFields.js')> | undefined;
 const loadCommandFields = () =>
-  (commandFieldsModule ??= import('../CommandFields.js').then((mod) => {
-    commandFieldsLoaded = mod;
-    return mod;
-  }));
+  (commandFieldsModule ??= import('../CommandFields.js').then(
+    (mod) => {
+      commandFieldsLoaded = mod;
+      return mod;
+    },
+    (error: unknown) => {
+      commandFieldsModule = undefined;
+      throw error;
+    },
+  ));
 
 interface ServedApp {
   resources?: Record<

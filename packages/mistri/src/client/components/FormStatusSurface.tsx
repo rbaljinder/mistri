@@ -18,7 +18,7 @@
  * A step-up (statusStepUp.ts) opens more than the state: a code to the email
  * on the application, then the details the form declares.
  */
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Field } from '@mistriwork/ui/Field.js';
 import type { FormPresentation } from './FormSurface.js';
@@ -67,17 +67,12 @@ function Status({ status }: { status: ApplicationStatus }) {
   );
 }
 
+/** The details an application is found by. */
+type StatusDetails = { receipt: string; confirm: Record<string, string> };
+
 /** More than the state: a code to the address or number on the application, then the details the form declares. Its words
     name the channel the code goes on, and are the App's own where its catalog says them (`mistri.status.*`). */
-function StepUp({
-  form,
-  channel,
-  details,
-}: {
-  form: string;
-  channel: string;
-  details: () => { receipt: string; confirm: Record<string, string> };
-}) {
+function StepUp({ form, channel, details }: { form: string; channel: string; details: StatusDetails }) {
   const byEmail = channel === 'email';
   const id = useId();
   const [sent, setSent] = useState(false);
@@ -99,14 +94,14 @@ function StepUp({
   };
   const ask = () =>
     run(async () => {
-      await askStepUpCode(form, details());
+      await askStepUpCode(form, details);
       setSent(true);
       setCode('');
     });
   const open = (event: FormEvent) => {
     event.preventDefault();
     void run(async () => {
-      setShown((await openStepUp(form, details(), code.trim())).details);
+      setShown((await openStepUp(form, details, code.trim())).details);
     });
   };
   return (
@@ -175,7 +170,8 @@ function FoundByEmail({ form, onAdded }: { form: string; onAdded: () => void }) 
   const [found, setFound] = useState<{ linked: string[]; found: string[]; verify: boolean } | null>(null);
   const [declined, setDeclined] = useState<string[]>([]);
   const [failure, setFailure] = useState('');
-  const [pending, setPending] = useState('');
+  /* Each on its own: one answered does not free another still being added. */
+  const [pending, setPending] = useState<readonly string[]>([]);
   useEffect(() => {
     let live = true;
     foundByEmail(form).then(
@@ -195,7 +191,8 @@ function FoundByEmail({ form, onAdded }: { form: string; onAdded: () => void }) 
     return <p className="form-page-done-message">{appWord('mistri.status.confirmAccountEmail', say('confirmYourAccountsEmail'))}</p>;
   const open = found.found.filter((reference) => !declined.includes(reference));
   const yes = async (reference: string) => {
-    setPending(reference);
+    if (pending.includes(reference)) return;
+    setPending((before) => [...before, reference]);
     setFailure('');
     try {
       await claimFound(form, reference);
@@ -207,7 +204,7 @@ function FoundByEmail({ form, onAdded }: { form: string; onAdded: () => void }) 
     } catch (error) {
       setFailure((error as SavedFormFailure).message);
     } finally {
-      setPending('');
+      setPending((before) => before.filter((item) => item !== reference));
     }
   };
   return (
@@ -234,7 +231,7 @@ function FoundByEmail({ form, onAdded }: { form: string; onAdded: () => void }) 
               <li key={reference}>
                 <strong>{reference}</strong>
                 <span className="form-claim-actions">
-                  <Button variant="secondary" size="sm" loading={pending === reference} onClick={() => void yes(reference)}>
+                  <Button variant="secondary" size="sm" loading={pending.includes(reference)} onClick={() => void yes(reference)}>
                     {appWord('mistri.status.mine', say('yesItsMine'))}
                   </Button>
                   <Button variant="ghost" size="sm" onClick={() => setDeclined((before) => [...before, reference])}>
@@ -271,7 +268,9 @@ export function FormStatusSurface({
   const [values, setValues] = useState<Record<string, string>>({});
   const [blank, setBlank] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState('');
-  const [answer, setAnswer] = useState<ApplicationStatus | null>(null);
+  /* The state beside the details it was asked with: the boxes stay open to typing under an answer, and what is added to
+     the account or opened with a code is the application on screen, not the one being typed. */
+  const [answer, setAnswer] = useState<{ status: ApplicationStatus; details: StatusDetails } | null>(null);
   const [pending, setPending] = useState(false);
   const [added, setAdded] = useState('');
   /** The account's own applications: undefined until asked, null when nobody is signed in. */
@@ -282,23 +281,19 @@ export function FormStatusSurface({
   // Already the account's own: nothing to add.
   const owned = (reference: string) => Boolean(mine?.some((item) => item.reference === reference));
 
+  /* Read as the page opens and again after each one added: only the latest read is drawn, so the first, answered late,
+     does not take away an application just added. A read that fails leaves the list as it was. */
+  const reads = useRef(0);
+  const readMine = async () => {
+    const read = ++reads.current;
+    const list = await myApplications(form.id).catch(() => undefined);
+    if (read === reads.current) setMine((before) => (list === undefined ? (before ?? null) : list));
+  };
   useEffect(() => {
-    if (!form.save.link) return;
-    let live = true;
-    myApplications(form.id).then(
-      (list) => {
-        if (live) setMine(list);
-      },
-      () => {
-        if (live) setMine(null);
-      },
-    );
-    return () => {
-      live = false;
-    };
+    if (form.save.link) void readMine();
   }, [form.id, form.save.link]);
 
-  const details = () => ({
+  const details = (): StatusDetails => ({
     receipt: (values[RECEIPT] ?? '').trim(),
     confirm: Object.fromEntries(form.save.statusCheck.confirm.map((item) => [item.name, (values[item.name] ?? '').trim()])),
   });
@@ -321,7 +316,8 @@ export function FormStatusSurface({
     setAnswer(null);
     setAdded('');
     try {
-      setAnswer(await checkStatus(form.id, details()));
+      const given = details();
+      setAnswer({ status: await checkStatus(form.id, given), details: given });
     }
     // The server's one sentence, whichever detail it was: never a field of its own.
     catch (error) {
@@ -332,13 +328,13 @@ export function FormStatusSurface({
   };
 
   const add = async () => {
-    if (pending) return;
+    if (pending || !answer) return;
     setPending(true);
     setFailure('');
     try {
-      const reference = await addByStatus(form.id, details());
+      const reference = await addByStatus(form.id, answer.details);
       setAdded(appWord('mistri.status.nowInAccount', say('isNowInYourAccount', { reference }), { reference }));
-      setMine(await myApplications(form.id).catch(() => mine ?? null));
+      await readMine();
     } catch (error) {
       setFailure((error as SavedFormFailure).message);
     } finally {
@@ -353,14 +349,7 @@ export function FormStatusSurface({
       <p className="form-page-description">
         {appWord('mistri.status.lead', say('enterTheReferenceYouWereGiven', { label: form.label }), { label: form.label })}
       </p>
-      {form.save.link?.email && mine !== null && (
-        <FoundByEmail
-          form={form.id}
-          onAdded={() => {
-            myApplications(form.id).then(setMine, () => {});
-          }}
-        />
-      )}
+      {form.save.link?.email && mine !== null && <FoundByEmail form={form.id} onAdded={() => void readMine()} />}
       {mine && mine.length > 0 && (
         <section className="form-account" aria-labelledby={`${id}-mine`}>
           <h2 id={`${id}-mine`}>{appWord('mistri.status.yours', say('yourApplications'))}</h2>
@@ -409,10 +398,10 @@ export function FormStatusSurface({
             <span className="form-status-dot" aria-hidden="true" />
             <h2 id={`${id}-answer`}>{say('common.status')}</h2>
           </div>
-          <Status status={answer} />
+          <Status status={answer.status} />
           {linkable &&
             !added &&
-            !owned((values[RECEIPT] ?? '').trim()) &&
+            !owned(answer.details.receipt) &&
             (mine === null
               ? onSignIn && (
                   <p className="form-page-done-message">
@@ -436,7 +425,7 @@ export function FormStatusSurface({
           )}
         </section>
       )}
-      {answer && form.save.statusCheck.stepUp && <StepUp form={form.id} channel={form.save.statusCheck.stepUp} details={details} />}
+      {answer && form.save.statusCheck.stepUp && <StepUp form={form.id} channel={form.save.statusCheck.stepUp} details={answer.details} />}
       <LanguageSwitch appId={appId} languages={form.languages} />
     </section>
   );

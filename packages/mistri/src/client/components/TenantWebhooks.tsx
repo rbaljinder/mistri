@@ -230,12 +230,17 @@ export function TenantWebhooks({ basePath = '/api/tenant/webhooks' }: { basePath
   };
 
   const copySecret = async () => {
-    if (!revealedSecret || !navigator.clipboard) return;
-    await navigator.clipboard.writeText(revealedSecret);
-    setCopied(true);
+    if (!revealedSecret) return;
+    try {
+      await navigator.clipboard.writeText(revealedSecret);
+      setCopied(true);
+    } catch {
+      setMessage(say('common.theBrowserRefusedClipboard'));
+    }
   };
 
-  if (failed) return <p className="integrations-form-status">{failed}</p>;
+  /* What is here stays when reading it again fails: the change it followed was made, and a secret is shown only once. */
+  if (failed && endpoints === null) return <p className="integrations-form-status">{failed}</p>;
   if (endpoints === null) return <p className="integrations-form-status">{say('loading')}</p>;
   if (forbidden) return <p className="integrations-form-status">{say('adminOnly')}</p>;
 
@@ -306,6 +311,11 @@ export function TenantWebhooks({ basePath = '/api/tenant/webhooks' }: { basePath
 
       <div className="integrations-form-stack">
         {message ? <p className="integrations-form-status">{message}</p> : null}
+        {failed ? (
+          <p className="integrations-form-status" role="alert">
+            {failed}
+          </p>
+        ) : null}
 
         {endpoints.length === 0 ? (
           <div className="integrations-form-card">

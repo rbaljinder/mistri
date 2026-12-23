@@ -761,7 +761,8 @@ describe('first-class host UI deduplication across custom pages', () => {
     cpSync(join(ROOT, 'packages', 'agent-ui', 'package.json'), join(agentUiDir, 'package.json'));
     cpSync(join(ROOT, 'packages', 'agent-ui', 'src'), join(agentUiDir, 'src'), { recursive: true });
     cpSync(join(ROOT, 'packages', 'ui', 'package.json'), join(uiDir, 'package.json'));
-    cpSync(join(ROOT, 'packages', 'ui', 'src', 'shown.ts'), join(uiDir, 'src', 'shown.ts'));
+    // The two the page bundles; every other name comes from the host.
+    for (const own of ['shown.ts', 'foot.ts']) cpSync(join(ROOT, 'packages', 'ui', 'src', own), join(uiDir, 'src', own));
 
     // Exercises compileComponents + withStandIns + dynamic import against every real HOST_MODULES export list.
     const discovered = await pageFiles(at);
@@ -777,6 +778,7 @@ describe('first-class host UI deduplication across custom pages', () => {
     assert.match(js, /from\s+["']@mistriwork\/mistri\/charts["']/);
     assert.doesNotMatch(js, /from\s+["']@mistriwork\/ui(?:\/[^"']*)?["']/);
     assert.match(js, /function useShown\(/);
+    assert.match(js, /function readFoot\(/);
     assert.doesNotMatch(js, /useShown[^}]*}\s*from\s*["']@mistriwork\/mistri\/ui["']/);
 
     // Also verify workspace-symlinked @mistriwork/ui (npm/pnpm monorepos and local workspace fixtures).

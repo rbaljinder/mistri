@@ -202,3 +202,18 @@ test('each action is the intent the routes take, at the versions just read', asy
   expect(invites.executeInvitation.mock.calls[2][2].intent).toMatchObject({ operation: 'revokeInvitation', invitationId: 'inv-1' });
   await expect(team.changeRole('unknown', 'admin')).rejects.toThrow();
 });
+
+test('a read answered late does not bring back the versions a newer one has replaced', async () => {
+  const team = createTeamAccess();
+  let late!: () => void;
+  const page = (version: string) => ({ tenant: { ...tenant, version }, items: [member('mem-2', 'bo', { version })], next: null });
+  admin.listAdministrationMemberships.mockImplementationOnce(() => new Promise((done) => (late = () => done(page('3')))));
+  const first = team.read();
+  await vi.waitFor(() => expect(late).toBeTypeOf('function'));
+  admin.listAdministrationMemberships.mockResolvedValue(page('8'));
+  await team.read();
+  late();
+  await first;
+  await team.remove('mem-2');
+  expect(admin.executeAdministration.mock.calls[0][2].intent).toMatchObject({ expectedTenantVersion: '8', expectedMembershipVersion: '8' });
+});

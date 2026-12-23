@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { holdAppWords } from '@mistriwork/kit/client/messages.js';
 import { FormStatusSurface, type StatusFormPresentation } from './FormStatusSurface.js';
 
@@ -227,4 +227,69 @@ test("an App with two catalogs: the check is said in the App's words and ends in
   } finally {
     holdAppWords(undefined);
   }
+});
+
+test('what is added is the application on screen, not the one typed since', async () => {
+  server(true, []);
+  render(<FormStatusSurface form={form({ statusCheck: true })} appName="Ignition" />);
+  fill(RIGHT);
+  const add = await screen.findByRole('button', { name: 'Add to my account' });
+  // The next one to look up is being typed over the details the answer was asked with.
+  type('Reference', 'APP-OTHER');
+  type('Last name', 'Byron');
+  fireEvent.click(add);
+  expect(await screen.findByText(`${RIGHT.receipt} is now in your account.`)).toBeInTheDocument();
+  const link = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/link'))!;
+  expect(JSON.parse(String((link[1] as RequestInit).body))).toEqual(RIGHT);
+});
+
+test('a code is asked for the application on screen, not the one typed since', async () => {
+  fetchMock.mockImplementation(async (url: string) =>
+    url.endsWith('/status') ? answer(200, { status: { status: 'In review' } }) : answer(200, { sent: true }),
+  );
+  const stepped = form();
+  stepped.save.statusCheck.stepUp = 'email';
+  render(<FormStatusSurface form={stepped} appName="Ignition" />);
+  fill(RIGHT);
+  const ask = await screen.findByRole('button', { name: 'Email me a code' });
+  type('Reference', 'APP-OTHER');
+  fireEvent.click(ask);
+  await screen.findByLabelText(/Code from the email/);
+  expect(JSON.parse(String(fetchMock.mock.calls.at(-1)![1].body))).toEqual(RIGHT);
+});
+
+test('the first read of the account, answered late, does not take away an application added meanwhile', async () => {
+  const reads: Array<(applications: unknown[]) => void> = [];
+  fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+    if (url.endsWith('/mine')) return new Promise((resolve) => reads.push((applications) => resolve(answer(200, { applications }))));
+    // Linked as the page asked, before anyone pressed.
+    if (url.endsWith('/found') && JSON.parse(String(init.body)).reference === undefined)
+      return answer(200, { linked: ['APP-1'], found: [] });
+    throw new Error(`unexpected ${url}`);
+  });
+  render(<FormStatusSurface form={form({ statusCheck: true, email: {} })} appName="Ignition" />);
+  await waitFor(() => expect(reads).toHaveLength(2));
+  reads[1]!([{ reference: 'APP-1', status: { status: 'In review' } }]);
+  expect(await screen.findByRole('heading', { name: 'Your applications' })).toBeInTheDocument();
+  await act(async () => reads[0]!([]));
+  expect(screen.getByRole('heading', { name: 'Your applications' })).toBeInTheDocument();
+});
+
+test('two applications answered Yes together each stay busy until their own answer', async () => {
+  const claims = new Map<string, () => void>();
+  fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+    const { reference } = JSON.parse(String(init.body));
+    if (url.endsWith('/mine')) return answer(200, { applications: [] });
+    if (reference === undefined) return answer(200, { linked: [], found: ['APP-1', 'APP-2'] });
+    return new Promise((resolve) => claims.set(reference, () => resolve(answer(200, { linked: { reference } }))));
+  });
+  render(<FormStatusSurface form={form({ email: {} })} appName="Ignition" />);
+  const [first, second] = await screen.findAllByRole('button', { name: 'Yes, it’s mine' });
+  fireEvent.click(first!);
+  fireEvent.click(second!);
+  await act(async () => claims.get('APP-1')!());
+  await screen.findByText(/Added to your account, submitted with your email: APP-1/);
+  fireEvent.click(second!);
+  const asked = fetchMock.mock.calls.filter(([, init]) => JSON.parse(String(init.body)).reference === 'APP-2');
+  expect(asked).toHaveLength(1);
 });

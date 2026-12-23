@@ -8,7 +8,7 @@
  * Reuses `IntegrationsForm.css` and `@mistriwork/ui` primitives so zero new CSS
  * bytes are added to the client bundle.
  */
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { captureSessionIdentity, captureTenantLease } from '@mistriwork/kit/client/sessionIdentity.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
@@ -83,13 +83,18 @@ export function TenantCustomDomains({ basePath = '/api/tenant/custom-domains' }:
   const [domainInput, setDomainInput] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  /* Only the latest read is drawn: the first, answered after a domain was added, would take it off the list again. */
+  const reads = useRef(0);
   const load = useCallback(async () => {
+    const read = ++reads.current;
     try {
       const res = await domainRequest<{ domains: TenantCustomDomainItem[] }>(root, 'GET');
+      if (read !== reads.current) return;
       setDomains(res.domains);
       setFailed('');
       setForbidden(false);
     } catch (error) {
+      if (read !== reads.current) return;
       const status = (error as { status?: number }).status;
       if (status === 403) {
         setForbidden(true);
@@ -153,12 +158,16 @@ export function TenantCustomDomains({ basePath = '/api/tenant/custom-domains' }:
   };
 
   const copyText = async (key: string, value: string) => {
-    if (!navigator.clipboard) return;
-    await navigator.clipboard.writeText(value);
-    setCopiedKey(key);
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+    } catch {
+      setMessage(say('common.theBrowserRefusedClipboard'));
+    }
   };
 
-  if (failed) return <p className="integrations-form-status">{failed}</p>;
+  /* What is here stays when reading it again fails: the change it followed was made. */
+  if (failed && domains === null) return <p className="integrations-form-status">{failed}</p>;
   if (domains === null) return <p className="integrations-form-status">{say('loading')}</p>;
   if (forbidden) return <p className="integrations-form-status">{say('adminOnly')}</p>;
 
@@ -190,6 +199,12 @@ export function TenantCustomDomains({ basePath = '/api/tenant/custom-domains' }:
       {message ? (
         <p className="integrations-form-status" role="status">
           {message}
+        </p>
+      ) : null}
+
+      {failed ? (
+        <p className="integrations-form-status" role="alert">
+          {failed}
         </p>
       ) : null}
 

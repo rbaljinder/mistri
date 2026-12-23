@@ -125,8 +125,11 @@ function useChangedBy(table: TableMeta, key: Readonly<Record<string, unknown>>, 
         const page = (await api('/api/record-history', historyBody(table, key, 1))) as { entries?: HistoryEntry[] };
         const by = page.entries?.[0]?.by;
         return by && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(by) ? by : null;
-      } catch {
-        NO_HISTORY.add(table.id);
+      } catch (error) {
+        /* Only an answer that says so: a request lost on the way, or a server on its way back, says nothing about the
+           table, and left every later change of it "someone"'s until the page was loaded again. */
+        const { status } = error as { status?: number };
+        if (status !== undefined && status >= 400 && status < 500 && status !== 429) NO_HISTORY.add(table.id);
         return null;
       }
     },

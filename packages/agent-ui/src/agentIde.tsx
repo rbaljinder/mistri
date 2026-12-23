@@ -8,6 +8,7 @@
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@mistriwork/ui/Button.js';
+import { readFoot, toFoot, type Foot } from '@mistriwork/ui/foot.js';
 import { Badge } from '@mistriwork/ui/HeroBlocks.js';
 import { BudgetMeter, type BudgetLimits, type BudgetMeterLabels, type BudgetUsage } from './budgetMeter.js';
 import { parseFileReference, parseStreamingMarkdownSegments } from './streamingMarkdown.js';
@@ -1148,6 +1149,7 @@ export function AgentThread({
   const [visibleLimit, setVisibleLimit] = useState(initialVisibleCount);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [pinnedToBottom, setPinnedToBottom] = useState(!initialAnchor);
+  const foot = useRef<Foot>({ at: !initialAnchor, top: 0 });
   const restore = useRef(initialAnchor);
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -1181,15 +1183,13 @@ export function AgentThread({
 
   useEffect(() => {
     if (!stickyScroll || !pinnedToBottom) return;
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (scrollRef.current) toFoot(scrollRef.current, foot.current);
   }, [stickyScroll, pinnedToBottom, tailSignature]);
 
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const pinned = distanceFromBottom <= 32;
+    const pinned = readFoot(el, foot.current, 32);
     setPinnedToBottom(pinned);
     restore.current = null;
     if (!onAnchorChange) return;
@@ -1205,9 +1205,9 @@ export function AgentThread({
   }, [onAnchorChange]);
 
   const jumpToLatest = useCallback(() => {
+    foot.current.at = true;
     setPinnedToBottom(true);
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (scrollRef.current) toFoot(scrollRef.current, foot.current);
   }, []);
 
   if (messages.length === 0) {
