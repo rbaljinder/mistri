@@ -252,6 +252,7 @@ export const AUTOMATION = 'automation';
 const NOT_LOADED = 'not-loaded';
 export const READ_AUDIT = 'read-audit';
 export const ONE_CLICK = 'one-click';
+export const SCHEMA_EPOCH = 'schema-epoch-missing';
 export const NO_DATABASE = /^(?:mistri check: )?no database to check the App against/;
 export const VERDICT = /^[^:]+: (?:ok|\d+ problems?)$/;
 export const NARRATION =

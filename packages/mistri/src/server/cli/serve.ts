@@ -41,7 +41,7 @@ import type { CommandHost } from './commandHost.js';
 import { readinessOf } from '../jobs/readinessOf.js';
 import { assertApiReadStartupComposition } from './api-read-startup-options.js';
 import { apiReadStartupOptions, apiServingLine } from '@mistriwork/engine/server/cli/startupOptions.js';
-import { createNotifyChange, logListeningSummary } from './serveLifecycle.js';
+import { createNotifyChange, logListeningSummary, sayEpochless } from './serveLifecycle.js';
 import { refusalReasons } from '@mistriwork/engine/server/evidence.js';
 import { authoringApp } from '@mistriwork/engine/server/http/refusalReport.js';
 import { appHome, outward, parseBasePath, publicRoot, settingsMount, type AddressMount } from '@mistriwork/engine/shared/mount.js';
@@ -1436,6 +1436,11 @@ export async function startServing(
       /* One question per database, once the pools are open and serving has not waited for it: whether this process's
          pools fit what the server allows. A warning only; a failed question says nothing. */
       void adviseConnectionLimits((line) => console.log(`mistri: warning: ${line}`));
+      void sayEpochless(
+        registry,
+        serving.apps.map((host) => host.app),
+        opts,
+      );
       const shown = opts.host === '127.0.0.1' ? 'localhost' : opts.host;
       listening = true;
       observer?.listening(`http://${shown}:${opts.port}${mount.base}`);

@@ -7,7 +7,7 @@ import type { Options } from '@mistriwork/engine/server/cli/args.js';
 import { configLocations } from '@mistriwork/engine/server/config/locations.js';
 import { apiServingLine, exposureLines, proxyIdentityLines } from '@mistriwork/engine/server/cli/startupOptions.js';
 import { appHome, type AddressMount } from '@mistriwork/engine/shared/mount.js';
-import type { AppHost } from '../app/apps.js';
+import type { AppHost, LoadedApp } from '../app/apps.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import { liveSyncOn } from '../live/liveBinding.js';
@@ -82,6 +82,21 @@ export function createNotifyChange(
       await store.append({ at: Date.now(), actor: '', tenant: null, entries });
     }
   };
+}
+
+/**
+ * One line for each App whose database lacks the schema epoch store (stores/schemaEpochAdvice.ts), once it serves:
+ * nothing waits for it. Not under `mistri dev`, which starts again at every save; `mistri check` says it there.
+ */
+export async function sayEpochless(registry: Registry, apps: readonly LoadedApp[], opts: Pick<Options, 'commands' | 'dev'>): Promise<void> {
+  if (opts.dev) return;
+  const { SCHEMA_EPOCH_FIX, schemaEpochAdvice } = await import('../stores/schemaEpochAdvice.js');
+  const said = new Set<string>();
+  for (const app of apps) {
+    const line = await schemaEpochAdvice(registry, app, opts.commands !== undefined);
+    if (line && !said.has(line)) console.log(`mistri: ${line} ${SCHEMA_EPOCH_FIX}.`);
+    if (line) said.add(line);
+  }
 }
 
 export function logListeningSummary(input: {

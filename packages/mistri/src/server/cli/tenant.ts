@@ -21,6 +21,7 @@ import { apiReadStartupOptions, apiServingLine } from '@mistriwork/engine/server
 import { refusalHeadline, refusalReasonsBelow } from '@mistriwork/engine/server/evidence.js';
 import { appHome, parseBasePath, publicRoot, settingsMount, type AddressMount } from '@mistriwork/engine/shared/mount.js';
 import type { MountedServing } from './serve.js';
+import { sayEpochless } from './serveLifecycle.js';
 import { unsweptBuckets } from '../files/fileStorage.js';
 import { embedIssuersOf, identityProvidersOf, oauthServerOf, scimDirectoriesOf } from '../serviceConnections.js';
 import { CONFIG_SECTIONS } from '../serviceConnections.js';
@@ -533,6 +534,7 @@ export async function startTenantServing(
       for (const line of unsweptBuckets([loaded.app], owner.filesSwept)) console.log(`mistri: ${line}`);
       // One job host, after enrollment: it starts once the listener is up.
       startJobs();
+      void sayEpochless(registry, [loaded], opts);
       const open = process.env.MISTRI_OPEN;
       if (open === undefined ? opts.open : !['', '0', 'false'].includes(open.toLowerCase())) {
         void openBrowser(`http://${shown}:${opts.port}${appHome(mount, loaded.app.id)}`);

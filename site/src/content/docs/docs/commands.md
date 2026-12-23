@@ -807,7 +807,9 @@ From a script, `migrateSqliteCommandJournal(path)` or
 `migratePostgresCommandJournal(url)` from `@mistriwork/mistri/maintenance` does the same
 for the journal. On PostgreSQL, `provisionStores({ postgres: url }, { only: ['schema-epoch'] })`
 (run once, as a role that may create event triggers) makes each command check
-one row instead of a digest of the catalog. Handler changes need a restart.
+one row instead of a digest of the catalog, a few milliseconds less a command;
+`mistri check` (`schema-epoch-missing`) and the server's start say when a
+database has not got it. Handler changes need a restart.
 
 A caller hears only the refusal's code. The reason is printed where the server
 runs (`because: The "payment" row id 12 is outside the principal's rows`), and

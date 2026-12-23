@@ -15,7 +15,7 @@
  * - Only parameterized single DML/query statements (`SELECT`, `WITH`, `INSERT`,
  *   `UPDATE`, `DELETE`, no `;`, length <= 16 KiB, non-empty `values`). Simple
  *   protocol multi-statement messages (`BEGIN; LOCK ...; SELECT ...`) stay
- *   untouched.
+ *   untouched, but for a standing statement at their end (keepStanding).
  * - Two-hit admission filter per client: one-off queries never allocate a
  *   server-side prepared statement.
  * - Bounded at 256 prepared statements per client; reaching the cap marks the
@@ -145,6 +145,77 @@ function observePrologueEpoch(state: ClientPreparedState, result: unknown): void
   state.lastEpoch = marker;
 }
 
+/* A standing statement takes no parameters and ends the message that begins a transaction, so it costs no round trip
+   of its own; and in such a message (the simple protocol) no name can be given to it, so the server planned it whole
+   every time. SQL's own PREPARE can: from its second time on a connection it is `EXECUTE <name>` in the same place.
+   The catalog digest is why (postgresCatalogDigest.ts): two dozen catalogs joined, 2 to 3 ms of it the plan. */
+const standing = new Map<string, string>();
+/* A connection that says a name it was given is not there, or is taken, is not one server session, whatever it was
+   configured as: a transaction-mode pooler nobody declared. Every opening after it would fail once and begin again,
+   so the process stops naming them; what it sends instead is what it always sent. */
+const NOT_ONE_SESSION = new Set(['26000', '42P05']);
+let standingRefused = false;
+
+/** Have `text`, one statement without parameters, prepared where it ends a message on a direct connection. `says` is
+    what the message calls it in its place, for whoever reads the server's log or the dev observer. */
+export function keepStanding(text: string, says: string): void {
+  standing.set(text, says);
+}
+
+/** The standing statement a message ends with. */
+function standingIn(text: string): string | undefined {
+  if (standingRefused) return undefined;
+  for (const statement of standing.keys()) if (text.length >= statement.length && text.endsWith(statement)) return statement;
+  return undefined;
+}
+
+type Answer = PgResult<Record<string, unknown>>;
+
+/** `text`, which ends with `statement`, sent with that statement by its name; answered as `text` itself would be. */
+async function throughStanding(client: PgQuery, state: ClientPreparedState, text: string, statement: string): Promise<Answer> {
+  let name = state.prepared.get(statement);
+  const first = name === undefined;
+  if (name === undefined) {
+    // As any other statement is: from its second time, and never past the cap or while a flush is due.
+    if (!state.seen.has(statement)) {
+      state.seen.add(statement);
+      return client.query(text);
+    }
+    if (state.serverPreparedCount >= MAX_PREPARED_PER_CLIENT || state.needsReset || state.gen !== globalGen) {
+      state.needsReset = true;
+      return client.query(text);
+    }
+    name = `m${state.prefix}_${hashOf(statement)}`;
+    state.prepared.set(statement, name);
+    state.serverPreparedCount += 1;
+    state.seen.delete(statement);
+  }
+  recordCacheOp('pg_prepared', first ? 'miss' : 'hit');
+  const before = text.slice(0, -statement.length);
+  // Quoted: the hash in it is base64url, whose hyphen and capitals an identifier written bare does not keep.
+  const as = `"${name}"`;
+  try {
+    const answered: unknown = await client.query(
+      `${before}${first ? `PREPARE ${as} AS ${statement}; ` : ''}EXECUTE ${as} /* ${standing.get(statement)} */`,
+    );
+    if (!first || !Array.isArray(answered)) return answered as Answer;
+    // The PREPARE answers too, and the caller counts the answers of the message it wrote.
+    const own = answered.filter((_, index) => index !== answered.length - 2);
+    return (own.length === 1 ? own[0] : own) as Answer;
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    const refused = typeof code === 'string' && NOT_ONE_SESSION.has(code);
+    if (refused) standingRefused = true;
+    /* Which statement of the message failed is not said. A name already in use stands, whatever a LOCK before it
+       said; one given in this very message may or may not have been taken, so the client is flushed before its next lease. */
+    if (first || refused) {
+      if (state.prepared.delete(statement)) recordCacheOp('pg_prepared', 'evict');
+      state.needsReset = true;
+    }
+    throw error;
+  }
+}
+
 /** Synchronous check: true only when `syncPreparedClient` actually has work to do. */
 export function needsPreparedSync(client: object): boolean {
   const state = states.get(client);
@@ -205,6 +276,10 @@ export function preparedClient(client: PgQuery): PgQuery {
     const isString = typeof request === 'string';
     const text = isString ? request : request.text;
     const values = isString ? params : request.values;
+    if (isString && values === undefined) {
+      const statement = standingIn(text);
+      if (statement !== undefined) return throughStanding(client, state, text, statement);
+    }
     const alreadyNamed = !isString && request.name !== undefined;
     let name: string | undefined;
     let wasPrepared = false;
