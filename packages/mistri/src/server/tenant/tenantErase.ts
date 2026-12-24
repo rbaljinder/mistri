@@ -14,9 +14,11 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { sharedPgConnections } from '@mistriwork/engine/adapters/postgresPool.js';
 import { SMALL_STORE_POOL } from '@mistriwork/engine/adapters/connectionBudget.js';
+import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { erasePostgresViews, eraseSqliteViews } from '../../adapters/savedViews/tenantSavedViewRows.js';
 import { erasePostgresReceipts, eraseSqliteReceipts } from '../../adapters/receipts/storedInsertReceipts.js';
 import type { ResourceOwnership } from './tenantOwnership.js';
+import { TENANT_TABLES } from './tenantStoreContract.js';
 import { topologicalTableOrder } from './tenantArchiveImport.js';
 
 const SAFE_IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
@@ -156,9 +158,9 @@ export async function eraseTenantData(options: EraseTenantOptions): Promise<Tena
     try {
       db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
       let statusChecked: string | null = null;
-      const tenantTableExists = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__mistri_tenant'`).get();
+      const tenantTableExists = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(TENANT_TABLES.tenant);
       if (tenantTableExists) {
-        const row = db.prepare(`SELECT status FROM "__mistri_tenant" WHERE id = ?`).get(options.tenantId) as
+        const row = db.prepare(`SELECT status FROM ${runtimeTable('sqlite', TENANT_TABLES.tenant)} WHERE id = ?`).get(options.tenantId) as
           | { status?: string }
           | undefined;
         statusChecked = row?.status ?? null;
@@ -290,10 +292,14 @@ export async function eraseTenantData(options: EraseTenantOptions): Promise<Tena
   try {
     return await manager.withWriteClient(async (client) => {
       let statusChecked: string | null = null;
-      const tenantCheck = await client
-        .query(`SELECT status FROM mistri.tenant WHERE id = $1`, [options.tenantId])
-        .catch(() => ({ rows: [] as unknown[] }));
-      const statusRow = tenantCheck.rows[0] as { status?: string } | undefined;
+      const tenantTable = runtimeTable('postgres', TENANT_TABLES.tenant);
+      // Asked for first, so a status that cannot be read stops the erasure instead of passing for a database with no tenant store.
+      const tenantTableExists = (await client.query(`SELECT to_regclass($1) IS NOT NULL AS here`, [tenantTable])).rows[0]?.here === true;
+      const statusRow = tenantTableExists
+        ? ((await client.query(`SELECT status FROM ${tenantTable} WHERE id = $1`, [options.tenantId])).rows[0] as
+            | { status?: string }
+            | undefined)
+        : undefined;
       if (statusRow?.status) {
         statusChecked = statusRow.status;
         if (statusChecked !== 'suspended' && statusChecked !== 'closed' && !options.force) {

@@ -187,12 +187,14 @@ const TENANT_PROVIDERS = ['oidc:*', 'saml:*'];
 /** The provider id Better Auth knows a listed provider by: `oidc:workforce` is `workforce`, `saml:okta` is `okta`. */
 const providerId = (provider: string) => (provider.startsWith('oidc:') || provider.startsWith('saml:') ? provider.slice(5) : provider);
 
-/* The codes a refused sign-in through a provider comes back with (auth/identityRoles.ts, and Better Auth's
+/* The codes a refused sign-in through a provider or a mailed link comes back with (auth/identityRoles.ts, and Better Auth's
    own). Only the code is read: the words beside it in the address are anyone's to write. */
 const REFUSED: Record<string, (app: string) => string> = {
   no_role: (app) => say('refusedNoRole', { app }),
   sign_up_closed: (app) => say('refusedSignUpClosed', { app }),
   signup_disabled: (app) => say('refusedSignUpClosed', { app }),
+  // A magic link opened by somebody with no account, where a link makes none.
+  new_user_signup_disabled: (app) => say('refusedSignUpClosed', { app }),
   outside_domain: () => say('refusedOutsideDomain'),
   account_not_linked: () => say('refusedNotLinked'),
   subject_mismatch: () => say('refusedNotLinked'),

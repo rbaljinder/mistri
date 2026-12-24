@@ -20,7 +20,7 @@ import { authorizeResources } from '../app/appAccess.js';
 import { acquirePostgresApiTokenObservation, captureAppAuthRuntime, type AppAuthRuntime } from '../auth/auth.js';
 import { assertAppApiContext, readApiApp } from './appApiValidation.js';
 import { compileCapturedTenantMatcher, isDeeplyFrozen } from './apiHttpAdmission.js';
-import { checkApiReadCatalog, narrowReadCatalogForRoles } from './apiReadCatalog.js';
+import { checkApiReadCatalog, narrowReadCatalogForRoles, readCatalogOfToken } from './apiReadCatalog.js';
 import { stitchedTargets, laneResources, apiReadLaneConnections, apiReadLaneOf, prepareLaneResources } from './apiSourceLanes.js';
 import { postgresSnapshotReads } from './postgresSnapshotReads.js';
 import { createApiReadView } from './apiReadView.js';
@@ -460,7 +460,12 @@ export async function createPostgresApiReadOwner(
                     // native operation IDs, never request roles or publicSpec as
                     // a bearer bypass. Full renderer support is required first.
                     const [{ renderApiReadOpenApi }, { narrowApiReadOpenApi }] = await loadOpenApi();
-                    const document = renderApiReadOpenApi(app, resources.schema, { integers }).document;
+                    const document = renderApiReadOpenApi(
+                      app,
+                      resources.schema,
+                      { integers },
+                      readCatalogOfToken(catalog, observed),
+                    ).document;
                     return Object.freeze({
                       status: 200 as const,
                       body: JSON.stringify(narrowApiReadOpenApi(document, observed.operations)),

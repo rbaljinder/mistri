@@ -190,10 +190,20 @@ export async function freePort() {
  * its registry beside it, and a config naming the business source. */
 /** `rank`: expose a nullable INTEGER `rank` (the caller adds the column) as a field and a sort. */
 /** `form`: the App also has `log`, a keyless command a signed-in form runs, which the API exposes too. */
+/** `clerk`: a second role, which reads an item's id and version and not its name. `reads`: the App has no command. */
 /** `notify`: an item's change tells the address in its `owner` column (the caller adds it and the inbox store). */
 export function writeLedgerApp(
   directory: string,
-  options: { business: string; authStore: string; physical?: string; rank?: boolean; form?: boolean; notify?: boolean },
+  options: {
+    business: string;
+    authStore: string;
+    physical?: string;
+    rank?: boolean;
+    form?: boolean;
+    notify?: boolean;
+    clerk?: boolean;
+    reads?: boolean;
+  },
 ) {
   const appDir = join(directory, 'app');
   mkdirSync(appDir);
@@ -212,7 +222,13 @@ export function writeLedgerApp(
           ...(options.notify ? { notify: [{ on: { changes: 'version' }, to: 'owner', title: '{name} changed' }] } : {}),
         },
       },
-      auth: { store: options.authStore, roles: { operator: { read: true, commands: ['change', ...(options.form ? ['log'] : [])] } } },
+      auth: {
+        store: options.authStore,
+        roles: {
+          operator: { read: true, ...(options.reads ? {} : { commands: ['change', ...(options.form ? ['log'] : [])] }) },
+          ...(options.clerk ? { clerk: { read: ['item'], write: false, fields: { item: { read: ['id', 'version'] } } } } : {}),
+        },
+      },
       views: {
         items: { kind: 'list', from: 'item' },
         ...(options.form ? { 'log-item': { kind: 'form', label: 'Log an item', command: 'log' } } : {}),
@@ -221,7 +237,7 @@ export function writeLedgerApp(
       ...(options.form ? { nav: ['items', 'log-item'] } : {}),
       api: {
         version: 1,
-        roles: ['operator'],
+        roles: ['operator', ...(options.clerk ? ['clerk'] : [])],
         integers: 'decimal-string',
         requestsPerMinute: 1000,
         resources: {
@@ -230,7 +246,7 @@ export function writeLedgerApp(
             sorts: ['id', 'name', ...(options.rank ? ['rank'] : [])],
           },
         },
-        commands: ['change', ...(options.form ? ['log'] : [])],
+        ...(options.reads ? {} : { commands: ['change', ...(options.form ? ['log'] : [])] }),
       },
     }),
   );
@@ -259,6 +275,50 @@ export default defineCommands({ change: defineCommand({ source: 'business', targ
 `,
   );
   return { appDir, config, commands };
+}
+
+/** Every place a document or a tool names a column: a property, a parameter, an item of a list, a default and a pattern. */
+function columnsNamed(value: unknown, into = new Set<string>()): Set<string> {
+  if (!value || typeof value !== 'object') return into;
+  if (Array.isArray(value)) {
+    for (const one of value) {
+      if (typeof one === 'string') into.add(one);
+      else columnsNamed(one, into);
+    }
+  } else {
+    for (const [key, one] of Object.entries(value)) {
+      if (key === 'properties' && one && typeof one === 'object') for (const name of Object.keys(one)) into.add(name);
+      if (key === 'name' && typeof one === 'string') into.add(one);
+      if ((key === 'default' || key === 'pattern') && typeof one === 'string') for (const word of one.match(/\w+/g) ?? []) into.add(word);
+      columnsNamed(one, into);
+    }
+  }
+  return into;
+}
+
+/** What a token is told of a table it reads some fields of, in its document and in its MCP tools: those fields, as its rows have them,
+ * and never the name of another. */
+export async function toldOnly(base: string, token: string, path: string, fields: readonly string[], hidden: string) {
+  const headers = { authorization: `Bearer ${token}` };
+  const document = await (await fetch(`${base}/$openapi`, { headers })).json();
+  assert.equal(columnsNamed(document).has(hidden), false, `the document names "${hidden}"`);
+  const { paths, components } = document;
+  const said = (name: string) => paths[path].get.parameters.find((one: { name: string }) => one.name === name);
+  assert.deepEqual(said('fields')['x-mistri-fields'], fields);
+  const item = paths[path].get.responses['200'].content['application/json'].schema.properties.items.items.$ref.split('/').at(-1);
+  const rows = (await (await fetch(`${base}${path}`, { headers })).json()).items as Record<string, unknown>[];
+  assert.ok(rows.length > 0);
+  for (const row of rows) assert.deepEqual(Object.keys(row).sort(), Object.keys(components.schemas[item].properties).sort());
+  const tools = await fetch(`${base}/$mcp`, {
+    method: 'POST',
+    headers: { ...headers, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+  });
+  const listed = await tools.text();
+  assert.equal(tools.status, 200, listed);
+  assert.match(listed, /"name":"list_/);
+  const { result } = JSON.parse(listed);
+  assert.equal(columnsNamed(result.tools).has(hidden), false, `the MCP tools name "${hidden}"`);
 }
 
 /** Every page of the `item` list, following `next` to its end: the rows in

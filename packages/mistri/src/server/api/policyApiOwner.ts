@@ -53,7 +53,7 @@ import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
 import type { AppPolicyContext } from '../policy/appPolicyContext.js';
 import { createTenantApiRequest } from '../tenant/tenantApiRequest.js';
 import { readApiApp } from './appApiValidation.js';
-import { checkApiReadCatalog, narrowReadCatalogForRoles } from './apiReadCatalog.js';
+import { checkApiReadCatalog, narrowReadCatalogForRoles, readCatalogOfToken } from './apiReadCatalog.js';
 import { checkApiCommandCatalog } from './apiCommandCatalog.js';
 import { createApiReadView } from './apiReadView.js';
 import { createApiCursorReadView } from './apiCursorReadView.js';
@@ -324,10 +324,20 @@ export async function createPolicyApiOwner(input: {
                 // what this token may call now, never to request roles.
                 const document = commands
                   ? narrowApiOpenApi(
-                      renderApiOpenApi(served, schema, registryOf!, evidence, { integers }, { reads: catalog, commands }).document,
+                      renderApiOpenApi(
+                        served,
+                        schema,
+                        registryOf!,
+                        evidence,
+                        { integers },
+                        { reads: readCatalogOfToken(catalog, observed), commands },
+                      ).document,
                       observed.operations,
                     )
-                  : narrowApiReadOpenApi(renderApiReadOpenApi(app, schema, { integers }, catalog).document, observed.operations);
+                  : narrowApiReadOpenApi(
+                      renderApiReadOpenApi(app, schema, { integers }, readCatalogOfToken(catalog, observed)).document,
+                      observed.operations,
+                    );
                 return { status: 200 as const, body: JSON.stringify(document) };
               }
               if (whoami) {

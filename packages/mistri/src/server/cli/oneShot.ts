@@ -30,7 +30,13 @@ import {
   type AppDef,
 } from '../../shared/app.js';
 import { appAdvisories, appProblems, type LoadedApp } from '../app/apps.js';
-import { appDestinationWarnings, appRoleFormDefaultProblems, appRoleReach, appRoleWarnings } from '../app/appRoleChecks.js';
+import {
+  appDestinationWarnings,
+  appFormDefaultReveals,
+  appRoleFormDefaultProblems,
+  appRoleReach,
+  appRoleWarnings,
+} from '../app/appRoleChecks.js';
 import { commandRestatedWarnings } from '../commands/commandRestated.js';
 import { lookupFileWarnings } from '../commands/stagedFiles.js';
 import { aiApprovalWarnings, aiTextWarnings } from '../app/appAiChecks.js';
@@ -832,6 +838,8 @@ export async function checkApps(opts: Options, registry: Registry, loadedApps: L
         ...appRoleWarnings(app, schema, commandHosting?.registry),
         // An action some role sees and cannot follow: its destination is not among that role's rooms.
         ...appDestinationWarnings(app, schema, jobRoles),
+        // A default taken from a column the role is not shown, into one it is: adding a row tells it.
+        ...appFormDefaultReveals(app, schema, jobRoles),
         ...machineCommandWarnings(app.app, commandHosting?.registry ?? app.commands?.registry),
         ...consumesCommandWarnings(app.app, schema, commandHosting?.registry ?? app.commands?.registry),
         // A targeted command nothing offers: prepare refuses it. Those a job, workflow or endpoint runs prepare nothing.

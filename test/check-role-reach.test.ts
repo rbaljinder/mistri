@@ -13,6 +13,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   appDestinationWarnings,
+  appFormDefaultReveals,
   appRoleFormDefaultProblems,
   appRoleReach,
   appRoleWarnings,
@@ -392,6 +393,67 @@ describe('grants that do less than they say', () => {
     assert.deepEqual(appRoleFormDefaultProblems(editsOnly, schema), []);
     // Nor for a role whose grant writes every column.
     assert.deepEqual(appRoleFormDefaultProblems(lender({ resources: { vehicle: { access: 'write', form } } }), schema), []);
+  });
+
+  /* The server fills a default from the referenced record whoever saves, so a role that reads where it lands and not
+     where it comes from is told a value its grant hides. */
+  test('a New form default taken from a column a role does not read, into one it does, is said', () => {
+    const priced = {
+      ...schema,
+      tables: schema.tables.map((table) =>
+        table.id === 'saved' ? { ...table, columns: [...table.columns, column('price', 'INTEGER'), column('list', 'REAL')] } : table,
+      ),
+    } as DatabaseSchema;
+    const role = (saved: string[], vehicle: string[], more: Record<string, unknown> = {}) => ({
+      read: ['saved', 'vehicle', 'application'],
+      write: ['saved'],
+      fields: {
+        saved: { read: ['id', 'vehicle_id', ...saved], write: ['vehicle_id', ...saved] },
+        vehicle: { read: ['id', 'stock_number', ...vehicle] },
+      },
+      ...more,
+    });
+    const said = (roles: Record<string, unknown>, defaults: Record<string, unknown> = { price: { from: 'vehicle_id.price' } }) =>
+      appFormDefaultReveals(
+        lender({
+          roles,
+          resources: {
+            vehicle: { access: 'write', computed: { doubled: { type: 'number', value: 'price * 2' } } },
+            saved: { access: 'write', form: { show: ['vehicle_id'], defaults } },
+          },
+        }),
+        priced,
+      );
+    assert.deepEqual(said({ clerk: role(['price'], []) }), [
+      'app.ts: resources "saved", form [form-default-reveals]: its default "price" is taken from "vehicle_id.price", and role "clerk" reads ' +
+        '"saved".price and not "vehicle".price, so adding a row tells it the value. Leave "price" out of roles.clerk.fields.saved.read, ' +
+        'or let it read "price" too (roles.clerk.fields.vehicle.read).',
+    ]);
+    const both = said({ clerk: role(['price'], []), temp: role(['price'], []), manager: role(['price'], ['price']) });
+    assert.equal(both.length, 1);
+    assert.match(both[0], /roles "clerk" and "temp" read "saved"\.price/);
+    // A computed column is read where all it reads is.
+    const worked = { list: { from: 'vehicle_id.doubled' } };
+    assert.match(
+      said({ clerk: role(['list'], []) }, worked)[0],
+      /not "vehicle"\.doubled, .* read every column "doubled" is worked out of too/,
+    );
+    assert.deepEqual(said({ clerk: role(['list'], ['price']) }, worked), []);
+    // Nothing is told to a role that is not shown where it lands, that adds no rows, or that reads both.
+    assert.deepEqual(said({ clerk: role([], []) }), []);
+    assert.deepEqual(said({ clerk: role(['price'], [], { create: false }) }), []);
+    assert.deepEqual(said({ clerk: role(['price'], ['price']) }), []);
+    // A table the role does not read is refused as the reference, and tells nothing.
+    assert.deepEqual(
+      said({
+        clerk: {
+          ...role(['price'], []),
+          read: ['saved', 'application'],
+          fields: { saved: { read: ['id', 'vehicle_id', 'price'] } },
+        },
+      }),
+      [],
+    );
   });
 
   test('a role writing a resource that is only read is told the resource is why', () => {

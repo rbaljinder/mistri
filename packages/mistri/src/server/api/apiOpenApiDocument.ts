@@ -332,8 +332,8 @@ export function renderApiOpenApi(
   registry: BusinessCommandRegistry,
   evidence: Parameters<typeof checkApiCommandCatalog>[4],
   options: { integers: 'decimal-string' | 'number'; includeMeta?: boolean },
-  /** A tenant App's two catalogs, from trusted composition; otherwise checked here. */
-  tenant?: Readonly<{ reads: ReturnType<typeof checkApiReadCatalog>; commands: ReturnType<typeof checkApiCommandCatalog> }>,
+  /** Catalogs from trusted composition: a tenant App's two, or the reads as one token has them; otherwise checked here. */
+  given?: Readonly<{ reads: ReturnType<typeof checkApiReadCatalog>; commands?: ReturnType<typeof checkApiCommandCatalog> }>,
 ) {
   if (!app.api) throw new Error('The App API document requires an explicit api declaration.');
   // The read catalog refuses command exposures so a read-only surface cannot
@@ -342,9 +342,9 @@ export function renderApiOpenApi(
   // The reads and the commands judged apart, so one run says the refusals of both (apiRefusals.ts).
   const judged = apiJudgment();
   const read = judged.run(
-    () => renderApiReadOpenApi({ ...app, api: { ...app.api!, commands: [] } }, schema, options, tenant?.reads).document as Json,
+    () => renderApiReadOpenApi({ ...app, api: { ...app.api!, commands: [] } }, schema, options, given?.reads).document as Json,
   )!;
-  const commands = judged.run(() => renderApiCommandOpenApi(app, schema, registry, evidence, options, tenant?.commands))!;
+  const commands = judged.run(() => renderApiCommandOpenApi(app, schema, registry, evidence, options, given?.commands))!;
   judged.done();
   for (const path of Object.keys(commands.paths)) if (Object.hasOwn(read.paths, path) || !isCommandPath(path)) refuse();
   for (const name of Object.keys(commands.schemas))

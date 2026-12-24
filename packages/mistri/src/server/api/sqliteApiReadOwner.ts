@@ -30,7 +30,7 @@ import { resolveAutoApi } from './apiAutoExposure.js';
 import { narrowApiReadOpenApi } from './apiNarrowedReadOpenApi.js';
 import { previewApiMcpReadTools } from './apiMcpReadTools.js';
 import { eventFeedAudience, eventFeedSource, parseEventFeedQuery, readSqliteEventFeed } from './apiEventFeed.js';
-import { checkApiReadCatalog, narrowReadCatalogForRoles } from './apiReadCatalog.js';
+import { checkApiReadCatalog, narrowReadCatalogForRoles, readCatalogOfToken } from './apiReadCatalog.js';
 import { stitchedTargets, apiReadLaneConnections, apiReadLaneOf, laneResources } from './apiSourceLanes.js';
 import { apiCatalogOn } from './apiValueCodec.js';
 import type { RuntimeResources } from '../app/appRuntimeResources.js';
@@ -337,7 +337,7 @@ export async function createSqliteApiReadOwner(
           if ((await registry.open(lane)).adapter !== physical) return refuse();
           requestCurrent();
           if (spec) {
-            const document = renderApiReadOpenApi(app, resources.schema, { integers }).document;
+            const document = renderApiReadOpenApi(app, resources.schema, { integers }, readCatalogOfToken(catalog, before)).document;
             const body = JSON.stringify(narrowApiReadOpenApi(document, before.operations));
             return buffer(credential, before, 200, body, signal);
           }

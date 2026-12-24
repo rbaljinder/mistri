@@ -20,8 +20,18 @@
  * role's reach is not known.
  */
 import { dirname, relative } from 'node:path';
+import { appComputedRules } from '../../shared/appComputed.js';
 import { appRollupRules, withRollups } from '../../shared/appRollups.js';
-import { appCommandGrants, grantsByRole, logicalResource, resolveAppAccess, resolveViews, type AppDef } from '../../shared/app.js';
+import {
+  appCommandGrants,
+  grantsByRole,
+  logicalResource,
+  resolveAppAccess,
+  resolveViews,
+  storedComputed,
+  type AppDef,
+} from '../../shared/app.js';
+import { derivedSource } from '../../shared/formRules.js';
 import { labelTemplateProblem } from '../../shared/appRecordLabels.js';
 import { isFormView, isTenantApp } from '../../shared/appModel.js';
 import { isRoom, servedView, servedViewKind } from '../../shared/appDestinations.js';
@@ -884,6 +894,64 @@ export function appRoleFormDefaultProblems(loaded: LoadedApp, schema: DatabaseSc
       `and the database fills ${them}. Add ${them} to ${where}, or take ${columns.length === 1 ? 'the default' : 'the defaults'} out of the form.`
     );
   });
+}
+
+/**
+ * A New form's default taken from the record it references (`{ from: 'service_id.price' }`) where a role that makes the
+ * rows reads the column it lands in and not the one it comes from. The server fills it whoever saves, so adding a row
+ * tells that role a value its grant keeps from it. That may be the point (a price is told once the thing is sold), so it
+ * is said and not refused. A record the row policy hides is refused as the reference and is not this. A computed source
+ * is read where every column it reads is.
+ */
+export function appFormDefaultReveals(loaded: LoadedApp, schema: DatabaseSchema, jobRoles: ReadonlySet<string> = new Set()): string[] {
+  const app = loaded.app;
+  if (!grantsByRole(app)) return [];
+  const service = serviceRoles(app, jobRoles);
+  const manifest = relative(loaded.dir ?? dirname(loaded.path), loaded.path) || loaded.path;
+  const whole = storedComputed(app, schema);
+  const taken = Object.entries(app.resources ?? {}).flatMap(([name, resource]) => {
+    const table = tableNamed(schema, name);
+    if (!table) return [];
+    return Object.entries(resource.form?.derived ?? {}).flatMap(([column, path]) => {
+      const source = derivedSource(path, table, whole);
+      // A path the catalog cannot follow is the form's own problem.
+      return 'problem' in source ? [] : [{ name, tableId: table.id, column, path, source, roles: [] as string[] }];
+    });
+  });
+  if (!taken.length) return [];
+  for (const role of Object.keys(app.auth?.roles ?? {})) {
+    if (service.has(role)) continue;
+    let access: ReturnType<typeof resolveAppAccess>;
+    try {
+      access = resolveAppAccess(app, schema, [role]);
+    } catch {
+      continue; // An invalid grant is refused on its own, with its own reason.
+    }
+    const served = accessibleSchema(schema, access);
+    const { rules } = appComputedRules(app, served);
+    const reads = (tableId: string, column: string) =>
+      Boolean(findTable(served, tableId)?.columns.some((each) => each.name === column) || rules.get(tableId)?.[column]);
+    for (const each of taken) {
+      const makes = access.writable.has(each.tableId) && (!access.creatable || access.creatable.has(each.tableId));
+      // A reference to a table the role does not read is refused as it is written (write-unreadable-parent).
+      if (!makes || !access.readable.has(each.source.target.id)) continue;
+      if (reads(each.tableId, each.column) && !reads(each.source.target.id, each.source.column.name)) each.roles.push(role);
+    }
+  }
+  return taken
+    .filter(({ roles }) => roles.length)
+    .map(({ name, tableId, column, path, source, roles }) => {
+      const one = roles.length === 1;
+      const grant = (table: string) => (one ? `roles.${roles[0]}.fields.${table}.read` : `fields.${table}.read in each role's grant`);
+      const stored = findTable(schema, source.target.id)?.columns.some((each) => each.name === source.column.name);
+      const theirs = stored ? `"${source.column.name}"` : `every column "${source.column.name}" is worked out of`;
+      return (
+        `${manifest}: ${locateProblem(loaded.origins, `resources "${name}", form [form-default-reveals]`)}: its default "${column}" is taken from ` +
+        `"${path}", and ${whose(roles)} ${one ? 'reads' : 'read'} "${tableId}".${column} and not "${source.target.id}".${source.column.name}, so ` +
+        `adding a row tells ${one ? 'it' : 'them'} the value. Leave "${column}" out of ${grant(tableId)}, or let ${one ? 'it' : 'them'} ` +
+        `read ${theirs} too (${grant(source.target.id)}).`
+      );
+    });
 }
 
 /**

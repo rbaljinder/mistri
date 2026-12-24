@@ -193,6 +193,7 @@
  "e2e/tenant-assignment.spec.ts": 59.6,
  "e2e/tenant-assistant.spec.ts": 7.3,
  "e2e/tenant-boot-budget.spec.ts": 13.1,
+ "e2e/tenant-branding.spec.ts": 5.3,
  "e2e/tenant-command-requests.spec.ts": 18.3,
  "e2e/tenant-cross-app.spec.ts": 126,
  "e2e/tenant-custom-domain.spec.ts": 7,

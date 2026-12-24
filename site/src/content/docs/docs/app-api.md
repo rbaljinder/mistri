@@ -146,7 +146,7 @@ exposes none. Routes live under `/api/apps/<app-id>/v<version>` (prefixed by
 | `POST /<resource>/commands/<id>/v<n>` | Runs a `targets: 'none'` command: the input as the body, an `Idempotency-Key` and no `If-Match` |
 | `POST /<resource>/commands/create-<resource>/v1` | A generic create, with an `Idempotency-Key`; answers the new record's key |
 | `GET /$events?after=<next>&limit=<n>` | The event feed, oldest first: `{ items, next }`; only the token's `event:` operations, about records its roles read |
-| `GET /$openapi` | The OpenAPI 3.1 document (JSON, or YAML with `Accept: application/yaml`), narrowed to this token; with `publicSpec`, the whole document to a request with no `Authorization` |
+| `GET /$openapi` | The OpenAPI 3.1 document (JSON, or YAML with `Accept: application/yaml`), narrowed to what this token may call and the fields its roles read; with `publicSpec`, the whole document to a request with no `Authorization` |
 | `GET /$openapi.yaml` | The same OpenAPI 3.1 document serialized as YAML (`application/yaml`) |
 | `GET /$docs` | With `explorer: true`, the self-hosted OpenAPI 3.1 Explorer UI |
 | `GET /$asyncapi` | The AsyncAPI 3 document of the feed, narrowed to this token |

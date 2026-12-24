@@ -7,7 +7,7 @@ import { snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js'
 import type { AppDef } from '../../shared/appModel.js';
 import { apiSeveralSources } from '../../shared/appApi.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
-import { checkApiReadCatalog } from './apiReadCatalog.js';
+import { checkApiReadCatalog, readCatalogOfToken } from './apiReadCatalog.js';
 import { renderApiReadOpenApi } from './apiReadOpenApi.js';
 import { MAX_API_DOCUMENT_NODES } from './apiRefusals.js';
 
@@ -41,7 +41,7 @@ export function previewApiMcpReadTools(
   const permitted = new Set(names(scope.operations)),
     roles = new Set(names(scope.roles));
   if (!app.api) return fail();
-  const catalog = given ?? checkApiReadCatalog(app.api, app, schema);
+  const catalog = readCatalogOfToken(given ?? checkApiReadCatalog(app.api, app, schema), { operations: [...permitted], roles: [...roles] });
   const document = renderApiReadOpenApi(app, schema, options, catalog).document;
   const components = document.components.schemas;
   let nodes = 0;

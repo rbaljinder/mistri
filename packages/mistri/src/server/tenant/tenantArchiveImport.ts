@@ -4,8 +4,10 @@
  * - Verifies SHA-256 per-table digests, root manifest SHA-256, and optional HMAC-SHA256 signature BEFORE writes
  * - Computes deterministic topological FK insert ordering across tables
  * - Restores the receipts of new records with them (../../adapters/receipts/archivedInsertReceipts.ts)
- * - Executes an idempotent atomic transactional restore (`BEGIN ... COMMIT`, full `ROLLBACK` on error)
- * - Emits a post-import SHA-256 checksum attestation proving restored rows match the archive
+ * - Executes an atomic transactional restore (`BEGIN ... COMMIT`, full `ROLLBACK` on error) that never writes over a
+ *   row of the target: one that has a key of the archive's and is not that very row refuses the whole import, since it
+ *   may be another tenant's. A row restored before is found as it is, so an import may be run again
+ * - Emits a SHA-256 attestation of the archive's rows, and that the target holds at least as many
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -13,7 +15,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { ARCHIVED_VIEWS, restorePostgresViews, restoreSqliteViews } from '../../adapters/savedViews/tenantSavedViewRows.js';
 import { ARCHIVED_RECEIPTS, restorePostgresReceipts, restoreSqliteReceipts } from '../../adapters/receipts/archivedInsertReceipts.js';
-import { verifyTenantArchive, type TenantArchive } from './tenantArchive.js';
+import { canonicalJson, verifyTenantArchive, type TenantArchive } from './tenantArchive.js';
 
 interface ForeignKeyEdge {
   readonly fromTable: string;
@@ -119,6 +121,27 @@ const businessTables = (archive: TenantArchive): string[] =>
 
 const SAFE_IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
+/* An archive says bytes as base64 (tenantArchive.ts): a column of bytes gets them back as they were. */
+function bytesOf(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const bytes = Buffer.from(value, 'base64');
+  return bytes.toString('base64') === value ? bytes : value;
+}
+
+/** Whether the row found is the archive's, in every column the archive has of it. */
+const sameRow = (row: Record<string, unknown>, found: Record<string, unknown> | undefined): boolean =>
+  found !== undefined && canonicalJson(Object.fromEntries(Object.keys(row).map((col) => [col, found[col]]))) === canonicalJson(row);
+
+/** Another row has this one's key, or a value only one row may have. Whose it is, an archive cannot tell. */
+function taken(table: string, keys: readonly string[], row: Record<string, unknown>): Error {
+  const key = keys.map((col) => `${col} ${JSON.stringify(row[col] ?? null)}`).join(', ');
+  return new Error(
+    `Table "${table}" already has a row in the way of one in the archive${key ? ` (${key})` : ''}, and it is not the same row: ` +
+      "it may be another tenant's, or this tenant's, changed since the export. Nothing was imported. " +
+      "Import into a database without it, or erase this tenant's rows there first (mistri tenant erase).",
+  );
+}
+
 function canonicalRowLine(row: Record<string, unknown>): string {
   const sorted: Record<string, unknown> = {};
   for (const key of Object.keys(row).sort()) sorted[key] = row[key];
@@ -203,10 +226,29 @@ export function importTenantArchiveToSqlite(options: {
         }
         const quotedCols = firstCols.map((c) => `"${c}"`).join(', ');
         const placeholders = firstCols.map(() => '?').join(', ');
-        const insertStmt = db.prepare(`INSERT OR REPLACE INTO "${table}" (${quotedCols}) VALUES (${placeholders})`);
+        const columns = db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string; type: string; pk: number }>;
+        const binary = new Set(columns.filter((column) => /blob/i.test(column.type)).map((column) => column.name));
+        const keyed = columns.filter((column) => column.pk > 0).sort((a, b) => a.pk - b.pk);
+        const keys = keyed.map((column) => column.name);
+        const bound = (row: Record<string, unknown>, col: string) =>
+          (row[col] === undefined ? null : binary.has(col) ? bytesOf(row[col]) : row[col]) as SQLInputValue;
+        const insertStmt = db.prepare(`INSERT INTO "${table}" (${quotedCols}) VALUES (${placeholders}) ON CONFLICT DO NOTHING`);
+        const found = (row: Record<string, unknown>): Record<string, unknown> | undefined => {
+          if (!keys.length) return undefined;
+          const where = keys.map((key) => `"${key}" = ?`).join(' AND ');
+          const read = db.prepare(`SELECT ${quotedCols} FROM "${table}" WHERE ${where}`);
+          read.setReadBigInts(true);
+          const there = read.get(...keys.map((key) => bound(row, key)));
+          if (!there) return undefined;
+          // As the export reads it (tenantArchiveCollector.ts): a safe integer is a number.
+          for (const [col, value] of Object.entries(there)) {
+            if (typeof value === 'bigint' && Number.isSafeInteger(Number(value))) there[col] = Number(value);
+          }
+          return there;
+        };
         for (const row of rows) {
-          const vals = firstCols.map((c) => (row[c] === undefined ? null : (row[c] as SQLInputValue)));
-          insertStmt.run(...vals);
+          const { changes } = insertStmt.run(...firstCols.map((col) => bound(row, col)));
+          if (!changes && !sameRow(row, found(row))) throw taken(table, keys, row);
           totalImportedRows += 1;
         }
       }
@@ -384,11 +426,58 @@ export async function importTenantArchiveToPostgres(options: {
           }
           const quotedCols = cols.map((c) => `"${c}"`).join(', ');
           const placeholders = cols.map((_, idx) => `$${idx + 1}`).join(', ');
-          const sql = `INSERT INTO "${schema}"."${table}" (${quotedCols}) VALUES (${placeholders}) ON CONFLICT DO NOTHING`;
+          const sql = `INSERT INTO "${schema}"."${table}" (${quotedCols}) VALUES (${placeholders}) ON CONFLICT DO NOTHING RETURNING 1`;
+          const described = await client.query(
+            `SELECT a.attname AS name, a.atttypid = 'bytea'::regtype AS bytes,
+                    a.atttypid IN ('json'::regtype, 'jsonb'::regtype) AS json, pg_get_serial_sequence($1, a.attname) AS counter,
+                    array_position(i.indkey::int2[], a.attnum) AS key
+             FROM pg_attribute a LEFT JOIN pg_index i ON i.indrelid = a.attrelid AND i.indisprimary
+             WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped
+             ORDER BY key`,
+            [`"${schema}"."${table}"`],
+          );
+          const columns = described.rows as Array<{
+            name: string;
+            bytes: boolean;
+            json: boolean;
+            counter: string | null;
+            key: number | null;
+          }>;
+          const binary = new Set(columns.filter((column) => column.bytes).map((column) => column.name));
+          const json = new Set(columns.filter((column) => column.json).map((column) => column.name));
+          const keys = columns.filter((column) => column.key !== null).map((column) => column.name);
+          const bound = (row: Record<string, unknown>, col: string) => {
+            if (row[col] === undefined) return null;
+            // The driver sends a list as an SQL array, which a JSON column refuses.
+            if (json.has(col) && Array.isArray(row[col])) return JSON.stringify(row[col]);
+            return binary.has(col) ? bytesOf(row[col]) : row[col];
+          };
+          const found = async (row: Record<string, unknown>): Promise<Record<string, unknown> | undefined> => {
+            if (!keys.length) return undefined;
+            const where = keys.map((key, at) => `"${key}" = $${at + 1}`).join(' AND ');
+            const read = `SELECT ${quotedCols} FROM "${schema}"."${table}" WHERE ${where}`;
+            const there = await client.query(
+              read,
+              keys.map((key) => bound(row, key)),
+            );
+            return there.rows[0] as Record<string, unknown> | undefined;
+          };
           for (const row of rows) {
-            const vals = cols.map((c) => (row[c] === undefined ? null : row[c]));
-            await client.query(sql, vals);
+            const written = await client.query(
+              sql,
+              cols.map((col) => bound(row, col)),
+            );
+            if (!written.rows.length && !sameRow(row, await found(row))) throw taken(table, keys, row);
             totalImportedRows += 1;
+          }
+          // The keys came with the rows: move a column's counter past them, or the next new record is given one of them.
+          for (const { name, counter } of columns) {
+            if (!counter || !cols.includes(name)) continue;
+            await client.query(
+              `SELECT setval($1::regclass, kept.top) FROM (SELECT max("${name}") AS top FROM "${schema}"."${table}") kept
+               WHERE kept.top > COALESCE((SELECT last_value FROM pg_sequences WHERE format('%I.%I', schemaname, sequencename)::regclass = $1::regclass), 0)`,
+              [counter],
+            );
           }
         }
         await receipts.write();

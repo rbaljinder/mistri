@@ -1036,7 +1036,9 @@ export async function tenantReadApi(
   if (
     url.searchParams.has('tenant') ||
     url.searchParams.has('realm') ||
-    (payload && ['tenant', 'tenantId', 'realm', 'tabId', 'expectedContext', 'expectedRevision', 'revision'].some((key) => key in payload))
+    (payload && ['tenant', 'tenantId', 'realm', 'tabId', 'expectedContext', 'expectedRevision'].some((key) => key in payload)) ||
+    /* The lease's own word, but for a branding save, which says what it was made from (server tenantHttpRoutes.ts). */
+    (payload && 'revision' in payload && url.pathname !== '/api/branding/save')
   )
     throw unavailable();
   if (
