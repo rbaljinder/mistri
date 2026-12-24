@@ -7,7 +7,9 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
-## Unreleased
+## 1.28.1 — 2026-12-24
+
+Fixes tenant live updates with object-form `live: { presence }`, refusal `cause` reporting in the installed `@mistriwork/mistri/testing` kit, path-segment stripping on presigned uploads, missing `administration` policy diagnostics after `mistri migrate stores up`, NUL byte guards in command keys and warm PostgreSQL view caches, and `auth.password` policy enforcement across admin account creation, admin password resets, and email password resets.
 
 - **In a tenant App, `live: { presence: true }` and `live: { presence: false }` keep live updates on.** `declareTenantAppLive` tested `app.live === true`, so the object form silently turned live sync off (or limited it to choice tables) and `mistri check` falsely flagged `live: false` on resources as unused.
 - **The installed test kit (`@mistriwork/mistri/testing`) returns a refusal's `cause` on loopback under `NODE_ENV=test`**, matching a host started from source. Production-mode hosts still omit `cause`.
