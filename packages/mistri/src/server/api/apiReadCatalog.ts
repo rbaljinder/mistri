@@ -406,3 +406,14 @@ export function narrowReadCatalogForRoles(catalog: ReadCatalog, roles: readonly 
   byRole.set(key, result);
   return result;
 }
+
+/** What a document or a tool list may say to one token: the operations it holds, each with the fields its roles read. One it does not
+ * hold is left out before anything is rendered, since operations on a table share a schema there and it would name the others' fields. */
+export function readCatalogOfToken(
+  catalog: ReadCatalog,
+  token: Readonly<{ operations: readonly string[]; roles: readonly string[] }>,
+): ReadCatalog {
+  const held = new Set(token.operations);
+  const operations = narrowReadCatalogForRoles(catalog, token.roles).operations.filter((operation) => held.has(operation.id));
+  return Object.freeze({ stage: catalog.stage, operations: Object.freeze(operations) });
+}

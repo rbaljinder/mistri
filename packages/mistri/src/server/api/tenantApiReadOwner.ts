@@ -64,7 +64,7 @@ import { tenantAuthoringSchema } from '../tenant/tenantVisibleFields.js';
 import { tenantServiceLiveGrants, type TenantLiveGrants } from '../tenant/tenantLiveRoute.js';
 import { readApiApp } from './appApiValidation.js';
 import { checkApiTenantReadCatalog } from './apiTenantReadCatalog.js';
-import { narrowReadCatalogForRoles, type ReadOperation } from './apiReadCatalog.js';
+import { narrowReadCatalogForRoles, readCatalogOfToken, type ReadOperation } from './apiReadCatalog.js';
 import { checkApiTenantCommandCatalog, tenantCommandEvidence } from './apiTenantCommandCatalog.js';
 import { createApiReadView } from './apiReadView.js';
 import { createApiCursorReadView } from './apiCursorReadView.js';
@@ -356,10 +356,20 @@ export async function createTenantApiOwner(input: {
               // what this token may call now, never to request roles.
               const document = commands
                 ? narrowApiOpenApi(
-                    renderApiOpenApi(enrolled, schema, registry!, evidence, { integers }, { reads: catalog, commands }).document,
+                    renderApiOpenApi(
+                      enrolled,
+                      schema,
+                      registry!,
+                      evidence,
+                      { integers },
+                      { reads: readCatalogOfToken(catalog, observed), commands },
+                    ).document,
                     observed.operations,
                   )
-                : narrowApiReadOpenApi(renderApiReadOpenApi(app, schema, { integers }, catalog).document, observed.operations);
+                : narrowApiReadOpenApi(
+                    renderApiReadOpenApi(app, schema, { integers }, readCatalogOfToken(catalog, observed)).document,
+                    observed.operations,
+                  );
               return { status: 200 as const, body: JSON.stringify(document) };
             }
             if (whoami) {

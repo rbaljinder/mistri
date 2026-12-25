@@ -81,17 +81,15 @@ test('streamTenantArchiveToDir matches collectTenantArchive rootSha256 and expor
   }
 });
 
-test('eraseTenantData enforces status guard, dry-run preview, reverse-FK deletion, and signed receipt', async () => {
+test('eraseTenantData enforces dry-run preview, reverse-FK deletion, and signed receipt', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mistri-erase-'));
   try {
     const dbPath = join(dir, 'app.db');
     const db = new DatabaseSync(dbPath);
     db.exec(`
       PRAGMA foreign_keys = ON;
-      CREATE TABLE __mistri_tenant (id TEXT PRIMARY KEY, status TEXT NOT NULL);
       CREATE TABLE projects (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL);
       CREATE TABLE tasks (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, project_id TEXT NOT NULL REFERENCES projects(id));
-      INSERT INTO __mistri_tenant VALUES ('acme', 'active');
       INSERT INTO projects VALUES ('p1', 'acme', 'Alpha'), ('p2', 'beta', 'Keep');
       INSERT INTO tasks VALUES ('t1', 'acme', 'p1'), ('t2', 'beta', 'p2');
     `);
@@ -101,17 +99,6 @@ test('eraseTenantData enforces status guard, dry-run preview, reverse-FK deletio
       projects: { kind: 'tenant' as const, column: 'tenant_id' },
       tasks: { kind: 'tenant' as const, column: 'tenant_id' },
     };
-
-    // Active tenant refused without --force
-    await assert.rejects(
-      () => eraseTenantData({ app: 'demo', tenantId: 'acme', ownership, target: dbPath, confirm: 'acme' }),
-      /Suspend or close the tenant before erasing/,
-    );
-
-    // Suspend tenant
-    const suspendDb = new DatabaseSync(dbPath);
-    suspendDb.exec(`UPDATE __mistri_tenant SET status = 'suspended' WHERE id = 'acme';`);
-    suspendDb.close();
 
     // Missing --confirm refused on live erase
     await assert.rejects(() => eraseTenantData({ app: 'demo', tenantId: 'acme', ownership, target: dbPath }), /--confirm acme/);

@@ -19,11 +19,11 @@ import { migrateSqliteCommandJournal } from '../packages/mistri/src/adapters/com
 import { provisionSqliteApiTokenStore } from '../packages/mistri/src/server/auth/provisionSqliteApiTokenStore.js';
 import { issueSqliteApiCommandToken, revokeSqliteApiToken } from '../packages/mistri/src/server/auth/sqliteApiTokenMaintenance.js';
 import { captureAuthStoreExclusion } from '../packages/mistri/src/server/auth/authStoreSeparation.js';
-import { ROOT, SESSION_SECRET, childEnv, freePort, mcpEnv, runCli, serveApi, startAppMcp } from './appApiCli.js';
+import { ROOT, SESSION_SECRET, childEnv, freePort, mcpEnv, runCli, serveApi, startAppMcp, toldOnly } from './appApiCli.js';
 
 const storeId = '5b0c8f0e-2a4d-4c55-9e1a-3f6f0d6c2b11';
 
-async function desk(t: TestContext, options: { via?: boolean } = {}) {
+async function desk(t: TestContext, options: { via?: boolean; helper?: boolean; reads?: boolean } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'tw-api-row-policy-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const business = join(directory, 'business.db'),
@@ -57,17 +57,23 @@ async function desk(t: TestContext, options: { via?: boolean } = {}) {
       auth: {
         store: authPath,
         rows: 'policy',
-        roles: { agent: { read: ['ticket'], write: false, commands: ['close'] } },
+        roles: {
+          agent: { read: ['ticket'], write: false, ...(options.reads ? {} : { commands: ['close'] }) },
+          // Reads its tickets by whose they are, and is not shown whose that is (options.helper).
+          ...(options.helper
+            ? { helper: { read: ['ticket'], write: false, fields: { ticket: { read: ['id', 'revision', 'status'] } } } }
+            : {}),
+        },
       },
       views: { tickets: { kind: 'list', from: 'ticket' } },
       home: 'tickets',
       api: {
         version: 1,
-        roles: ['agent'],
+        roles: ['agent', ...(options.helper ? ['helper'] : [])],
         integers: 'decimal-string',
         requestsPerMinute: 600,
         resources: { ticket: { fields: ['id', 'revision', 'owner', 'title', 'status'], sorts: ['id'] } },
-        commands: ['close'],
+        ...(options.reads ? {} : { commands: ['close'] }),
       },
     }),
   );
@@ -117,12 +123,13 @@ export default defineCommands({
       else process.env[name] = value;
     }
   }
+  const roleOf = (id: string) => (options.helper && id === 'bob' ? 'helper' : 'agent');
   const accounts = new DatabaseSync(authPath);
   try {
     for (const id of ['ann', 'bob'])
       accounts
         .prepare('INSERT INTO "user" (id,name,email,emailVerified,createdAt,updatedAt,role,banned) VALUES (?,?,?,1,?,?,?,0)')
-        .run(id, id, `${id}@example.test`, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'agent');
+        .run(id, id, `${id}@example.test`, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', roleOf(id));
   } finally {
     accounts.close();
   }
@@ -148,7 +155,7 @@ export default defineCommands({
           exclusions,
           subjectId: id,
           actorId: id,
-          roles: ['agent'],
+          roles: [roleOf(id)],
           label: id,
           expiresAt: Date.now() + 600000,
         },
@@ -286,6 +293,21 @@ test('each token reads and closes only the rows its account’s policy reaches, 
   assert.equal((await get(f.tokens.bob, '/ticket/2')).status, 401);
   assert.equal((await get(f.tokens.ann, '/ticket/1')).status, 200);
 });
+
+for (const reads of [true, false])
+  test(
+    `a token's document and MCP tools name only the fields its role reads, over a row-policy App with ${reads ? 'reads alone' : 'commands'}`,
+    { timeout: 180000 },
+    async (t) => {
+      const f = await desk(t, { helper: true, reads });
+      const s = await serveApi(t, { config: f.config, appDir: f.appDir, ...(reads ? {} : { commands: f.commands }) }, 'desk', [
+        '--policy',
+        f.policy,
+      ]);
+      await s.started;
+      await toldOnly(s.base, f.tokens.bob, '/ticket', ['id', 'revision', 'status'], 'owner');
+    },
+  );
 
 test('--app-mcp serves a row-policy App under its --policy: the token account’s rows alone', { timeout: 180000 }, async (t) => {
   const f = await desk(t);

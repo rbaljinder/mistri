@@ -112,14 +112,18 @@ export function renderApiReadOpenApi(
   const several = apiSeveralSources(app);
   const paths: Record<string, Json> = {},
     schemas: Record<string, Json> = {};
+  // The fields each shared schema was written with. Two operations on a table may differ in what one token reads of them, by its roles.
+  const shared = new Map<string, string>();
   for (const operation of catalog.operations) {
     if (['views', 'commands'].includes(operation.resource)) throw new Error('API resource collides with a reserved route namespace.');
     const row = createApiReadRowCodec(operation, schema, options);
-    const component = `Row_${name(operation.resource)}`;
+    const fields = operation.fields.join();
+    if (!shared.has(operation.resource)) shared.set(operation.resource, fields);
+    const named = name(shared.get(operation.resource) === fields ? operation.resource : operation.id);
+    const component = `Row_${named}`;
     schemas[component] = row.schema;
-    const exposure = api.resources[operation.resource];
     const item = operation.kind === 'item';
-    const projected = `ProjectedRow_${name(operation.resource)}`;
+    const projected = `ProjectedRow_${named}`;
     if (!item)
       schemas[projected] = {
         ...row.schema,
@@ -178,19 +182,19 @@ export function renderApiReadOpenApi(
           'Comma-separated exposed fields. Omitted means the full exposure. Complete primary keys are retained automatically. ' +
           'The generic list schema permits omitted nonkey fields; the request codec requires every selected field and forbids unselected response fields.',
       });
-      if (exposure.sorts.length) {
-        const field = `(?:${exposure.sorts.map((field) => field.replaceAll('.', '\\.')).join('|')})`;
+      if (operation.sorts.length) {
+        const field = `(?:${operation.sorts.map((field) => field.replaceAll('.', '\\.')).join('|')})`;
         parameters.push({
           name: 'sort',
           in: 'query',
           schema: { type: 'string', pattern: `^-?${field}(?:,-?${field})*$(?![\\s\\S])` },
           description:
             'Comma-separated declared fields; a leading minus reverses a field. Each field may occur once. Primary keys complete ties.',
-          'x-mistri-fields': [...exposure.sorts],
+          'x-mistri-fields': [...operation.sorts],
           'x-mistri-runtime-validation': ['unique-sort-fields'],
         });
       }
-      for (const field of exposure.filters) {
+      for (const field of operation.filters) {
         parameters.push(createApiFilterParameter(field, operation, schema, options));
       }
       parameters.push(...chosenParameters(app));

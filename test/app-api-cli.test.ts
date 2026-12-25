@@ -34,6 +34,7 @@ import {
   runCli,
   serveApi,
   startAppMcp,
+  toldOnly,
   tokenCli,
   writeLedgerApp,
 } from './appApiCli.js';
@@ -42,7 +43,7 @@ const storeId = '5b1f0c52-7c1e-4c55-9e0a-4a7f3f0c2d11';
 
 /** The ledger App on SQLite, with one eligible native account and a token
  * that may read and run its command. */
-async function ledger(t: TestContext, extra: { rank?: boolean; form?: boolean; notify?: boolean } = {}) {
+async function ledger(t: TestContext, extra: { rank?: boolean; form?: boolean; notify?: boolean; clerk?: boolean; reads?: boolean } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'tw-app-api-cli-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const business = join(directory, 'business.db'),
@@ -75,9 +76,10 @@ async function ledger(t: TestContext, extra: { rank?: boolean; form?: boolean; n
   }
   const accounts = new DatabaseSync(authPath);
   try {
-    accounts
-      .prepare('INSERT INTO "user" (id,name,email,emailVerified,createdAt,updatedAt,role,banned) VALUES (?,?,?,1,?,?,?,0)')
-      .run('operator', 'Operator', 'operator@example.test', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'operator');
+    for (const id of ['operator', ...(extra.clerk ? ['clerk'] : [])])
+      accounts
+        .prepare('INSERT INTO "user" (id,name,email,emailVerified,createdAt,updatedAt,role,banned) VALUES (?,?,?,1,?,?,?,0)')
+        .run(id, id, `${id}@example.test`, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', id);
   } finally {
     accounts.close();
   }
@@ -85,12 +87,12 @@ async function ledger(t: TestContext, extra: { rank?: boolean; form?: boolean; n
   provisionSqliteApiTokenStore(authPath, { appId: 'ledger', storeId, exclusions });
   const registry = new Registry();
   registry.add({ id: 'data', name: 'data', url: business, writable: true, source: 'config' });
-  let issue: (operations?: readonly string[], expiresAt?: number) => ReturnType<typeof issueSqliteApiCommandToken>;
+  let issue: (operations?: readonly string[], expiresAt?: number, who?: string) => ReturnType<typeof issueSqliteApiCommandToken>;
   try {
     const resources = await loadAppRuntimeResources(registry, loaded.app, 'data');
     const evidence = { connectionFor: resources.connectionFor, writableConnection: () => true, transactionalConnection: () => true };
     const declared = await loadBusinessCommands(commands);
-    issue = (operations, expiresAt = Date.now() + 600000) =>
+    issue = (operations, expiresAt = Date.now() + 600000, who = 'operator') =>
       issueSqliteApiCommandToken(
         authPath,
         loaded.app,
@@ -100,9 +102,9 @@ async function ledger(t: TestContext, extra: { rank?: boolean; form?: boolean; n
         {
           storeId,
           exclusions,
-          subjectId: 'operator',
+          subjectId: who,
           actorId: 'operator',
-          roles: ['operator'],
+          roles: [who],
           label: 'CLI test',
           expiresAt,
           ...(operations ? { operations } : {}),
@@ -413,6 +415,20 @@ test('--api-reads pages a nullable sort with its nulls last, both ways, each row
   s.child.kill('SIGTERM');
   assert.equal(await s.closed, 0);
 });
+
+for (const reads of [true, false])
+  test(
+    `a token's document and MCP tools name only the fields its role reads, over an App with ${reads ? 'reads alone' : 'commands'}`,
+    { timeout: 120000 },
+    async (t) => {
+      const f = await ledger(t, { clerk: true, reads });
+      const s = await serveApi(t, { config: f.config, appDir: f.appDir, ...(reads ? {} : { commands: f.commands }) });
+      await s.started;
+      await toldOnly(s.base, f.issue(undefined, undefined, 'clerk').token, '/item', ['id', 'version'], 'name');
+      const whole = await (await fetch(`${s.base}/$openapi`, { headers: { authorization: `Bearer ${f.token.token}` } })).text();
+      assert.match(whole, /"x-mistri-fields":\["id","version","name"\]/);
+    },
+  );
 
 test('api-token issue --commands issues a command-scoped token that the served API accepts', { timeout: 120000 }, async (t) => {
   const f = await ledger(t);

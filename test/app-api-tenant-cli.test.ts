@@ -52,6 +52,7 @@ import {
   mcpEnv,
   serveApi,
   startAppMcp,
+  toldOnly,
   tokenCli,
   writeDepotApp,
 } from './appApiCli.js';
@@ -270,7 +271,7 @@ async function depot(
     const provisioned = await tokenCli(['provision', ...common]);
     assert.equal(provisioned.code, 0, provisioned.err);
   }
-  const issue = async (subject: string, tenant: string, scope?: string) => {
+  const issue = async (subject: string, tenant: string, scope?: string, role = 'member') => {
     const issued = await tokenCli([
       'issue',
       ...common,
@@ -285,7 +286,7 @@ async function depot(
       '--actor',
       'operator',
       '--role',
-      'member',
+      role,
       '--label',
       'Tenant CLI',
       '--expires-at',
@@ -644,6 +645,44 @@ test("a tenant App served from a build reports that build's id on /readyz", { ti
   assert.equal(probe.status, 200);
   assert.deepEqual(await probe.json(), { status: 'ok', deploy: null, build: built.manifest.id });
 });
+
+// A second role of a membership, which reads an item's id and name and not its version.
+for (const { dialect, skip } of [
+  { dialect: 'sqlite' as const, skip: false as const },
+  { dialect: 'postgres' as const, skip: liveSkip('postgres', LIVE) },
+])
+  test(
+    `on ${dialect} a tenant token's document and MCP tools name only the fields its role reads`,
+    { skip, timeout: 600000 },
+    async (t) => {
+      const f = await depot(t, dialect, {
+        roles: { clerk: { read: ['item'], write: false, fields: { item: { read: ['id', 'name'] } } } },
+        api: {
+          version: 1,
+          roles: ['member', 'clerk'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
+          resources: { item: { fields: ['id', 'version', 'name'], filters: ['version'], sorts: ['id', 'version'] } },
+          commands: ['touch', 'stock'],
+        },
+      });
+      await f.maintenance((admin) =>
+        admin.putMembership({
+          tenantId: 'north',
+          accountId: 'operator',
+          membershipId: 'm-operator-north',
+          status: 'active',
+          roles: ['clerk'],
+          validUntil: Date.now() + 3600000,
+          expectedVersion: null,
+        }),
+      );
+      const clerk = await f.issue('operator', 'north', undefined, 'clerk');
+      const s = await serveApi(t, { config: f.config, appDir: f.appDir, commands: f.commands }, 'depot', ['--policy', f.policy]);
+      await s.started;
+      await toldOnly(s.base, clerk.token, '/item', ['id', 'name'], 'version');
+    },
+  );
 
 // A row-scoped token in a tenant App: the scope narrows the membership's rows,
 // never widens them. `item` is its own key, so a child sees one row.

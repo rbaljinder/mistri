@@ -43,6 +43,8 @@ export async function startTenantApp(
     support?: boolean;
     /** The tenant shell's own chrome: the header's New menu over the items, and a bell — Bob watches every item. Needs `writable`. */
     shell?: boolean;
+    /** A Settings page with the branding form, which a member may save a name in (`branding.allow`). */
+    branding?: boolean;
     /** Provision live sync's change store and ask for live sync (the tenant proof only); 'unasked' provisions it under an App that does not ask. */
     live?: boolean | 'unasked';
     /** The Thread notes App (`tenantProof: 'thread'`, appId `tenant-thread-notes`): a discussion two people edit and write notes on. */
@@ -114,6 +116,7 @@ export async function startTenantApp(
             southReadOnly: options.southReadOnly === true,
             parents: options.parents === true,
             shell: options.shell === true,
+            branding: options.branding === true,
             ...(options.tenantProof
               ? {
                   tenantProof: options.tenantProof,
@@ -239,6 +242,7 @@ async function serveFixture({
   southReadOnly = false,
   parents = false,
   shell = false,
+  branding = false,
 }: {
   directory: string;
   appId: string;
@@ -248,6 +252,7 @@ async function serveFixture({
   southReadOnly?: boolean;
   parents?: boolean;
   shell?: boolean;
+  branding?: boolean;
 }) {
   const { DatabaseSync } = await import('node:sqlite');
   const { TransactionOperations } = await import('../../packages/engine/src/adapters/adapter.js');
@@ -259,6 +264,7 @@ async function serveFixture({
     await import('../../packages/mistri/src/server/tenant/tenantStore.js');
   const { defineCommand, defineCommands } = await import('../../packages/mistri/src/server/commands/businessCommands.js');
   const { migrateSqliteCommandJournal } = await import('../../packages/mistri/src/adapters/commands/commandJournal.js');
+  const { provisionSqliteBranding } = await import('../../packages/mistri/src/adapters/branding/sqliteBranding.js');
   const { provisionSqliteInbox } = await import('../../packages/mistri/src/adapters/inbox/sqliteInbox.js');
   const database = join(directory, 'business.db'),
     origin = `http://127.0.0.1:${port}`;
@@ -304,6 +310,7 @@ async function serveFixture({
       provisionSqliteInbox(database);
     }
     provisionSqliteTenantStore(database, binding);
+    if (branding) provisionSqliteBranding(database);
     if (commandOnly) {
       writer.exec('ALTER TABLE physical_item ADD COLUMN version INTEGER NOT NULL DEFAULT 0');
       // Explicit fresh-fixture provisioning, never enrollment-time migration of
@@ -361,6 +368,7 @@ async function serveFixture({
         {
           id: appId,
           name: TENANT_APP_NAME,
+          ...(branding ? { branding: { allow: ['name'], editors: ['member'] } } : {}),
           auth: {
             store: join(directory, 'auth.db'),
             signUp: 'open',
@@ -412,9 +420,12 @@ async function serveFixture({
           views: {
             items: { kind: 'list', from: 'item', label: 'Items', show: fields, filters: ['status'], advancedFilters: true },
             ...(parents ? { parents: { kind: 'list', from: 'parent', label: 'Parents', show: ['id', 'name'] } } : {}),
+            ...(branding
+              ? { settings: { kind: 'dashboard', label: 'Settings', sections: [{ kind: 'branding', title: 'Branding' }] } }
+              : {}),
           },
           home: 'items',
-          nav: ['items', ...(parents ? ['parents'] : [])],
+          nav: ['items', ...(parents ? ['parents'] : []), ...(branding ? ['settings'] : [])],
           ui: { shell: { placement: 'top', ...(shell ? { new: [{ view: 'items', icon: 'package' }] } : {}) } },
         },
         'disposable tenant browser fixture',

@@ -35,6 +35,7 @@ import { MAX_API_DOCUMENT_BYTES, MAX_API_DOCUMENT_NODES } from './apiRefusals.js
 import { previewApiMcpReadTools } from './apiMcpReadTools.js';
 import { projectApiMcpCommandTools } from './apiMcpCommandTools.js';
 import { readApiApp } from './appApiValidation.js';
+import { checkApiReadCatalog, readCatalogOfToken } from './apiReadCatalog.js';
 import { apiWrites, withApiWrites } from './apiGenericWrites.js';
 import { resolveAutoApi } from './apiAutoExposure.js';
 import { AppAccessDenied, authorizeResources } from '../app/appAccess.js';
@@ -299,9 +300,16 @@ export async function createPostgresApiCommandOwner(
             current();
             if ((await registry.open(lane)).adapter !== physical) return refuse();
             current();
-            const document = renderApiOpenApi(apiApp, resources.schema, apiCommands, evidence, {
-              integers: integers as 'decimal-string' | 'number',
-            }).document;
+            const readApp = readApiApp(apiApp);
+            const reads = readCatalogOfToken(checkApiReadCatalog(readApp.api!, readApp, resources.schema), observation);
+            const document = renderApiOpenApi(
+              apiApp,
+              resources.schema,
+              apiCommands,
+              evidence,
+              { integers: integers as 'decimal-string' | 'number' },
+              { reads },
+            ).document;
             outcome = { status: 200, value: narrowApiOpenApi(document, observation.operations) };
           } else if (mode === 'whoami') {
             if (!mapper) return refuse();

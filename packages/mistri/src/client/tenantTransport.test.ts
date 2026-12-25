@@ -443,6 +443,23 @@ test('command availability is an owned tenant read, never an unscoped or mutatio
   await expect(transport.tenantReadApi('/api/commands/availability', payload, 'desk')).rejects.toThrow();
 });
 
+test('a branding save says the revision it was made from, and no other request may name one', async () => {
+  session.establishTenantSelection(proof());
+  const saved = { branding: { name: 'North' }, revision: 5, editor: true, allow: ['name'], themes: [] };
+  const fetcher = vi.fn().mockResolvedValue(reply(saved));
+  vi.stubGlobal('fetch', fetcher);
+  const save = { branding: { name: 'North' }, revision: 4 };
+  expect(await transport.tenantReadApi('/api/branding/save', save, 'desk')).toEqual(saved);
+  const [url, init] = fetcher.mock.calls[0];
+  expect(url).toBe('/api/branding/save?app=desk&tenant=north');
+  expect(JSON.parse(init.body)).toEqual(save);
+  expect(init.headers).toMatchObject({ 'x-mistri-lease-revision': '1' });
+  fetcher.mockClear();
+  await expect(transport.tenantReadApi('/api/branding', { revision: 4 }, 'desk')).rejects.toThrow();
+  await expect(transport.tenantReadApi('/api/branding/save', { ...save, tenant: 'south' }, 'desk')).rejects.toThrow();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 test('availability refuses a suspended lease before sending a request', async () => {
   session.establishTenantSelection(proof());
   session.suspendTenantLease(session.captureSessionIdentity());

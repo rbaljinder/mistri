@@ -3,9 +3,11 @@ import { test } from 'node:test';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
 import type { DatabaseSchema } from '../packages/engine/src/shared/schema.js';
 import { renderApiReadOpenApi } from '../packages/mistri/src/server/api/apiReadOpenApi.js';
+import { checkApiReadCatalog, readCatalogOfToken } from '../packages/mistri/src/server/api/apiReadCatalog.js';
+import { previewApiMcpReadTools } from '../packages/mistri/src/server/api/apiMcpReadTools.js';
 import { narrowApiReadOpenApi } from '../packages/mistri/src/server/api/apiNarrowedReadOpenApi.js';
 
-function fixture() {
+function fixtureParts() {
   const app = parseAppConfig(
     {
       id: 'scope',
@@ -47,6 +49,10 @@ function fixture() {
       ],
     })),
   };
+  return { app, schema };
+}
+function fixture() {
+  const { app, schema } = fixtureParts();
   return renderApiReadOpenApi(app, schema, { integers: 'decimal-string' }).document;
 }
 
@@ -163,4 +169,95 @@ test('scope capture refuses unknown/duplicate IDs and never invokes getters', ()
   });
   assert.throws(() => narrowApiReadOpenApi(source, ids));
   assert.equal(calls, 0);
+});
+
+test('a token is told only of the fields its roles read, in every operation on a table', () => {
+  // `named` reads a name and may not see the view, whose question is of the size; `sized` reads both and may.
+  const app = parseAppConfig(
+    {
+      id: 'shapes',
+      name: 'Shapes',
+      home: 'large',
+      auth: {
+        roles: { sized: { read: true }, named: { read: ['item'], write: false, fields: { item: { read: ['id', 'label'] } } } },
+      },
+      resources: { item: {} },
+      views: { large: { kind: 'list', from: 'item', query: 'size > 1' } },
+      api: {
+        version: 1,
+        roles: ['sized', 'named'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        views: ['large'],
+        resources: { item: { fields: ['id', 'label', 'size'], filters: ['label', 'size'], sorts: ['id', 'size'] } },
+      },
+    },
+    'shapes',
+  );
+  const schema: DatabaseSchema = {
+    label: '',
+    dialect: 'sqlite',
+    readAt: '',
+    foreignKeys: [],
+    tables: [
+      {
+        id: 'item',
+        name: 'item',
+        schema: '',
+        isView: false,
+        columns: [
+          { name: 'id', type: 'INTEGER', primaryKey: true, nullable: false },
+          { name: 'label', type: 'TEXT', primaryKey: false, nullable: false },
+          { name: 'size', type: 'INTEGER', primaryKey: false, nullable: false },
+        ],
+      },
+    ],
+  };
+  const catalog = checkApiReadCatalog(app.api!, app, schema);
+  const integers = 'decimal-string' as const;
+  const told = (operations: string[], roles: string[]) =>
+    narrowApiReadOpenApi(
+      renderApiReadOpenApi(app, schema, { integers }, readCatalogOfToken(catalog, { operations, roles })).document,
+      operations,
+    ) as any;
+  const rows = (document: any, path: string) => {
+    const { schema: answer } = document.paths[path].get.responses['200'].content['application/json'];
+    const ref = (answer.$ref ?? answer.properties.items.items.$ref) as string;
+    return Object.keys(document.components.schemas[ref.split('/').at(-1)!].properties);
+  };
+
+  const named = told(['item:item', 'list:item'], ['named']);
+  assert.equal(JSON.stringify(named).includes('size'), false);
+  assert.deepEqual(rows(named, '/item'), ['id', 'label']);
+  assert.deepEqual(rows(named, '/item/{id}'), ['id', 'label']);
+  // The view is not one of its operations, and shares the table's schema: rendered beside the others it would say what they do not.
+  assert.equal(catalog.operations.find((operation) => operation.id === 'view:large')!.eligibleRoles.includes('named'), false);
+
+  // A token that holds the view by one role and the lists by both is told of each what it answers with.
+  const both = told(['item:item', 'list:item', 'view:large'], ['named', 'sized']);
+  assert.deepEqual(rows(both, '/item'), ['id', 'label', 'size']);
+  assert.deepEqual(rows(both, '/views/large'), ['id', 'label', 'size']);
+  assert.equal(Object.keys(both.components.schemas).length, 2);
+
+  // An operation it does not hold is still refused and never left out quietly.
+  assert.throws(() => told(['list:nothing'], ['named']));
+  const tools = previewApiMcpReadTools(app, schema, { integers }, { operations: ['item:item', 'list:item'], roles: ['named'] }, 'owner');
+  assert.equal(tools.tools.length, 2);
+  assert.equal(JSON.stringify(tools.tools).includes('size'), false);
+});
+
+test('operations on a table whose fields differ have a schema each', () => {
+  const source = fixtureParts();
+  const catalog = checkApiReadCatalog(source.app.api!, source.app, source.schema);
+  const operations = catalog.operations.map((operation) =>
+    operation.id === 'view:items' ? { ...operation, fields: ['id'], filters: [] } : operation,
+  );
+  const document = renderApiReadOpenApi(source.app, source.schema, { integers: 'decimal-string' }, { ...catalog, operations })
+    .document as any;
+  const rows = (path: string) => {
+    const ref = document.paths[path].get.responses['200'].content['application/json'].schema.properties.items.items.$ref as string;
+    return Object.keys(document.components.schemas[ref.split('/').at(-1)!].properties);
+  };
+  assert.deepEqual(rows('/item'), ['id', 'name']);
+  assert.deepEqual(rows('/views/items'), ['id']);
 });

@@ -871,6 +871,16 @@ describe('the sign-in screen', () => {
     expect(replaced).toEqual(['/crm']);
   });
 
+  test('a mailed link that makes no account comes back saying who adds one', () => {
+    vi.spyOn(window.history, 'replaceState').mockImplementation(() => {});
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...window.location, reload: vi.fn(), href: 'http://app.test/crm?error=new_user_signup_disabled' },
+    });
+    draw(<SignIn info={{ app: 'Lending', providers: ['email'], signUp: 'invite', magicLink: true }} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('There is no Lending account for you yet. Ask your administrator to add you.');
+  });
+
   test('a confirmation link followed where nobody is signed in asks for the password, then follows the link', async () => {
     const user = userEvent.setup();
     const replaced: string[] = [];

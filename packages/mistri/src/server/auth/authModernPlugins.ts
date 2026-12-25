@@ -17,7 +17,7 @@ export function hasModernAuthPlugins(spec: Pick<AppSignIn, 'twoFactor' | 'magicL
 }
 
 interface ModernAuthPluginOptions {
-  readonly spec: Pick<AppSignIn, 'twoFactor' | 'magicLink' | 'emailOtp' | 'passkey'>;
+  readonly spec: Pick<AppSignIn, 'twoFactor' | 'magicLink' | 'emailOtp' | 'passkey'> & Partial<Pick<AppSignIn, 'signUp'>>;
   readonly appName: string;
   readonly load: (name: string) => Promise<Record<string, unknown>>;
   readonly mail?: { readonly send: EmailTransport['send']; readonly app: string };
@@ -31,6 +31,10 @@ interface ModernAuthPluginOptions {
 export async function buildModernAuthPlugins(options: ModernAuthPluginOptions): Promise<unknown[]> {
   const { spec, appName, load, mail, development = false } = options;
   const plugins: unknown[] = [];
+  /* Both plugins make an account for any address that proves itself, unless told not to. Mail proves the
+     address and not that its holder was let in, so a link or a code makes one only where anybody may sign up,
+     as a password does (authProviders.ts): `{ providers, domains }` is about identity providers. */
+  const disableSignUp = spec.signUp !== 'open';
 
   if (spec.twoFactor) {
     const mod = (await load('better-auth/plugins/two-factor')) as {
@@ -54,6 +58,7 @@ export async function buildModernAuthPlugins(options: ModernAuthPluginOptions): 
     plugins.push(
       mod.magicLink({
         expiresIn,
+        disableSignUp,
         sendMagicLink: async ({ email, url }: { email: string; url: string }) => {
           if (mail) {
             const subject = `Sign in to ${mail.app}`;
@@ -101,6 +106,7 @@ export async function buildModernAuthPlugins(options: ModernAuthPluginOptions): 
       mod.emailOTP({
         expiresIn,
         otpLength,
+        disableSignUp,
         sendVerificationOTP: async ({ email, otp, type }: { email: string; otp: string; type: string }) => {
           if (mail) {
             const subject = `Your ${mail.app} verification code`;

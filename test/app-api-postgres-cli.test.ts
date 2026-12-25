@@ -25,6 +25,7 @@ import {
   runCli,
   serveApi,
   startAppMcp,
+  toldOnly,
   tokenCli,
   writeLedgerApp,
 } from './appApiCli.js';
@@ -38,7 +39,7 @@ interface Client extends PgQuery {
 
 /** The ledger App on PostgreSQL: its own business and auth databases, one
  * eligible native account, the token store provisioned through the CLI. */
-async function pgLedger(t: TestContext, extra: { rank?: boolean } = {}) {
+async function pgLedger(t: TestContext, extra: { rank?: boolean; clerk?: boolean; reads?: boolean } = {}) {
   const module = 'pg';
   const pg = (await import(module)) as { default: { Client: new (options: unknown) => Client } };
   const control = new pg.default.Client({ connectionString: LIVE, statement_timeout: 10000 });
@@ -70,8 +71,12 @@ async function pgLedger(t: TestContext, extra: { rank?: boolean } = {}) {
   const accounts = new pg.default.Client({ connectionString: authUrl, statement_timeout: 10000 });
   await accounts.connect();
   try {
-    await accounts.query(`INSERT INTO mistri.auth_user(id,name,email,"emailVerified","createdAt","updatedAt",role,banned)
-      VALUES('operator','Operator','operator@example.test',true,now(),now(),'operator',false)`);
+    for (const id of ['operator', ...(extra.clerk ? ['clerk'] : [])])
+      await accounts.query(
+        `INSERT INTO mistri.auth_user(id,name,email,"emailVerified","createdAt","updatedAt",role,banned)
+      VALUES($1,$1,$2,true,now(),now(),$1,false)`,
+        [id, `${id}@example.test`],
+      );
   } finally {
     await accounts.end();
   }
@@ -90,23 +95,22 @@ async function pgLedger(t: TestContext, extra: { rank?: boolean } = {}) {
     appDir,
     config,
     commands,
-    issue: async (extra: readonly string[] = []) => {
+    issue: async (more: readonly string[] = [], who = 'operator') => {
       const issued = await tokenCli([
         'issue',
         ...common,
-        '--commands',
-        commands,
+        ...(extra.reads ? [] : ['--commands', commands]),
         '--subject',
-        'operator',
+        who,
         '--actor',
         'operator',
         '--role',
-        'operator',
+        who,
         '--label',
         'PG CLI',
         '--expires-at',
         new Date(Date.now() + 600000).toISOString(),
-        ...extra,
+        ...more,
       ]);
       assert.equal(issued.code, 0, issued.err);
       return (JSON.parse(issued.out) as { result: { token: string; tokenId: string } }).result;
@@ -367,3 +371,16 @@ test(
     assert.equal(refused.err.includes(revoked.token), false);
   },
 );
+
+for (const reads of [true, false])
+  test(
+    `on PostgreSQL a token's document and MCP tools name only the fields its role reads, over an App with ${reads ? 'reads alone' : 'commands'}`,
+    { skip: liveSkip('postgres', LIVE), timeout: 300000 },
+    async (t) => {
+      const f = await pgLedger(t, { clerk: true, reads });
+      const token = await f.issue([], 'clerk');
+      const s = await serveApi(t, { config: f.config, appDir: f.appDir, ...(reads ? {} : { commands: f.commands }) });
+      await s.started;
+      await toldOnly(s.base, token.token, '/item', ['id', 'version'], 'name');
+    },
+  );
